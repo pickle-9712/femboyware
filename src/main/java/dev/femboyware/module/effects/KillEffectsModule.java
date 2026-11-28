@@ -27,6 +27,9 @@ import net.minecraft.world.phys.Vec3;
 public class KillEffectsModule extends TargetFxModule {
 	public enum Effect { SOUL, LIGHTNING, FIREWORK, EXPLOSION, TOTEM, HEARTS }
 
+	/** Builds your Drawing or Block Text where they died. */
+	public enum Build { OFF, DRAWING, TEXT }
+
 	public enum Sound { NONE, THUNDER, LEVEL_UP, BELL, CHALLENGE, ORB }
 
 	/** A kill still counts this long after they stopped being your target. */
@@ -34,6 +37,7 @@ public class KillEffectsModule extends TargetFxModule {
 
 	private final EnumSetting<Effect> effect = add(new EnumSetting<>("Effect", "What plays where they died", Effect.SOUL));
 	private final NumberSetting soulTime = add(new NumberSetting("Soul Time", "Seconds the soul takes to rise", 2, 0.5, 5, 0.1)).visibleWhen(() -> effect.is(Effect.SOUL));
+	private final EnumSetting<Build> build = add(new EnumSetting<>("Build", "Also build your Drawing or Block Text where they died, with that module's settings (it doesn't need to be on)", Build.OFF));
 	private final EnumSetting<Sound> sound = add(new EnumSetting<>("Sound", "Sound played on a kill", Sound.LEVEL_UP));
 	private final BoolSetting particles = add(new BoolSetting("Soul Particles", "Vanilla soul particles burst out too", true)).visibleWhen(() -> effect.is(Effect.SOUL));
 	private final Palette palette = palette(0xFFFF77C8, 0xFFFFFFFF);
@@ -77,6 +81,7 @@ public class KillEffectsModule extends TargetFxModule {
 
 	private void play(LivingEntity entity) {
 		Vec3 pos = entity.position();
+		if (!build.is(Build.OFF)) buildAt(entity);
 		double x = pos.x, y = pos.y, z = pos.z;
 		float height = entity.getBbHeight();
 		switch (effect.get()) {
@@ -130,6 +135,16 @@ public class KillEffectsModule extends TargetFxModule {
 			case ORB -> SoundEvents.EXPERIENCE_ORB_PICKUP;
 		};
 		if (soundEvent != null) mc.level.playLocalSound(x, y, z, soundEvent, SoundSource.PLAYERS, 0.7f, 1f, false);
+	}
+
+	private void buildAt(LivingEntity entity) {
+		dev.femboyware.module.utility.BlueprintModule builder = build.is(Build.DRAWING)
+			? dev.femboyware.FemboyWare.getModules().get(dev.femboyware.module.utility.DrawingModule.class)
+			: dev.femboyware.FemboyWare.getModules().get(dev.femboyware.module.utility.BlockTextModule.class);
+		// Facing the way you look at them, so a wall reads the right way round from where you stand
+		net.minecraft.core.Direction facing = net.minecraft.core.Direction.getApproximateNearest(entity.getX() - mc.player.getX(), 0, entity.getZ() - mc.player.getZ());
+		if (!facing.getAxis().isHorizontal()) facing = mc.player.getDirection();
+		if (!builder.buildAt(entity.blockPosition(), facing)) dev.femboyware.util.ChatUtil.info("Kill Effects: " + builder.getName() + " is still building the last one");
 	}
 
 	/** Souls: a column of light rising out of the body, with orbs spiralling up round it. */

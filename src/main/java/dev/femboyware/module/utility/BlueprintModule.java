@@ -93,6 +93,9 @@ public abstract class BlueprintModule extends Module {
 	private int hoverTicks;
 	private int tick;
 	private final java.util.Map<BlockPos, Integer> stuck = new java.util.HashMap<>();
+	/** Set by {@link #buildAt}: build centred here instead of in front of you, facing this way. */
+	private BlockPos anchor;
+	private Direction anchorFacing;
 
 	protected BlueprintModule(String name, String description) {
 		super(name, description, Category.BUILD);
@@ -124,6 +127,20 @@ public abstract class BlueprintModule extends Module {
 	 * Return null (after saying why in chat) to stay off.
 	 */
 	protected abstract Pixel[][] picture();
+
+	/**
+	 * Builds the picture centred on {@code pos} (a wall stands on it facing {@code facing}'s
+	 * opposite, a floor lies round it), e.g. where someone you killed died. Does nothing while it's
+	 * still building the last one.
+	 */
+	public boolean buildAt(BlockPos pos, Direction facing) {
+		if (isEnabled()) return false;
+		anchor = pos;
+		anchorFacing = facing;
+		setEnabled(true);
+		anchor = null;
+		return true;
+	}
 
 	public EnumSetting<Mode> mode() {
 		return mode;
@@ -162,11 +179,15 @@ public abstract class BlueprintModule extends Module {
 		}
 		if (mode.is(Mode.LEGIT) && legitSize.getInt() > 0) rows = shrink(rows, legitSize.getInt());
 		int h = rows.length, w = rows[0].length;
-		Direction f = mc.player.getDirection();
+		Direction f = anchor != null ? anchorFacing : mc.player.getDirection();
 		facing = f;
 		Direction right = f.getClockWise();
 		BlockPos feet = mc.player.blockPosition();
-		BlockPos origin = feet.relative(f, distance.getInt()).relative(right, -(w - 1) / 2);
+		BlockPos origin = anchor == null
+			? feet.relative(f, distance.getInt()).relative(right, -(w - 1) / 2)
+			: orientation.is(Orientation.WALL)
+				? anchor.relative(right, -(w - 1) / 2)
+				: anchor.relative(right, -(w - 1) / 2).relative(f, -(h - 1) / 2);
 		for (int row = 0; row < h; row++) {
 			for (int col = 0; col < w; col++) {
 				Pixel pixel = rows[row][col];
