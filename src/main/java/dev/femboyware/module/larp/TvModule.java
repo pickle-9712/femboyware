@@ -348,16 +348,41 @@ public class TvModule extends Module {
 			ChatUtil.info("No window called \"" + (q.isEmpty() ? "TikTok" : query) + "\". Open it in your browser, or pick one from " + CommandManager.PREFIX + "tv mirror list");
 			return;
 		}
+		TvBrowser.forget();
+		mirrorWindow(found, found.title());
+		dev.femboyware.util.Mc.actionBar("Mirroring " + found.title() + (shareCast.get() ? " (shared live)" : "") + ". Look at the TV and scroll to swipe");
+	}
+
+	/** Puts a window on the TV: something you named, or the TV's own browser. */
+	void mirrorWindow(WindowMirror.Found found, String name) {
 		if (!hasScreen()) place();
 		if (!isEnabled()) setEnabled(true);
 		endTikTok();
 		stopMedia();
 		media = new TvMedia(new WindowMirror(found.hwnd()), () -> new float[]{cropLeft.getFloat() / 100, cropRight.getFloat() / 100, cropTop.getFloat() / 100, cropBottom.getFloat() / 100});
-		mediaName = found.title();
+		mediaName = name;
 		playing = true;
 		toldProblem = null;
 		if (shareCast.get()) media.startCast(TvModule::syncLink, new WindowMirror(found.hwnd()).pid());
-		dev.femboyware.util.Mc.actionBar("Mirroring " + found.title() + (shareCast.get() ? " (shared live)" : "") + ". Look at the TV and scroll to swipe");
+	}
+
+	/** The phone's address bar: a link, a site or a search, opened on the TV. Null if it's loading, or why not. */
+	public String remoteBrowse(String typed) {
+		String url = TvBrowser.toUrl(typed);
+		if (url == null) return "Type a website";
+		if (!hasScreen()) place();
+		if (!isEnabled()) setEnabled(true);
+		return TvBrowser.go(url, true);
+	}
+
+	/** Whether the TV is showing its browser. */
+	public boolean browsing() {
+		return mirroring() && TvBrowser.open();
+	}
+
+	/** Page Up ({@code -1}) or Page Down ({@code 1}) on the website. */
+	public void remoteScrollPage(int direction) {
+		if (mirroring()) media.mirror().page(direction);
 	}
 
 	/** {@code .tv mirror} on its own: a whole screen on the TV (the one Minecraft isn't on, if there are two). */
@@ -573,6 +598,7 @@ public class TvModule extends Module {
 	}
 
 	private void clearTv() {
+		TvBrowser.forget();
 		endTikTok();
 		stopMedia();
 		at = null;
@@ -958,6 +984,7 @@ public class TvModule extends Module {
 	}
 
 	public void remotePlay(Path file) {
+		TvBrowser.forget();
 		endTikTok();
 		play(file);
 	}
@@ -985,6 +1012,7 @@ public class TvModule extends Module {
 
 	/** TikTok's For You feed on the TV, no browser needed (any computer); null if it's on, or why not. */
 	public String remoteMirror() {
+		TvBrowser.forget();
 		tiktok("");
 		return null;
 	}
@@ -992,11 +1020,13 @@ public class TvModule extends Module {
 	/** The remote's Mirror button: your screen on the TV. Null if it went, or why not. */
 	public String remoteMirrorScreen() {
 		if (!WindowMirror.screenSupported()) return "Mirroring works on Windows and Mac";
+		TvBrowser.forget();
 		mirrorScreen(0);
 		return null;
 	}
 
 	public void remoteStop() {
+		TvBrowser.forget();
 		endTikTok();
 		stopMedia();
 	}

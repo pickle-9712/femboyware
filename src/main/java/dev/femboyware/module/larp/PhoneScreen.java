@@ -350,6 +350,7 @@ public class PhoneScreen extends Screen {
 		cbSheet = -1;
 		cbDetail = -1;
 		xFocused = false;
+		tvUrlFocused = false;
 		searchFocused = false;
 		search = "";
 		thread = null;
@@ -373,6 +374,7 @@ public class PhoneScreen extends Screen {
 		cbSheet = -1;
 		cbDetail = -1;
 		xFocused = false;
+		tvUrlFocused = false;
 		searchFocused = false;
 		wiring = false;
 		thread = null;
@@ -1606,6 +1608,15 @@ public class PhoneScreen extends Screen {
 		scaled(context, "TV", 14, 38, 2f, TEXT);
 		context.drawString(font, font.plainSubstrByWidth(tv.status(), SCREEN_W - 28), 14, 60, MUTED, false);
 		int y = 74;
+		// Address bar: a website, link or search, opened on the TV
+		Glass.rounded(context, 12, y, SCREEN_W - 52, y + 20, 10, tvUrlFocused ? 0xFF2A2A2E : 0xFF1C1C1E);
+		String shownUrl = font.plainSubstrByWidth(tvUrl, SCREEN_W - 76, true);
+		if (tvUrl.isEmpty() && !tvUrlFocused) context.drawString(font, "Search or type a website", 20, y + 6, FAINT, false);
+		else context.drawString(font, shownUrl, 20, y + 6, TEXT, false);
+		if (tvUrlFocused && (System.currentTimeMillis() / 500) % 2 == 0) context.fill(20 + font.width(shownUrl), y + 5, 21 + font.width(shownUrl), y + 15, PINK);
+		hits.add(new Hit(12, y, SCREEN_W - 64, 20, () -> tvUrlFocused = true));
+		tvButton(context, "Go", SCREEN_W - 46, y, 34, mx, my, true, this::tvGo);
+		y += 26;
 		// Now playing
 		Glass.rounded(context, 12, y, SCREEN_W - 12, y + 66, 12, 0xFF1C1C1E);
 		String name = tv.nowPlaying();
@@ -1617,9 +1628,18 @@ public class PhoneScreen extends Screen {
 		}
 		boolean mirror = tv.mirroring() || tv.watchingTikTok();
 		int bw = (SCREEN_W - 44 - 12) / 3;
-		tvButton(context, mirror ? "Prev" : "-10s", 22, y + 36, bw, mx, my, false, () -> tv.remoteSkip(-10));
-		tvButton(context, tv.isPlaying() ? "Pause" : "Play", 22 + bw + 6, y + 36, bw, mx, my, true, tv::remoteToggle);
-		tvButton(context, mirror ? "Next" : "+10s", 22 + (bw + 6) * 2, y + 36, bw, mx, my, false, () -> tv.remoteSkip(10));
+		if (tv.browsing()) {
+			// A website: scroll it, go back a page, or load it again
+			int qw = (SCREEN_W - 44 - 18) / 4;
+			tvButton(context, "Back", 22, y + 36, qw, mx, my, false, () -> sayIf(TvBrowser.back()));
+			tvButton(context, "Up", 22 + qw + 6, y + 36, qw, mx, my, true, () -> tv.remoteScrollPage(-1));
+			tvButton(context, "Down", 22 + (qw + 6) * 2, y + 36, qw, mx, my, true, () -> tv.remoteScrollPage(1));
+			tvButton(context, "Reload", 22 + (qw + 6) * 3, y + 36, qw, mx, my, false, () -> sayIf(TvBrowser.reload()));
+		} else {
+			tvButton(context, mirror ? "Prev" : "-10s", 22, y + 36, bw, mx, my, false, () -> tv.remoteSkip(-10));
+			tvButton(context, tv.isPlaying() ? "Pause" : "Play", 22 + bw + 6, y + 36, bw, mx, my, true, tv::remoteToggle);
+			tvButton(context, mirror ? "Next" : "+10s", 22 + (bw + 6) * 2, y + 36, bw, mx, my, false, () -> tv.remoteSkip(10));
+		}
 		y += 74;
 		int half = (SCREEN_W - 24 - 6) / 2;
 		tvButton(context, "TikTok", 12, y, half, mx, my, true, () -> {
@@ -1684,6 +1704,23 @@ public class PhoneScreen extends Screen {
 			}));
 		}
 		context.disableScissor();
+	}
+
+	/** What's typed in the TV's address bar. */
+	private String tvUrl = "";
+	private boolean tvUrlFocused;
+
+	private void tvGo() {
+		String problem = FemboyWare.getModules().get(TvModule.class).remoteBrowse(tvUrl);
+		if (problem != null) say(problem);
+		else {
+			say("Opening " + TvBrowser.host(TvBrowser.toUrl(tvUrl)) + " on the TV...");
+			tvUrlFocused = false;
+		}
+	}
+
+	private void sayIf(String problem) {
+		if (problem != null) say(problem);
 	}
 
 	private void tvButton(GuiGraphics context, String label, int x, int y, int w, float mx, float my, boolean pink, Runnable action) {
@@ -1767,6 +1804,10 @@ public class PhoneScreen extends Screen {
 		if (app == App.COINBASE && cbSheet >= 0 && cbSheet < 3) {
 			String typed = input.codepointAsString();
 			if (typed.matches("[0-9.,kKmMbB]") && cbAmount.length() < 16) cbAmount += typed;
+			return true;
+		}
+		if (app == App.TV && tvUrlFocused && input.isAllowedChatCharacter()) {
+			if (tvUrl.length() < 300) tvUrl += input.codepointAsString();
 			return true;
 		}
 		if (app == App.X && xFocused && input.isAllowedChatCharacter()) {
@@ -3780,6 +3821,15 @@ public class PhoneScreen extends Screen {
 			else if (key == GLFW.GLFW_KEY_BACKSPACE) {
 				if (!cbAmount.isEmpty()) cbAmount = cbAmount.substring(0, cbAmount.length() - 1);
 			} else if (key == GLFW.GLFW_KEY_ESCAPE) cbSheet = -1;
+			return true;
+		}
+		if (app == App.TV && tvUrlFocused) {
+			int key = input.key();
+			if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) tvGo();
+			else if (key == GLFW.GLFW_KEY_BACKSPACE) {
+				if (!tvUrl.isEmpty()) tvUrl = input.hasControlDown() ? "" : tvUrl.substring(0, tvUrl.offsetByCodePoints(tvUrl.length(), -1));
+			} else if (key == GLFW.GLFW_KEY_ESCAPE) tvUrlFocused = false;
+			else if (input.hasControlDown() && key == GLFW.GLFW_KEY_V) tvUrl = (tvUrl + minecraft.keyboardHandler.getClipboard()).replaceAll("[\\r\\n]", "").trim();
 			return true;
 		}
 		if (app == App.X && xFocused) {

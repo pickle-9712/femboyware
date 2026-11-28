@@ -24,7 +24,7 @@ import java.util.Locale;
  */
 public final class WindowMirror {
 	private static final int PW_CLIENTONLY = 1, PW_RENDERFULLCONTENT = 2;
-	private static final int WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, VK_UP = 0x26, VK_DOWN = 0x28, VK_SPACE = 0x20;
+	private static final int WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, VK_UP = 0x26, VK_DOWN = 0x28, VK_SPACE = 0x20, VK_PRIOR = 0x21, VK_NEXT = 0x22;
 	/** Captures wider than this are sampled down as they're copied out. */
 	private static final int MAX_WIDTH = 1280;
 
@@ -305,6 +305,12 @@ public final class WindowMirror {
 		key(direction > 0 ? VK_DOWN : VK_UP);
 	}
 
+	/** Page Down ({@code +1}) or Page Up ({@code -1}): scrolls a website. */
+	public void page(int direction) {
+		if (wholeScreen()) return;
+		key(direction > 0 ? VK_NEXT : VK_PRIOR);
+	}
+
 	/** Space: pause and play on TikTok and YouTube. */
 	public void togglePause() {
 		if (wholeScreen()) return;
@@ -314,7 +320,7 @@ public final class WindowMirror {
 	private void key(int vk) {
 		WinDef.HWND target = page();
 		int scan = User32Extra.INSTANCE.MapVirtualKeyW(vk, 0);
-		boolean extended = vk == VK_UP || vk == VK_DOWN;
+		boolean extended = vk == VK_UP || vk == VK_DOWN || vk == VK_PRIOR || vk == VK_NEXT;
 		long down = 1 | (long) scan << 16 | (extended ? 1L << 24 : 0);
 		long up = down | 1L << 30 | 1L << 31;
 		User32.INSTANCE.PostMessage(target, WM_KEYDOWN, new WinDef.WPARAM(vk), new WinDef.LPARAM(down));
