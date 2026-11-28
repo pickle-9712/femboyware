@@ -28,6 +28,11 @@ public class MainhandTotemModule extends Module {
 		return nullCheck() ? null : String.valueOf(InventoryUtil.count(stack -> stack.is(Items.TOTEM_OF_UNDYING)));
 	}
 
+	/** The hotbar slot (0-8) this keeps stocked with a totem, or -1 when it isn't refilling one. */
+	public int keptSlot() {
+		return isEnabled() && refill.get() ? slot.getInt() - 1 : -1;
+	}
+
 	@Override
 	public void onTick() {
 		int hotbar = slot.getInt() - 1;

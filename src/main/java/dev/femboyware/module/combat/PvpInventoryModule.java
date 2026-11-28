@@ -53,6 +53,7 @@ public class PvpInventoryModule extends Module {
 	}));
 
 	private long lastMove;
+	private boolean warnedMainhand;
 
 	public PvpInventoryModule() {
 		super("PvP Inventory", "Moves your items into your PvP kit layout", Category.EQUIP);
@@ -73,6 +74,16 @@ public class PvpInventoryModule extends Module {
 		String[] ids = Arrays.copyOf(kit.get().split(",", -1), SLOTS);
 		for (int i = 0; i < SLOTS; i++) {
 			ids[i] = ids[i] == null ? "" : ids[i].trim().replace("minecraft:", "");
+		}
+		// Mainhand Totem keeps its slot stocked with a totem; going along with it stops the two
+		// swapping that slot back and forth forever
+		int kept = dev.femboyware.FemboyWare.getModules().get(MainhandTotemModule.class).keptSlot();
+		if (kept >= 0 && !ids[kept].equals("totem_of_undying")) {
+			if (!warnedMainhand) {
+				ChatUtil.info("PvP Inventory: Mainhand Totem keeps a totem in hotbar slot " + (kept + 1) + ", so that slot stays a totem. Set its slot to one your kit already has a totem in to keep your kit as it is");
+				warnedMainhand = true;
+			}
+			ids[kept] = "totem_of_undying";
 		}
 		return ids;
 	}
