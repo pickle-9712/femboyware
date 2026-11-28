@@ -268,6 +268,7 @@ public class ModuleManager {
 		register(new dev.femboyware.module.combat.AntiTrapModule());
 		register(new dev.femboyware.module.combat.HoverTotemModule());
 		register(new dev.femboyware.module.combat.PvpInventoryModule());
+		register(new dev.femboyware.module.combat.EscapeModule());
 		// Pvp: Protect
 		register(new AutoGappleModule());
 		register(new AutoTotemModule());
