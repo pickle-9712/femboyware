@@ -479,6 +479,8 @@ public class ModuleManager {
 		register(new dev.femboyware.module.utility.OrderDropperModule());
 		register(new dev.femboyware.module.utility.AutoAreaMinerModule());
 		register(new dev.femboyware.module.utility.AutoBuilderModule());
+		register(new dev.femboyware.module.utility.DrawingModule());
+		register(new dev.femboyware.module.utility.BlockTextModule());
 		register(new dev.femboyware.module.movement.AutoElytraPilotModule());
 		register(new NekoModule());
 		register(new FairyCompanionModule());
