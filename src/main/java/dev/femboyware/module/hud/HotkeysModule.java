@@ -28,9 +28,14 @@ public class HotkeysModule extends HudElement {
 	private List<Line> lines(boolean editing) {
 		List<Line> out = new ArrayList<>();
 		for (Module module : FemboyWare.getModules().getModules()) {
-			int key = module.getKey();
-			if (key < 0 || key == 0) continue;
-			String label = InputConstants.Type.KEYSYM.getOrCreate(key).getDisplayName().getString().toUpperCase(Locale.ROOT);
+			StringBuilder labels = new StringBuilder();
+			for (int key : module.getKeys()) {
+				if (key <= 0) continue;
+				if (!labels.isEmpty()) labels.append(", ");
+				labels.append(InputConstants.Type.KEYSYM.getOrCreate(key).getDisplayName().getString().toUpperCase(Locale.ROOT));
+			}
+			if (labels.isEmpty()) continue;
+			String label = labels.toString();
 			out.add(new Line(module.getName(), label, module.isEnabled()));
 		}
 		if (out.isEmpty() && editing) out.add(new Line("No keys bound", "", false));

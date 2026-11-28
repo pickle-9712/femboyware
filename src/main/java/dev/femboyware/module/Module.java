@@ -26,7 +26,8 @@ public abstract class Module {
 	private final List<Setting<?>> settings = new ArrayList<>();
 	private dev.femboyware.setting.BoolSetting grim;
 	private boolean enabled;
-	private int key;
+	/** Every key that toggles this module, the first being its main bind. */
+	private final List<Integer> keys = new ArrayList<>();
 
 	protected Module(String name, String description, Category category) {
 		this(name, description, category, -1);
@@ -36,7 +37,7 @@ public abstract class Module {
 		this.name = name;
 		this.description = description;
 		this.category = category;
-		this.key = defaultKey;
+		if (defaultKey != -1) keys.add(defaultKey);
 	}
 
 	/**
@@ -195,12 +196,33 @@ public abstract class Module {
 		return enabled;
 	}
 
+	/** The main bind, or -1 when unbound. */
 	public int getKey() {
-		return key;
+		return keys.isEmpty() ? -1 : keys.get(0);
 	}
 
+	/** Makes {@code key} the only bind; -1 unbinds completely. */
 	public void setKey(int key) {
-		this.key = key;
+		keys.clear();
+		if (key != -1) keys.add(key);
+	}
+
+	public List<Integer> getKeys() {
+		return List.copyOf(keys);
+	}
+
+	/** Adds another key that toggles this module, keeping the ones already bound. */
+	public void addKey(int key) {
+		if (key != -1 && !keys.contains(key)) keys.add(key);
+	}
+
+	/** Drops the most recently added bind. */
+	public void removeLastKey() {
+		if (!keys.isEmpty()) keys.remove(keys.size() - 1);
+	}
+
+	public boolean hasKey(int key) {
+		return keys.contains(key);
 	}
 
 	protected static boolean nullCheck() {

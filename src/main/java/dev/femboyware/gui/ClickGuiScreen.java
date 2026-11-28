@@ -100,6 +100,8 @@ public class ClickGuiScreen extends Screen {
 	private KeySetting bindingKey;
 	/** Set right after a key is bound, so the character that key types doesn't land in the search. */
 	private boolean swallowChar;
+	/** Whether the key being listened for is added to {@link #binding}'s binds instead of replacing them. */
+	private boolean bindingAdd;
 	private StringSetting typing;
 	private final Map<StringSetting, TextEditor> editors = new HashMap<>();
 	private int typingRowX;
@@ -1159,8 +1161,10 @@ public class ClickGuiScreen extends Screen {
 		Glass.rounded(context, x, y, x + w, y + ROW_HEIGHT + 2, 4, Theme.settingRow());
 		Row bind = new Row(RowType.BIND, x, y, w, ROW_HEIGHT + 2, null, m, null, 0, null);
 		hoverRow(context, bind, new Key("bind", m, 0), mouseX, mouseY);
-		String bindText = binding == m ? "Bind: press a key..." : "Bind: " + keyName(m.getKey());
+		String bindText = binding == m ? (bindingAdd ? "Bind: " + keyNames(m) + " + press a key..." : "Bind: press a key...") : "Bind: " + keyNames(m);
 		context.drawString(font, bindText, left, y + 4, Theme.muted());
+		String hint = "right-click: add key";
+		if (binding != m) context.drawString(font, hint, right - font.width(hint), y + 4, fade(Theme.muted(), 0.6f));
 		rows.add(bind);
 		y += ROW_HEIGHT + 5;
 
@@ -1468,7 +1472,10 @@ public class ClickGuiScreen extends Screen {
 					if (left && settingsOnly(row.module)) openSettings(row.module);
 					else if (left) row.module.toggle();
 					else if (right) openSettings(row.module);
-					else if (button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) binding = row.module;
+					else if (button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
+						binding = row.module;
+						bindingAdd = false;
+					}
 				}
 				case STAR -> module.toggleFavorite(row.module);
 				case SWITCH, HEADER_SWITCH -> row.module.toggle();
@@ -1478,7 +1485,10 @@ public class ClickGuiScreen extends Screen {
 					scroll = 0;
 					smooth = 0;
 				}
-				case BIND -> binding = row.module;
+				case BIND -> {
+					binding = row.module;
+					bindingAdd = right;
+				}
 				case KEY -> {
 					if (right) row.setting.reset();
 					else bindingKey = (KeySetting) row.setting;
@@ -1633,8 +1643,11 @@ public class ClickGuiScreen extends Screen {
 		// The character a key types arrives after its press, so drop the one from the key just bound
 		swallowChar = false;
 		if (binding != null) {
-			binding.setKey(unbind ? -1 : key);
+			if (!bindingAdd) binding.setKey(unbind ? -1 : key);
+			else if (key == GLFW.GLFW_KEY_DELETE || key == GLFW.GLFW_KEY_BACKSPACE) binding.removeLastKey();
+			else if (key != GLFW.GLFW_KEY_ESCAPE) binding.addKey(key);
 			binding = null;
+			bindingAdd = false;
 			swallowChar = true;
 			return true;
 		}
@@ -1754,6 +1767,18 @@ public class ClickGuiScreen extends Screen {
 
 	private TextEditor editor(StringSetting setting) {
 		return editors.computeIfAbsent(setting, TextEditor::new);
+	}
+
+	/** Every bind a module has, e.g. "R, G", or the unbound name when there are none. */
+	private static String keyNames(Module m) {
+		List<Integer> keys = m.getKeys();
+		if (keys.isEmpty()) return keyName(-1);
+		StringBuilder names = new StringBuilder();
+		for (int key : keys) {
+			if (!names.isEmpty()) names.append(", ");
+			names.append(keyName(key));
+		}
+		return names.toString();
 	}
 
 	private static String keyName(int key) {

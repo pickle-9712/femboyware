@@ -41,6 +41,9 @@ public class ConfigManager {
 		JsonObject moduleJson = new JsonObject();
 		moduleJson.addProperty("enabled", module.persistsEnabled() && module.isEnabled());
 		moduleJson.addProperty("key", module.getKey());
+		com.google.gson.JsonArray keys = new com.google.gson.JsonArray();
+		for (int key : module.getKeys()) keys.add(key);
+		moduleJson.add("keys", keys);
 		JsonObject settingsJson = new JsonObject();
 		for (Setting<?> setting : module.getSettings()) {
 			if (sharing && secret(setting)) continue;
@@ -114,7 +117,10 @@ public class ConfigManager {
 	/** One module's part of a config (see {@link #snapshot(Module, boolean)}). */
 	public void apply(Module module, JsonObject moduleJson, boolean startup) {
 		try {
-			if (moduleJson.has("key")) module.setKey(moduleJson.get("key").getAsInt());
+			if (moduleJson.has("keys") && moduleJson.get("keys").isJsonArray()) {
+				module.setKey(-1);
+				for (var key : moduleJson.getAsJsonArray("keys")) module.addKey(key.getAsInt());
+			} else if (moduleJson.has("key")) module.setKey(moduleJson.get("key").getAsInt());
 		} catch (RuntimeException e) {
 			FemboyWare.LOGGER.warn("Ignoring bad key for {}", module.getName());
 		}

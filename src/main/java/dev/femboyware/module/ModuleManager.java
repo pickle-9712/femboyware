@@ -644,7 +644,7 @@ public class ModuleManager {
 
 	public void onKey(int key) {
 		for (Module module : modules) {
-			if (module.getKey() == key) module.toggle();
+			if (module.hasKey(key)) module.toggle();
 		}
 		dispatch(module -> module.onKey(key));
 	}
