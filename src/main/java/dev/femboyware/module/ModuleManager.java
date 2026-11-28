@@ -327,6 +327,7 @@ public class ModuleManager {
 		register(new TimerModule());
 		register(new TridentBoostModule());
 		register(new WaterSpeedModule());
+		register(new dev.femboyware.module.movement.WaspModule());
 		// Visual: Cosmetic
 		register(new ItemPhysicsModule());
 		register(new MainMenuModule());

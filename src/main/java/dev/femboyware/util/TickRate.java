@@ -47,6 +47,8 @@ public final class TickRate {
 		if (timer.isEnabled()) return timer.getMultiplier();
 		float scaffold = FemboyWare.getModules().get(dev.femboyware.module.movement.ScaffoldModule.class).timerSpeed();
 		if (scaffold != 1f) return scaffold;
+		float wasp = FemboyWare.getModules().get(dev.femboyware.module.movement.WaspModule.class).timerSpeed();
+		if (wasp != 1f) return wasp;
 		if (FemboyWare.isEnabled(TpsSyncModule.class)) return Math.max(0.1f, getTps() / 20f);
 		return 1f;
 	}
