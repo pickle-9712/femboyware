@@ -63,6 +63,7 @@ public abstract class BlueprintModule extends Module {
 	}
 
 	protected EnumSetting<Mode> mode;
+	protected BoolSetting autoFly;
 	protected NumberSetting flySpeed;
 	protected NumberSetting flyGap;
 	protected NumberSetting aimSpeed;
@@ -88,6 +89,8 @@ public abstract class BlueprintModule extends Module {
 	private Vec3 aimPoint;
 	private long lastFrame;
 	private boolean jumped;
+	/** Normal with Auto Fly: started flying because nothing was in reach, and keeps on until done. */
+	private boolean flying;
 	/** Packet: the block being flown to, how long it's hovered by it, and blocks skipped for now (until which tick). */
 	private Spot flyTarget;
 	private int hoverTicks;
@@ -107,8 +110,9 @@ public abstract class BlueprintModule extends Module {
 	 */
 	protected void addBuildSettings(Orientation defaultOrientation, int defaultLegitSize) {
 		mode = add(new EnumSetting<>("Mode", "Normal: you walk along it. Packet: flies you past it, placing with packets. Legit: flicks the camera onto each block in reach and clicks, like a macro", Mode.NORMAL));
-		flySpeed = add(new NumberSetting("Fly Speed", "Blocks per tick to fly along the picture", 0.6, 0.1, 2, 0.05)).visibleWhen(() -> mode.is(Mode.PACKET));
-		flyGap = add(new NumberSetting("Fly Gap", "How far from the picture you fly", 3, 1, 5, 0.5)).visibleWhen(() -> mode.is(Mode.PACKET));
+		autoFly = add(new BoolSetting("Auto Fly", "Once nothing's left in reach, fly to the missing blocks until it's finished", true)).visibleWhen(() -> mode.is(Mode.NORMAL));
+		flySpeed = add(new NumberSetting("Fly Speed", "Blocks per tick to fly along the picture", 0.6, 0.1, 2, 0.05)).visibleWhen(() -> mode.is(Mode.PACKET) || mode.is(Mode.NORMAL) && autoFly.get());
+		flyGap = add(new NumberSetting("Fly Gap", "How far from the picture you fly", 3, 1, 5, 0.5)).visibleWhen(() -> mode.is(Mode.PACKET) || mode.is(Mode.NORMAL) && autoFly.get());
 		aimSpeed = add(new NumberSetting("Aim Speed", "How quickly the camera turns onto each block", 14, 2, 30, 0.5)).visibleWhen(() -> mode.is(Mode.LEGIT));
 		legitSize = add(new NumberSetting("Legit Size", "Shrink the picture to at most this many blocks across or up, so it fits in reach (0 = full size)", defaultLegitSize, 0, 16, 1)).visibleWhen(() -> mode.is(Mode.LEGIT));
 		legitJump = add(new BoolSetting("Legit Jump", "Flat builds: jump up first so more of it is in reach and in view", true)).visibleWhen(() -> mode.is(Mode.LEGIT));
@@ -168,6 +172,7 @@ public abstract class BlueprintModule extends Module {
 		aimSpot = null;
 		aimPoint = null;
 		jumped = false;
+		flying = false;
 		flyTarget = null;
 		hoverTicks = 0;
 		stuck.clear();
@@ -224,7 +229,8 @@ public abstract class BlueprintModule extends Module {
 
 	@Override
 	protected void onDisable() {
-		if (!plan.isEmpty() && mode.is(Mode.PACKET) && mc.player != null) mc.player.setDeltaMovement(0, 0, 0);
+		if ((mode.is(Mode.PACKET) || flying) && mc.player != null) mc.player.setDeltaMovement(0, 0, 0);
+		flying = false;
 		plan.clear();
 		aimSpot = null;
 	}
@@ -263,7 +269,7 @@ public abstract class BlueprintModule extends Module {
 			legitTick();
 			return;
 		}
-		if (mode.is(Mode.PACKET)) fly();
+		if (mode.is(Mode.PACKET) || flying) fly();
 		if (wait > 0) {
 			wait--;
 			return;
@@ -308,8 +314,12 @@ public abstract class BlueprintModule extends Module {
 			setEnabled(false);
 			return;
 		}
-		// Nothing in reach: say so once so it's clear you have to walk along it
-		if (!packet && ++idleTicks == 60) ChatUtil.info(getName() + ": " + plan.size() + " blocks left out of reach, walk closer");
+		// Nothing in reach: fly over to what's left, or say so once so it's clear you have to walk along it
+		if (!packet && !flying && autoFly.get() && ++idleTicks >= 5) {
+			flying = true;
+			return;
+		}
+		if (!packet && !flying && ++idleTicks == 60) ChatUtil.info(getName() + ": " + plan.size() + " blocks left out of reach, walk closer");
 	}
 
 	// ---------------------------------------------------------------- packet
@@ -318,7 +328,7 @@ public abstract class BlueprintModule extends Module {
 	private Vec3 flyGoal(Spot spot) {
 		Vec3 at = Vec3.atBottomCenterOf(spot.pos());
 		return orientation.is(Orientation.WALL)
-			? at.add(facing.getStepX() * -flyGap.get(), -1, facing.getStepZ() * -flyGap.get())
+			? at.add(facing.getStepX() * -flyGap.get(), 0, facing.getStepZ() * -flyGap.get())
 			: at.add(0, flyGap.get(), 0);
 	}
 
