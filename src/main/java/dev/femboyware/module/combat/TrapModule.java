@@ -90,6 +90,7 @@ public class TrapModule extends Module {
 	private final NumberSetting blocksPerTick = add(new NumberSetting("Blocks Per Tick", "Max placements per tick", 4, 1, 12, 1)).visibleWhen(() -> mode.is(Mode.PACKET));
 	private final BoolSetting rotate = add(new BoolSetting("Rotate", "Send a rotation packet before placing", true)).visibleWhen(() -> mode.is(Mode.PACKET));
 	private final BoolSetting strict = add(new BoolSetting("Strict", "Only click faces you can see", false)).visibleWhen(() -> mode.is(Mode.PACKET));
+	private final BoolSetting airPlace = add(new BoolSetting("Air Place", "Place trap blocks with nothing next to them straight into the air, so the roof needs no support block first", false)).visibleWhen(() -> mode.is(Mode.PACKET));
 	private final EnumSetting<SwitchMode> switchMode = add(new EnumSetting<>("Switch", "How to switch to blocks (Legit always really switches, a tick before using it, and goes back after)", SwitchMode.SILENT)).visibleWhen(() -> mode.is(Mode.PACKET));
 	private final BoolSetting render = add(new BoolSetting("Render", "Highlight trap positions", true));
 	private final ColorSetting color = add(new ColorSetting("Color", "Highlight colour", 0x40FF5577)).visibleWhen(render::get);
@@ -785,7 +786,7 @@ public class TrapModule extends Module {
 	 * ring (on the far side) goes in just before it.
 	 */
 	private Set<BlockPos> withRoofSupport(Set<BlockPos> trap) {
-		if (!roof.get()) return trap;
+		if (!roof.get() || airPlacing()) return trap;
 		Set<BlockPos> result = new LinkedHashSet<>();
 		for (BlockPos pos : trap) {
 			if (pos.getY() == trappedAt.getY() + 2 && mc.level.getBlockState(pos).canBeReplaced() && BlockUtil.getPlacement(pos, false) == null) {
@@ -840,6 +841,11 @@ public class TrapModule extends Module {
 		return back;
 	}
 
+	/** Air Place is on and usable: Packet mode only, since a real click needs a face to aim at. */
+	private boolean airPlacing() {
+		return airPlace.get() && mode.is(Mode.PACKET);
+	}
+
 	private boolean placeAll(List<BlockPos> list) {
 		ItemStack block = bestBlock();
 		if (block == null) return false;
@@ -852,6 +858,8 @@ public class TrapModule extends Module {
 			for (BlockPos pos : list) {
 				if (placed >= blocksPerTick.getInt()) break;
 				if (PlaceUtil.place(pos, item, switchMode.get(), rotate.get(), strict.get())) placed++;
+				else if (airPlacing() && PlaceUtil.canPlace(pos, true) && BlockUtil.getPlacement(pos, strict.get()) == null
+					&& PlaceUtil.interact(new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false), item, switchMode.get(), rotate.get())) placed++;
 			}
 			return placed > 0;
 		}
