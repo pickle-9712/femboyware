@@ -98,6 +98,8 @@ public class ClickGuiScreen extends Screen {
 	private Row slider;
 	private Module binding;
 	private KeySetting bindingKey;
+	/** Set right after a key is bound, so the character that key types doesn't land in the search. */
+	private boolean swallowChar;
 	private StringSetting typing;
 	private final Map<StringSetting, TextEditor> editors = new HashMap<>();
 	private int typingRowX;
@@ -1628,14 +1630,18 @@ public class ClickGuiScreen extends Screen {
 		if (closeAt != 0) return true;
 		int key = input.key();
 		boolean unbind = key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_DELETE || key == GLFW.GLFW_KEY_BACKSPACE;
+		// The character a key types arrives after its press, so drop the one from the key just bound
+		swallowChar = false;
 		if (binding != null) {
 			binding.setKey(unbind ? -1 : key);
 			binding = null;
+			swallowChar = true;
 			return true;
 		}
 		if (bindingKey != null) {
 			bindingKey.set(unbind ? -1 : key);
 			bindingKey = null;
+			swallowChar = true;
 			return true;
 		}
 		if (typing != null) {
@@ -1716,6 +1722,10 @@ public class ClickGuiScreen extends Screen {
 	@Override
 	public boolean charTyped(CharacterEvent input) {
 		if (closeAt != 0) return true;
+		if (swallowChar) {
+			swallowChar = false;
+			return true;
+		}
 		if (typing != null && input.isAllowedChatCharacter()) {
 			editor(typing).type(input.codepointAsString());
 			return true;
