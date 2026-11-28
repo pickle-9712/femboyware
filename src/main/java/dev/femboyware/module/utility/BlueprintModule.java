@@ -88,6 +88,11 @@ public abstract class BlueprintModule extends Module {
 	private Vec3 aimPoint;
 	private long lastFrame;
 	private boolean jumped;
+	/** Packet: the block being flown to, how long it's hovered by it, and blocks skipped for now (until which tick). */
+	private Spot flyTarget;
+	private int hoverTicks;
+	private int tick;
+	private final java.util.Map<BlockPos, Integer> stuck = new java.util.HashMap<>();
 
 	protected BlueprintModule(String name, String description) {
 		super(name, description, Category.BUILD);
@@ -146,6 +151,9 @@ public abstract class BlueprintModule extends Module {
 		aimSpot = null;
 		aimPoint = null;
 		jumped = false;
+		flyTarget = null;
+		hoverTicks = 0;
+		stuck.clear();
 		mouse.reset();
 		Pixel[][] rows = picture();
 		if (rows == null || rows.length == 0) {
@@ -285,20 +293,44 @@ public abstract class BlueprintModule extends Module {
 
 	// ---------------------------------------------------------------- packet
 
-	/** Flies towards a spot beside the next block still to place, so it passes the whole picture. */
+	/** Where to hover to place {@code spot}: beside a wall, or above a floor. */
+	private Vec3 flyGoal(Spot spot) {
+		Vec3 at = Vec3.atBottomCenterOf(spot.pos());
+		return orientation.is(Orientation.WALL)
+			? at.add(facing.getStepX() * -flyGap.get(), -1, facing.getStepZ() * -flyGap.get())
+			: at.add(0, flyGap.get(), 0);
+	}
+
+	/**
+	 * Flies to the nearest block that's still missing, so it sweeps along the picture and comes back
+	 * for any gap it left. One that won't go in after hovering by it a second gets skipped for a few
+	 * seconds and tried again later.
+	 */
 	private void fly() {
+		tick++;
+		stuck.values().removeIf(until -> until <= tick);
 		Spot next = null;
-		for (Spot spot : plan) {
-			if (have(spot.pixel())) {
-				next = spot;
-				break;
+		for (int pass = 0; pass < 2 && next == null; pass++) {
+			double best = Double.MAX_VALUE;
+			for (Spot spot : plan) {
+				if (!have(spot.pixel()) || pass == 0 && stuck.containsKey(spot.pos())) continue;
+				double d = mc.player.position().distanceToSqr(flyGoal(spot));
+				if (d < best) {
+					best = d;
+					next = spot;
+				}
 			}
 		}
 		if (next == null) return;
-		Vec3 at = Vec3.atBottomCenterOf(next.pos());
-		Vec3 goal = orientation.is(Orientation.WALL)
-			? at.add(facing.getStepX() * -flyGap.get(), -1, facing.getStepZ() * -flyGap.get())
-			: at.add(0, flyGap.get(), 0);
+		if (next != flyTarget) {
+			flyTarget = next;
+			hoverTicks = 0;
+		}
+		Vec3 goal = flyGoal(next);
+		if (mc.player.position().distanceToSqr(goal) < 1.5 && ++hoverTicks > 20) {
+			stuck.put(next.pos(), tick + 100);
+			flyTarget = null;
+		}
 		Vec3 diff = goal.subtract(mc.player.position());
 		double length = diff.length();
 		Vec3 move = length < 0.05 ? Vec3.ZERO : diff.scale(Math.min(1, flySpeed.get() / length));
