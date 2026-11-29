@@ -71,6 +71,7 @@ import dev.femboyware.module.hud.PotionEffectsModule;
 import dev.femboyware.module.hud.TargetHudModule;
 import dev.femboyware.module.hud.WatermarkModule;
 import dev.femboyware.module.movement.AirJumpModule;
+import dev.femboyware.module.movement.WindBurstModule;
 import dev.femboyware.module.movement.AntiKnockBackModule;
 import dev.femboyware.module.movement.AntiVoidModule;
 import dev.femboyware.module.movement.AntiWebModule;
@@ -318,6 +319,7 @@ public class ModuleManager {
 		register(new LevitationControlModule());
 		register(new MaceElytraTargetModule());
 		register(new NoFallModule());
+		register(new WindBurstModule());
 		register(new NoSlowModule());
 		register(new PhaseModule());
 		register(new ReverseStepModule());
