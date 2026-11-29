@@ -103,6 +103,9 @@ public class ClickGuiScreen extends Screen {
 	/** Whether the key being listened for is added to {@link #binding}'s binds instead of replacing them. */
 	private boolean bindingAdd;
 	private StringSetting typing;
+	/** A typed number setting being edited, and the text typed so far. */
+	private NumberSetting typingNumber;
+	private String numberText = "";
 	private final Map<StringSetting, TextEditor> editors = new HashMap<>();
 	private int typingRowX;
 	private boolean selectingText;
@@ -1202,6 +1205,8 @@ public class ClickGuiScreen extends Screen {
 				case NumberSetting number -> {
 					double fraction = (number.get() - number.getMin()) / (number.getMax() - number.getMin());
 					String value = number.isInteger() ? String.valueOf(number.getInt()) : trim(number.get());
+					if (typingNumber == number) value = numberText + ((System.currentTimeMillis() / 500) % 2 == 0 ? "_" : " ");
+					else if (number.isTyped()) value = "[" + value + "]";
 					drawSlider(context, x, y, w, number.getName(), value, fraction, accent, 0, new Key("slider", setting, 0), mouseX, mouseY);
 					yield new Row(RowType.NUMBER, x, y, w, ROW_HEIGHT, null, m, setting, 0, null);
 				}
@@ -1407,6 +1412,8 @@ public class ClickGuiScreen extends Screen {
 		int button = click.button();
 		StringSetting wasTyping = typing;
 		boolean wasSearching = searching;
+		NumberSetting wasTypingNumber = typingNumber;
+		commitNumber();
 		typing = null;
 		searching = false;
 
@@ -1530,6 +1537,12 @@ public class ClickGuiScreen extends Screen {
 				}
 				case NUMBER, COLOR -> {
 					if (right) row.setting.reset();
+					else if (left && row.setting instanceof NumberSetting number && number.isTyped()) {
+						if (wasTypingNumber != number) {
+							typingNumber = number;
+							numberText = "";
+						}
+					}
 					else if (left && row.shift != -1) {
 						slider = row;
 						updateSlider(mouseX);
@@ -1657,6 +1670,12 @@ public class ClickGuiScreen extends Screen {
 			swallowChar = true;
 			return true;
 		}
+		if (typingNumber != null) {
+			if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) commitNumber();
+			else if (key == GLFW.GLFW_KEY_ESCAPE) typingNumber = null;
+			else if (key == GLFW.GLFW_KEY_BACKSPACE && !numberText.isEmpty()) numberText = numberText.substring(0, numberText.length() - 1);
+			return true;
+		}
 		if (typing != null) {
 			if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER || key == GLFW.GLFW_KEY_ESCAPE) typing = null;
 			else editor(typing).keyPressed(input);
@@ -1739,6 +1758,11 @@ public class ClickGuiScreen extends Screen {
 			swallowChar = false;
 			return true;
 		}
+		if (typingNumber != null) {
+			String c = input.codepointAsString();
+			if (c.matches("[0-9.-]") && numberText.length() < 12) numberText += c;
+			return true;
+		}
 		if (typing != null && input.isAllowedChatCharacter()) {
 			editor(typing).type(input.codepointAsString());
 			return true;
@@ -1756,6 +1780,17 @@ public class ClickGuiScreen extends Screen {
 			return true;
 		}
 		return super.charTyped(input);
+	}
+
+	/** Applies the typed number (clamped to the setting's range); empty or invalid text leaves it as it was. */
+	private void commitNumber() {
+		NumberSetting number = typingNumber;
+		typingNumber = null;
+		if (number == null || numberText.isEmpty()) return;
+		try {
+			number.set(Double.parseDouble(numberText));
+		} catch (NumberFormatException ignored) {
+		}
 	}
 
 	private void clearSearch() {

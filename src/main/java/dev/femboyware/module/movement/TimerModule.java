@@ -6,7 +6,7 @@ import dev.femboyware.setting.NumberSetting;
 
 /** Speeds up (or slows down) the whole client tick rate. Applied by the render tick counter mixin. */
 public class TimerModule extends Module {
-	private final NumberSetting speed = add(new NumberSetting("Speed", "Tick rate multiplier", 1.1, 0.1, 15, 0.01));
+	private final NumberSetting speed = add(new NumberSetting("Speed", "Tick rate multiplier (click to type it, up to 1000)", 1.1, 0.1, 1000, 0.01)).typed();
 
 	public TimerModule() {
 		super("Timer", "Changes how fast the game ticks", Category.RAGE);

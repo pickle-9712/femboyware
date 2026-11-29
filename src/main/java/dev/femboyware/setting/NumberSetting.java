@@ -7,6 +7,7 @@ public class NumberSetting extends Setting<Double> {
 	private final double min;
 	private final double max;
 	private final double step;
+	private boolean typed;
 
 	public NumberSetting(String name, String description, double defaultValue, double min, double max, double step) {
 		super(name, description, defaultValue);
@@ -21,6 +22,16 @@ public class NumberSetting extends Setting<Double> {
 		double snapped = Math.round((clamped - min) / step) * step + min;
 		// Round off floating point noise from the step snapping
 		super.set(Math.round(Math.min(max, snapped) * 1e6) / 1e6);
+	}
+
+	/** Clicking this setting in the menu opens a box to type the value in, instead of dragging a slider. */
+	public NumberSetting typed() {
+		typed = true;
+		return this;
+	}
+
+	public boolean isTyped() {
+		return typed;
 	}
 
 	public double getMin() {
