@@ -2,6 +2,7 @@ package dev.femboyware;
 
 import dev.femboyware.event.Render3DEvent;
 import dev.femboyware.module.render.PinkSkyModule;
+import dev.femboyware.manager.AutoUpdateManager;
 import dev.femboyware.manager.CommandManager;
 import dev.femboyware.manager.ConfigManager;
 import dev.femboyware.manager.FriendManager;
@@ -80,6 +81,7 @@ public class FemboyWare implements ClientModInitializer {
 		//?}
 		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> config.save());
 
+		AutoUpdateManager.init();
 		LOGGER.info("{} {} loaded", NAME, VERSION);
 	}
 
