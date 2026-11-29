@@ -12,10 +12,12 @@ import dev.femboyware.module.Category;
 import dev.femboyware.module.Module;
 import dev.femboyware.setting.BoolSetting;
 import dev.femboyware.setting.NumberSetting;
+import dev.femboyware.util.ChatUtil;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
@@ -42,6 +44,7 @@ public class MaceAuraModule extends Module {
 	private final BoolSetting bypassTotems = add(new BoolSetting("Bypass Totems", "Hit again from higher up so each hit beats the last one's invulnerability (Paper only; e.g. 49 height, 8 packets, 3 attacks, 9 increase)", false));
 	private final NumberSetting attacks = add(new NumberSetting("Attacks", "Hits per swing with Bypass Totems", 3, 1, 3, 1)).visibleWhen(bypassTotems::get);
 	private final NumberSetting heightIncrease = add(new NumberSetting("Height Increase", "Blocks added to the fall for each follow-up hit", 9, 1, 100, 1)).visibleWhen(bypassTotems::get);
+	private final BoolSetting debug = add(new BoolSetting("Debug", "Say in chat what each hit did: the fall it faked, why it skipped one, or that the server rubberbanded it", false));
 	private final BoolSetting useOffset = add(new BoolSetting("Use Offset", "Nudge your position after the hits so a lost packet doesn't land you with the fall damage", true));
 	private final NumberSetting offsetHorizontal = add(new NumberSetting("Horizontal Offset", "Sideways nudge after the hits", 0.05, 0, 0.99, 0.01)).visibleWhen(useOffset::get);
 	private final NumberSetting offsetY = add(new NumberSetting("Y Offset", "Upward nudge after the hits (keep some to avoid fall damage)", 0.01, 0, 0.99, 0.01)).visibleWhen(useOffset::get);
@@ -50,7 +53,7 @@ public class MaceAuraModule extends Module {
 	private LivingEntity pending;
 	private int height;
 	private int ticks, lastFakeTick = -100;
-	private volatile int bounceTicks;
+	private volatile int bounceTicks, flagTicks, flagHeight;
 
 	public MaceAuraModule() {
 		super("Mace Aura", "Fakes a big fall before every mace hit for huge smash damage (port of Trouser-Streak's MaceKill by etianl)", Category.ATTACK);
@@ -71,12 +74,24 @@ public class MaceAuraModule extends Module {
 	public void onTick() {
 		ticks++;
 		if (bounceTicks > 0) bounceTicks--;
+		if (flagTicks > 0) flagTicks--;
+	}
+
+	private void say(String message) {
+		if (debug.get()) ChatUtil.chat("Mace Aura: " + message);
 	}
 
 	/** A smash makes the server set your vertical speed to almost nothing; while falling or jumping that freezes you mid-air. */
 	@Override
 	public void onPacketReceive(PacketEvent event) {
-		if (!noBounce.get() || bounceTicks <= 0 || mc.player == null) return;
+		if (mc.player == null) return;
+		if (event.getPacket() instanceof ClientboundPlayerPositionPacket && flagTicks > 0) {
+			flagTicks = 0;
+			int h = flagHeight;
+			mc.execute(() -> say("the server rubberbanded the " + h + " block fall, so no smash. Lower Height, or lower Packets by 1; if even Height 5 gets rubberbanded, the server's anticheat blocks this"));
+			return;
+		}
+		if (!noBounce.get() || bounceTicks <= 0) return;
 		if (!(event.getPacket() instanceof ClientboundSetEntityMotionPacket motion)) return;
 		//? if >=26.1 {
 		/*boolean own = motion.id() == mc.player.getId();
@@ -92,15 +107,31 @@ public class MaceAuraModule extends Module {
 	@Override
 	public void onPreAttack(Entity target) {
 		pending = null;
-		if (mc.player.isPassenger() || !mc.player.getMainHandItem().is(Items.MACE)) return;
+		if (mc.player.isPassenger()) {
+			say("skipped: you're riding something");
+			return;
+		}
+		if (!mc.player.getMainHandItem().is(Items.MACE)) {
+			say("skipped: not holding a mace");
+			return;
+		}
 		if (!(target instanceof LivingEntity living) || !living.isAlive()) return;
-		if (disableWhenBlocked.get() && (living.isBlocking() || living.isInvulnerable() || living.hasInfiniteMaterials())) return;
+		if (disableWhenBlocked.get() && (living.isBlocking() || living.isInvulnerable() || living.hasInfiniteMaterials())) {
+			say("skipped: target is blocking or can't be hurt");
+			return;
+		}
 
 		height = fallHeight.getInt();
 		if (ceilingCheck.get()) height = Math.min(height, freeSpaceAbove(height + (bypassTotems.get() ? (attacks.getInt() - 1) * heightIncrease.getInt() : 0)));
-		if (height < 2) return;
+		if (height < 2) {
+			say("skipped: only " + height + " blocks of open space above you (needs 2+, the more the better). Fight under open sky");
+			return;
+		}
 		// A second fake fall in the same server tick goes over its 5 move packets limit and gets rubberbanded
-		if (ticks - lastFakeTick < 2) return;
+		if (ticks - lastFakeTick < 2) {
+			say("skipped: clicked again too soon after the last fake fall");
+			return;
+		}
 		lastFakeTick = ticks;
 
 		home = mc.player.position();
@@ -110,6 +141,9 @@ public class MaceAuraModule extends Module {
 		fakeFall(height);
 		pending = living;
 		bounceTicks = 10;
+		flagHeight = height;
+		flagTicks = 10;
+		say("faked a " + height + " block fall" + (height < fallHeight.getInt() ? " (ceiling limited it from " + fallHeight.getInt() + ")" : ""));
 	}
 
 	@Override
