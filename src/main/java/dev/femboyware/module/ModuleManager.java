@@ -8,6 +8,7 @@ import dev.femboyware.module.client.ClickGuiModule;
 import dev.femboyware.module.client.FakePlayerModule;
 import dev.femboyware.module.client.MoveFixModule;
 import dev.femboyware.module.combat.AuraModule;
+import dev.femboyware.module.combat.TpAuraModule;
 import dev.femboyware.module.combat.AutoAnchorModule;
 import dev.femboyware.module.combat.AutoCrystalModule;
 import dev.femboyware.module.combat.AutoDripstoneModule;
@@ -230,6 +231,7 @@ public class ModuleManager {
 		// Pvp: Attack
 		register(new AutoAnchorModule());
 		register(new AuraModule());
+		register(new TpAuraModule());
 		register(new LegitAuraModule());
 		register(new dev.femboyware.module.combat.BacktrackModule());
 		register(new LegitCrystalModule());
