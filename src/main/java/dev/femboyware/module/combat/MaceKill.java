@@ -67,7 +67,7 @@ public class MaceKill {
 	public MaceKill(Function<Setting<?>, Setting<?>> add, BooleanSupplier page) {
 		enabled = bool(add, "Mace Kill", "Fake a big fall before every mace hit for huge smash damage (port of Trouser-Streak's MaceKill by etianl). Servers whose anticheat checks movement rubberband it", false, page);
 		BooleanSupplier on = () -> page.getAsBoolean() && enabled.get();
-		maceSwitch = bool(add, "Mace Switch", "Swap to a mace in your hotbar for the hit and back after", true, on);
+		maceSwitch = bool(add, "Mace Switch", "Hit with the mace in your hotbar every time (swapped to for the hit and back after), even when no fall can be faked", true, on);
 		fallHeight = num(add, "Fall Height", "Fakes a fall from this many blocks (vanilla: up to 19 with 3 Spam Packets, 22 with 4; Paper allows far more)", 19, 1, 169, 1, on);
 		spamPackets = num(add, "Spam Packets", "Rotation packets sent first. The server allows 5 move packets a tick and anything more makes it reject the fall, so 3 leaves room for your normal one", 3, 1, 17, 1, on);
 		ceilingCheck = bool(add, "Ceiling Check", "Lower the fall height to the free space above you so the server doesn't rubberband you", true, on);
@@ -144,6 +144,17 @@ public class MaceKill {
 		pending = null;
 		previousSlot = -1;
 		if (!enabled.get()) return;
+		// Every hit is made with the mace, even one that can't get a fake fall
+		if (!mc.player.getMainHandItem().is(Items.MACE)) {
+			int slot = maceSwitch.get() ? InventoryUtil.findHotbar(stack -> stack.is(Items.MACE)) : -1;
+			if (slot < 0) {
+				say("skipped: no mace " + (maceSwitch.get() ? "in your hotbar" : "in your hand"));
+				return;
+			}
+			// The attack sends the new slot before its own packet
+			previousSlot = mc.player.getInventory().getSelectedSlot();
+			InventoryUtil.select(slot);
+		}
 		if (mc.player.isPassenger()) {
 			say("skipped: you're riding something");
 			return;
@@ -166,16 +177,6 @@ public class MaceKill {
 			return;
 		}
 
-		if (!mc.player.getMainHandItem().is(Items.MACE)) {
-			int slot = maceSwitch.get() ? InventoryUtil.findHotbar(stack -> stack.is(Items.MACE)) : -1;
-			if (slot < 0) {
-				say("skipped: no mace " + (maceSwitch.get() ? "in your hotbar" : "in your hand"));
-				return;
-			}
-			// The attack sends the new slot before its own packet
-			previousSlot = mc.player.getInventory().getSelectedSlot();
-			InventoryUtil.select(slot);
-		}
 		lastFakeTick = ticks;
 
 		home = mc.player.position();
