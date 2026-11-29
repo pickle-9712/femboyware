@@ -17,10 +17,14 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Checks femboyware.xyz on startup and auto-installs the latest jar on the next launch.
- * Downloads to .minecraft/femboyware/pending-update/; a .cmd shutdown script swaps it in
- * after the JVM exits on Windows (deletes old jar, moves new jar into mods folder).
- * No signature check: the site can only be deployed by the owner's Cloudflare account.
+ * Checks femboyware.xyz on startup. If a newer version is available:
+ *  - downloads it while the game is loading
+ *  - if still at the main menu: exits, swaps the jar, and relaunches Minecraft automatically
+ *  - if in a world: shows a toast and swaps the jar on the next normal exit
+ *
+ * No signature check; the site can only be deployed from the owner's Cloudflare account.
+ * Relaunch uses a PowerShell script that waits for this JVM's PID to exit, swaps the jars,
+ * then calls Start-Process with the exact same command line Minecraft was launched with.
  */
 public final class AutoUpdateManager {
 	private static final String VERSION_URL = "https://femboyware.xyz/version";
@@ -29,17 +33,16 @@ public final class AutoUpdateManager {
 			.connectTimeout(Duration.ofSeconds(10))
 			.followRedirects(HttpClient.Redirect.NORMAL)
 			.build();
-	/** Guard so we only register one shutdown hook even if init() is called more than once. */
 	private static final AtomicBoolean hookRegistered = new AtomicBoolean(false);
 
 	private AutoUpdateManager() {}
 
-	/** Kick off the async version check. Called from {@link FemboyWare#onInitializeClient()}. */
+	/** Kick off the async version check; called from {@link FemboyWare#onInitializeClient()}. */
 	public static void init() {
-		CompletableFuture.runAsync(AutoUpdateManager::checkAndQueue);
+		CompletableFuture.runAsync(AutoUpdateManager::checkAndApply);
 	}
 
-	private static void checkAndQueue() {
+	private static void checkAndApply() {
 		try {
 			// 1. ask the site what the latest version is
 			HttpRequest req = HttpRequest.newBuilder(URI.create(VERSION_URL))
@@ -49,12 +52,12 @@ public final class AutoUpdateManager {
 
 			if (!isNewer(latest, FemboyWare.VERSION)) return;
 
-			// 2. MC slot from the full mod version string, e.g. "1.0.176+1.21.11" → "1.21.11"
+			// 2. MC slot from the full mod version string, e.g. "1.0.177+1.21.11" → "1.21.11"
 			String fullVer = FabricLoader.getInstance().getModContainer(FemboyWare.NAME)
 					.get().getMetadata().getVersion().getFriendlyString();
 			String mc = fullVer.contains("+") ? fullVer.substring(fullVer.indexOf('+') + 1) : "1.21.11";
 
-			// 3. where the downloaded jar will live
+			// 3. download (or reuse a previous download of the same version)
 			Path pendingDir = FabricLoader.getInstance().getGameDir()
 					.resolve("femboyware").resolve("pending-update");
 			Path pending = pendingDir.resolve("femboyware-" + latest + "+" + mc + ".jar");
@@ -62,19 +65,17 @@ public final class AutoUpdateManager {
 			// clean up any older pending jars for a different version
 			if (Files.isDirectory(pendingDir)) {
 				try (DirectoryStream<Path> ds = Files.newDirectoryStream(pendingDir, "*.jar")) {
-					for (Path old : ds) {
-						if (!old.equals(pending)) Files.deleteIfExists(old);
-					}
+					for (Path old : ds) if (!old.equals(pending)) Files.deleteIfExists(old);
 				}
 			}
 
 			if (!Files.exists(pending)) {
 				Files.createDirectories(pendingDir);
-				HttpRequest dl = HttpRequest.newBuilder(URI.create(DOWNLOAD_URL + mc))
-						.timeout(Duration.ofSeconds(60)).GET().build();
 				Path tmp = pending.resolveSibling(pending.getFileName() + ".tmp");
 				try {
-					HTTP.send(dl, HttpResponse.BodyHandlers.ofFile(tmp));
+					HTTP.send(HttpRequest.newBuilder(URI.create(DOWNLOAD_URL + mc))
+							.timeout(Duration.ofSeconds(90)).GET().build(),
+							HttpResponse.BodyHandlers.ofFile(tmp));
 					Files.move(tmp, pending, StandardCopyOption.REPLACE_EXISTING);
 				} catch (Exception e) {
 					Files.deleteIfExists(tmp);
@@ -82,59 +83,107 @@ public final class AutoUpdateManager {
 				}
 			}
 
-			scheduleInstall(pending);
-			notifyReady(latest);
+			// 4. decide: auto-restart (not in a world) or toast + swap-on-exit (in a world)
+			final Path pendingFinal = pending;
+			final String latestFinal = latest;
+			Minecraft minecraft = Minecraft.getInstance();
+			if (minecraft != null) {
+				minecraft.execute(() -> {
+					if (minecraft.level == null) {
+						// At main menu: collect launch info, register hook, and restart now.
+						// ProcessHandle info must be read on the main thread while still healthy.
+						scheduleInstall(pendingFinal, collectRelaunchInfo());
+						System.exit(0);
+					} else {
+						// In a world: swap quietly after the user exits naturally.
+						scheduleInstall(pendingFinal, null);
+						Toasts.show("femboyware update ready",
+								latestFinal + " will install on next launch");
+					}
+				});
+			} else {
+				scheduleInstall(pendingFinal, null);
+			}
+
 		} catch (Exception e) {
 			FemboyWare.LOGGER.debug("Auto-update check failed: {}", e.getMessage());
 		}
 	}
 
+	/** Snapshot the current process's java exe + all JVM arguments for the relaunch script. */
+	private static String[] collectRelaunchInfo() {
+		ProcessHandle.Info info = ProcessHandle.current().info();
+		String exe = info.command().orElse(null);
+		String[] args = info.arguments().orElse(null);
+		if (exe == null || args == null || args.length == 0) return null;
+		String[] result = new String[1 + args.length];
+		result[0] = exe;
+		System.arraycopy(args, 0, result, 1, args.length);
+		return result;
+	}
+
 	/**
-	 * Registers a JVM shutdown hook that writes a detached Windows .cmd script.
-	 * The script waits for this JVM's PID to exit, then moves the pending jar
-	 * into the mods folder and deletes the old one.
+	 * Register a JVM shutdown hook that writes a PowerShell script and launches it detached.
+	 * The script waits for this JVM's PID to die, swaps the jars, then optionally relaunches
+	 * Minecraft using the same command line ({@code relaunchCmd[0]} = java exe,
+	 * {@code relaunchCmd[1..]} = args; pass {@code null} to skip the relaunch).
 	 */
-	private static void scheduleInstall(Path pending) {
+	private static void scheduleInstall(Path pending, String[] relaunchCmd) {
 		if (!hookRegistered.compareAndSet(false, true)) return;
 
-		// current mod jar — first path of the mod's origin (the .jar in the mods folder)
 		Path currentJar = FabricLoader.getInstance().getModContainer(FemboyWare.NAME)
 				.get().getOrigin().getPaths().get(0).toAbsolutePath();
-		Path modsDir = currentJar.getParent();
-		Path newJar = modsDir.resolve(pending.getFileName());
+		Path newJar = currentJar.getParent().resolve(pending.getFileName());
 		Path script = FabricLoader.getInstance().getGameDir()
-				.resolve("femboyware").resolve("install-update.cmd");
+				.resolve("femboyware").resolve("install-update.ps1");
+		long pid = ProcessHandle.current().pid();
 
 		Runtime.getRuntime().addShutdownHook(new Thread(() -> {
 			try {
-				long pid = ProcessHandle.current().pid();
-				// script: wait until this PID is gone, then swap the jar
-				String cmd = "@echo off\r\n"
-						+ ":wait\r\n"
-						+ "tasklist /FI \"PID eq " + pid + "\" 2>NUL | find \"" + pid + "\" >NUL\r\n"
-						+ "if not errorlevel 1 (timeout /t 1 /nobreak >NUL & goto wait)\r\n"
-						+ "copy /Y \"" + pending.toAbsolutePath() + "\" \"" + newJar + "\"\r\n"
-						+ "del \"" + currentJar + "\"\r\n"
-						+ "del \"" + pending.toAbsolutePath() + "\"\r\n"
-						+ "del \"%~f0\"\r\n";
-				Files.writeString(script, cmd);
-				// launch the script detached and minimised so it survives after the JVM exits
-				new ProcessBuilder("cmd.exe", "/c", "start", "/min", "", script.toString()).start();
+				StringBuilder ps = new StringBuilder();
+				ps.append("$ErrorActionPreference = 'SilentlyContinue'\n");
+				// wait until this JVM is fully gone (file locks released)
+				ps.append("while (Get-Process -Id ").append(pid)
+				  .append(" -EA SilentlyContinue) { Start-Sleep -Milliseconds 500 }\n");
+				// swap jars
+				ps.append("Copy-Item '").append(ps1q(pending.toAbsolutePath()))
+				  .append("' '").append(ps1q(newJar)).append("' -Force\n");
+				ps.append("Remove-Item '").append(ps1q(currentJar)).append("' -Force\n");
+				ps.append("Remove-Item '").append(ps1q(pending.toAbsolutePath())).append("' -Force\n");
+				// relaunch Minecraft with the original command line
+				if (relaunchCmd != null) {
+					ps.append("Start-Process '").append(ps1q(relaunchCmd[0])).append("'");
+					if (relaunchCmd.length > 1) {
+						ps.append(" -ArgumentList @(");
+						for (int i = 1; i < relaunchCmd.length; i++) {
+							if (i > 1) ps.append(", ");
+							ps.append("'").append(ps1q(relaunchCmd[i])).append("'");
+						}
+						ps.append(")");
+					}
+					ps.append("\n");
+				}
+				ps.append("Remove-Item $MyInvocation.MyCommand.Path -Force -EA SilentlyContinue\n");
+
+				Files.writeString(script, ps.toString());
+				new ProcessBuilder("powershell.exe",
+						"-WindowStyle", "Hidden",
+						"-NonInteractive",
+						"-ExecutionPolicy", "Bypass",
+						"-File", script.toString())
+						.start();
 			} catch (IOException e) {
 				FemboyWare.LOGGER.warn("Auto-update: couldn't write install script", e);
 			}
 		}, "femboyware-update-install"));
 	}
 
-	private static void notifyReady(String latest) {
-		Minecraft mc = Minecraft.getInstance();
-		if (mc != null) {
-			mc.execute(() -> Toasts.show("femboyware update ready",
-					latest + " will install on next launch"));
-		}
+	/** Escape a path/string for inside a single-quoted PowerShell string literal. */
+	private static String ps1q(Object s) {
+		return s.toString().replace("'", "''");
 	}
 
-	/** Returns true if version string {@code a} is strictly newer than {@code b} (both "1.0.176" style). */
+	/** Returns true if version string {@code a} is strictly newer than {@code b} (both "1.0.177" style). */
 	static boolean isNewer(String a, String b) {
 		try {
 			String[] pa = a.split("\\.");
