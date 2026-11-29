@@ -172,7 +172,7 @@ public class FemboyTitleScreen extends Screen {
 
 		if (module().skin()) drawSkinExtras(context);
 
-		Component version = text(dev.femboyware.module.theme.BrandingModule.name() + (dev.femboyware.module.theme.BrandingModule.showVersion() ? " " + FemboyWare.VERSION : "") + "  ·  Minecraft " + SharedConstants.getCurrentVersion().name() + "  ·  hello", CleanFontModule.CLEAN);
+		Component version = text(dev.femboyware.module.theme.BrandingModule.name() + (dev.femboyware.module.theme.BrandingModule.showVersion() ? " " + FemboyWare.VERSION : "") + "  ·  Minecraft " + SharedConstants.getCurrentVersion().name(), CleanFontModule.CLEAN);
 		context.drawString(font, version, 6, canvasHeight - 14, Theme.menuFooter(), false);
 		Component credit = text(dev.femboyware.module.theme.BrandingModule.credit(), CleanFontModule.CLEAN);
 		context.drawString(font, credit, canvasWidth - 6 - font.width(credit), canvasHeight - 14, Theme.menuFooter(), false);
