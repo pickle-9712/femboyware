@@ -4,7 +4,8 @@
  * server's move allowance, report a position high above you, report your real position again so
  * the server counts the drop as a fall, then let the attack through as a smash. Follow-up hits
  * from higher up get past totems. Rewritten as Aura's Mace page; follow-up hits are spread one per
- * tick so each stays inside the server's 5 move packets a tick.
+ * tick so each stays inside the server's 5 move packets a tick. Mace Fly (a real climb and drop)
+ * is femboyware's own.
  */
 package dev.femboyware.module.combat;
 
@@ -57,6 +58,18 @@ public class MaceKill {
 	private final NumberSetting offsetHorizontal;
 	private final NumberSetting offsetY;
 	private final BoolSetting debug;
+	private final BoolSetting fly;
+	private final NumberSetting flyHeight;
+	private final NumberSetting riseSpeed;
+	private final NumberSetting diveSpeed;
+	private final NumberSetting followSpeed;
+	private final NumberSetting startRange;
+	private final NumberSetting flyDelay;
+
+	private enum FlyState { IDLE, RISING, FALLING }
+	private FlyState flyState = FlyState.IDLE;
+	private double peakY;
+	private int flyWait, flyAirTicks;
 
 	private Vec3 home;
 	private LivingEntity pending;
@@ -71,7 +84,15 @@ public class MaceKill {
 	public MaceKill(Function<Setting<?>, Setting<?>> add, BooleanSupplier page) {
 		enabled = bool(add, "Mace Kill", "Fake a big fall before every mace hit for huge smash damage (port of Trouser-Streak's MaceKill by etianl). Servers whose anticheat checks movement rubberband it", false, page);
 		BooleanSupplier on = () -> page.getAsBoolean() && enabled.get();
-		maceSwitch = bool(add, "Mace Switch", "Hit with the mace in your hotbar every time (swapped to for the hit and back after), even when no fall can be faked", true, on);
+		fly = bool(add, "Mace Fly", "Really fly up above the target and drop on it, so the mace hit is a real smash from a real fall. Aura holds its hit until you're falling. Servers that check flying will flag the climb", false, page);
+		BooleanSupplier flyOn = () -> page.getAsBoolean() && fly.get();
+		flyHeight = num(add, "Fly Height", "Blocks to fly up before dropping (more = harder smash; a ceiling stops it sooner)", 8, 2, 40, 1, flyOn);
+		riseSpeed = num(add, "Rise Speed", "Blocks a tick going up", 1.0, 0.2, 5, 0.1, flyOn);
+		diveSpeed = num(add, "Dive Speed", "Blocks a tick coming down (0 = just fall with gravity)", 0, 0, 5, 0.1, flyOn);
+		followSpeed = num(add, "Follow Speed", "Blocks a tick to drift towards the target while up in the air, so you come down on them", 0.3, 0, 1.5, 0.05, flyOn);
+		startRange = num(add, "Start Range", "Take off when the target is this close (flat distance)", 3.5, 1, 8, 0.1, flyOn);
+		flyDelay = num(add, "Fly Delay", "Ticks on the ground after landing before flying up again", 2, 0, 40, 1, flyOn);
+		maceSwitch = bool(add, "Mace Switch", "Hit with the mace in your hotbar every time (swapped to for the hit and back after), even when no fall can be faked", true, () -> page.getAsBoolean() && (enabled.get() || fly.get()));
 		fallHeight = num(add, "Fall Height", "Fakes a fall from this many blocks (vanilla: up to 19 with 3 Spam Packets, 22 with 4; Paper allows far more)", 19, 1, 169, 1, on);
 		spamPackets = num(add, "Spam Packets", "Rotation packets sent first. The server allows 5 move packets a tick and anything more makes it reject the fall, so 3 leaves room for your normal one", 3, 1, 17, 1, on);
 		ceilingCheck = bool(add, "Ceiling Check", "Lower the fall height to the free space above you so the server doesn't rubberband you", true, on);
@@ -86,7 +107,7 @@ public class MaceKill {
 		BooleanSupplier offset = () -> on.getAsBoolean() && useOffset.get();
 		offsetHorizontal = num(add, "Horizontal Offset", "Sideways nudge after the hits", 0.05, 0, 0.99, 0.01, offset);
 		offsetY = num(add, "Y Offset", "Upward nudge after the hits (keep some: it clears the fake fall if the smash missed)", 0.01, 0, 0.99, 0.01, offset);
-		debug = bool(add, "Mace Debug", "Say in chat what each hit did: the fall it faked, why it skipped one, or that the server rubberbanded it", false, on);
+		debug = bool(add, "Mace Debug", "Say in chat what each hit did: the fall it faked, why it skipped one, or that the server rubberbanded it", false, () -> page.getAsBoolean() && (enabled.get() || fly.get()));
 	}
 
 	private static NumberSetting num(Function<Setting<?>, Setting<?>> add, String name, String desc, double def, double min, double max, double step, BooleanSupplier visible) {
@@ -97,8 +118,95 @@ public class MaceKill {
 		return (BoolSetting) add.apply(new BoolSetting(name, desc, def).visibleWhen(visible));
 	}
 
+	/** Mace Kill or Mace Fly: Aura hits with the mace. */
 	public boolean isOn() {
-		return enabled.get();
+		return enabled.get() || fly.get();
+	}
+
+	/**
+	 * Mace Fly, once a tick before you move: take off near the target, climb to Fly Height, then
+	 * drop on it. Steering is done by setting your motion, so the server sees you really move.
+	 */
+	public void flyTick(LivingEntity target) {
+		if (!fly.get() || mc.player == null) {
+			flyState = FlyState.IDLE;
+			return;
+		}
+		if (mc.player.isPassenger() || mc.player.isInWater() || mc.player.isInLava() || mc.player.isFallFlying() || mc.player.getAbilities().flying) {
+			flyState = FlyState.IDLE;
+			return;
+		}
+		switch (flyState) {
+			case IDLE -> {
+				if (flyWait > 0) {
+					flyWait--;
+					return;
+				}
+				if (target == null || !target.isAlive() || !mc.player.onGround() || !hasMace()) return;
+				if (flatDistance(target) > startRange.get()) return;
+				int room = freeSpaceAbove(flyHeight.getInt());
+				if (room < 2) {
+					say("fly skipped: only " + room + " blocks of open space above you");
+					flyWait = 10;
+					return;
+				}
+				peakY = mc.player.getY() + room;
+				flyAirTicks = 0;
+				flyState = FlyState.RISING;
+				say("flying up " + room + " blocks");
+				rise();
+			}
+			case RISING -> {
+				flyAirTicks++;
+				if (target == null || mc.player.getY() >= peakY - 0.05 || (flyAirTicks > 1 && mc.player.verticalCollision) || flyAirTicks > 60) {
+					flyState = FlyState.FALLING;
+					Vec3 v = mc.player.getDeltaMovement();
+					mc.player.setDeltaMovement(v.x, 0, v.z);
+					return;
+				}
+				rise();
+				steer(target);
+			}
+			case FALLING -> {
+				if (mc.player.onGround()) {
+					flyState = FlyState.IDLE;
+					flyWait = flyDelay.getInt();
+					return;
+				}
+				steer(target);
+				if (diveSpeed.get() > 0) {
+					Vec3 v = mc.player.getDeltaMovement();
+					mc.player.setDeltaMovement(v.x, Math.min(v.y, -diveSpeed.get()), v.z);
+				}
+			}
+		}
+	}
+
+	/** Aura waits with its hit while Mace Fly climbs, and until the fall is big enough to smash. */
+	public boolean holdsHit() {
+		if (!fly.get() || mc.player == null) return false;
+		return flyState == FlyState.RISING || (flyState == FlyState.FALLING && mc.player.fallDistance <= 1.5);
+	}
+
+	private void rise() {
+		Vec3 v = mc.player.getDeltaMovement();
+		mc.player.setDeltaMovement(v.x, Math.min(riseSpeed.get(), peakY - mc.player.getY()), v.z);
+	}
+
+	/** Drift towards the target, stopping about a block short so you don't fly past. */
+	private void steer(LivingEntity target) {
+		if (target == null || followSpeed.get() <= 0) return;
+		double dx = target.getX() - mc.player.getX(), dz = target.getZ() - mc.player.getZ();
+		double dist = Math.sqrt(dx * dx + dz * dz);
+		double speed = Math.min(followSpeed.get(), Math.max(0, dist - 0.8));
+		Vec3 v = mc.player.getDeltaMovement();
+		if (speed <= 0 || dist < 1e-4) mc.player.setDeltaMovement(0, v.y, 0);
+		else mc.player.setDeltaMovement(dx / dist * speed, v.y, dz / dist * speed);
+	}
+
+	private double flatDistance(Entity e) {
+		double dx = e.getX() - mc.player.getX(), dz = e.getZ() - mc.player.getZ();
+		return Math.sqrt(dx * dx + dz * dz);
 	}
 
 	/** With Mace Switch, a mace anywhere in the hotbar counts as holding one. */
@@ -111,6 +219,8 @@ public class MaceKill {
 		stopFollowUps();
 		bounceTicks = bounces = flagTicks = 0;
 		previousSlot = -1;
+		flyState = FlyState.IDLE;
+		flyWait = 0;
 	}
 
 	public void onTick() {
@@ -188,6 +298,13 @@ public class MaceKill {
 
 	/** Spots the server rubberbanding a fake fall, and drops the smash's stop-falling velocity. Netty thread. */
 	public void onPacketReceive(PacketEvent event) {
+		if (event.getPacket() instanceof ClientboundPlayerPositionPacket && fly.get() && flyState != FlyState.IDLE) {
+			mc.execute(() -> {
+				flyState = FlyState.IDLE;
+				flyWait = 20;
+				say("the server rubberbanded the fly, so it's waiting a second before trying again");
+			});
+		}
 		if (!enabled.get() || mc.player == null) return;
 		if (event.getPacket() instanceof ClientboundPlayerPositionPacket && flagTicks > 0) {
 			flagTicks = 0;
@@ -212,7 +329,7 @@ public class MaceKill {
 	public void onPreAttack(Entity target) {
 		pending = null;
 		previousSlot = -1;
-		if (!enabled.get()) return;
+		if (!isOn()) return;
 		// Every hit is made with the mace, even one that can't get a fake fall
 		if (!mc.player.getMainHandItem().is(Items.MACE)) {
 			int slot = maceSwitch.get() ? InventoryUtil.findHotbar(stack -> stack.is(Items.MACE)) : -1;
@@ -224,6 +341,7 @@ public class MaceKill {
 			previousSlot = mc.player.getInventory().getSelectedSlot();
 			InventoryUtil.select(slot);
 		}
+		if (!enabled.get()) return;
 		if (mc.player.isPassenger()) {
 			say("skipped: you're riding something");
 			return;

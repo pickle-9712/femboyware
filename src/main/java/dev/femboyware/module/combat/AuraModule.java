@@ -223,6 +223,7 @@ public class AuraModule extends Module {
 	@Override
 	public void onTick() {
 		maceKill.onTick();
+		if (mc.player != null) maceKill.flyTick(trapBusy() ? null : target);
 	}
 
 	@Override
@@ -351,6 +352,8 @@ public class AuraModule extends Module {
 		}
 		if (weaponOnly.get() && !(mc.player.getMainHandItem().is(ItemTags.SWORDS) || mc.player.getMainHandItem().is(ItemTags.AXES)
 			|| (maceKill.isOn() && maceKill.hasMace()))) return;
+
+		if (maceKill.holdsHit()) return;
 
 		if ((noMultiActions.get() || dev.femboyware.util.Grim.on()) && (mc.player.isUsingItem() || Mc.screen() instanceof AbstractContainerScreen<?>)) return;
 		if (ticksSinceSwitch < switchDelay.getInt()) return;
