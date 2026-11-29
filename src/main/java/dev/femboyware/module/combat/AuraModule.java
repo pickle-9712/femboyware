@@ -56,7 +56,7 @@ public class AuraModule extends Module {
 	private final BoolSetting teamCheck = add(new BoolSetting("Team Check", "Leave players on your team alone (same scoreboard team, name colour or helmet colour)", false));
 
 	// General
-	private final NumberSetting range = add(new NumberSetting("Range", "Attack range", 3.0, 1, 6, 0.05)).visibleWhen(() -> page.is(Page.GENERAL));
+	private final NumberSetting range = add(new NumberSetting("Range", "Attack range (up to 8, the most Reach gives you)", 3.0, 1, 8, 0.05)).visibleWhen(() -> page.is(Page.GENERAL));
 	private final NumberSetting aimRange = add(new NumberSetting("Aim Range", "Start rotating this far beyond attack range", 1.5, 0, 4, 0.1)).visibleWhen(() -> page.is(Page.GENERAL));
 	private final NumberSetting cooldown = add(new NumberSetting("Cooldown", "Attack once the swing is this charged", 0.95, 0.1, 1, 0.01)).visibleWhen(() -> page.is(Page.GENERAL));
 	private final BoolSetting players = add(new BoolSetting("Players", "Target players", true)).visibleWhen(() -> page.is(Page.GENERAL));

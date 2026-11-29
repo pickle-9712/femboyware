@@ -28,6 +28,7 @@ import dev.femboyware.module.combat.LegitAuraModule;
 import dev.femboyware.module.combat.LegitCrystalModule;
 import dev.femboyware.module.combat.LegitPotModule;
 import dev.femboyware.module.combat.LegitTotemModule;
+import dev.femboyware.module.combat.MaceAuraModule;
 import dev.femboyware.module.combat.MaceKillerModule;
 import dev.femboyware.module.combat.MainhandTotemModule;
 import dev.femboyware.module.combat.MoreKnockbackModule;
@@ -252,6 +253,7 @@ public class ModuleManager {
 		register(new CriticalsModule());
 		register(new HoleFillerModule());
 		register(new MaceKillerModule());
+		register(new MaceAuraModule());
 		register(new MoreKnockbackModule());
 		register(new TrapModule());
 		register(new dev.femboyware.module.combat.TriggerBotModule());
