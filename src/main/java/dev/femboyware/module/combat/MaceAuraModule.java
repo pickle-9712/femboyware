@@ -35,7 +35,6 @@ import net.minecraft.world.phys.Vec3;
 public class MaceAuraModule extends Module {
 	private final NumberSetting fallHeight = add(new NumberSetting("Height", "Fakes a fall from this many blocks (vanilla: up to 19 with 3 Packets, 22 with 4; Paper allows far more)", 19, 1, 169, 1));
 	private final NumberSetting spamPackets = add(new NumberSetting("Packets", "Rotation packets sent first. The server allows 5 move packets a tick and anything more makes it reject the fall, so 3 leaves room for your normal one", 3, 1, 17, 1));
-	private final NumberSetting minCharge = add(new NumberSetting("Min Charge", "Only fake the fall once your swing is this charged, so spam clicking doesn't flood the server with move packets", 0.9, 0, 1, 0.05));
 	private final BoolSetting noBounce = add(new BoolSetting("No Bounce", "Ignore the server stopping your fall after a smash, so you don't hang in the air", true));
 	private final BoolSetting ceilingCheck = add(new BoolSetting("Ceiling Check", "Lower the fall height to the free space above you so the server doesn't rubberband you", true));
 	private final BoolSetting disableWhenBlocked = add(new BoolSetting("Disable When Blocked", "Don't fake the fall if the target is blocking or can't be hurt (a blocked smash leaves you with the fall damage)", true));
@@ -101,7 +100,7 @@ public class MaceAuraModule extends Module {
 		if (ceilingCheck.get()) height = Math.min(height, freeSpaceAbove(height + (bypassTotems.get() ? (attacks.getInt() - 1) * heightIncrease.getInt() : 0)));
 		if (height < 2) return;
 		// A second fake fall in the same server tick goes over its 5 move packets limit and gets rubberbanded
-		if (ticks - lastFakeTick < 2 || mc.player.getAttackStrengthScale(0.5f) < minCharge.get()) return;
+		if (ticks - lastFakeTick < 2) return;
 		lastFakeTick = ticks;
 
 		home = mc.player.position();
