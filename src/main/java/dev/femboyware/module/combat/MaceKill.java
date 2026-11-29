@@ -3,7 +3,8 @@
  * Credit to etianl for the technique: before a mace hit, spam rotation packets to raise the
  * server's move allowance, report a position high above you, report your real position again so
  * the server counts the drop as a fall, then let the attack through as a smash. Follow-up hits
- * from higher up get past totems. Rewritten as Aura's Mace page.
+ * from higher up get past totems. Rewritten as Aura's Mace page; follow-up hits are spread one per
+ * tick so each stays inside the server's 5 move packets a tick.
  */
 package dev.femboyware.module.combat;
 
@@ -62,7 +63,10 @@ public class MaceKill {
 	private int height;
 	private int previousSlot = -1;
 	private int ticks, lastFakeTick = -100;
-	private volatile int bounceTicks, flagTicks, flagHeight;
+	private volatile int bounceTicks, bounces, flagTicks, flagHeight;
+	// Bypass Totems follow-ups still to send, one per tick
+	private LivingEntity followTarget;
+	private int followUps;
 
 	public MaceKill(Function<Setting<?>, Setting<?>> add, BooleanSupplier page) {
 		enabled = bool(add, "Mace Kill", "Fake a big fall before every mace hit for huge smash damage (port of Trouser-Streak's MaceKill by etianl). Servers whose anticheat checks movement rubberband it", false, page);
@@ -73,9 +77,9 @@ public class MaceKill {
 		ceilingCheck = bool(add, "Ceiling Check", "Lower the fall height to the free space above you so the server doesn't rubberband you", true, on);
 		disableWhenBlocked = bool(add, "Skip Blocking", "Don't fake the fall if the target is blocking or can't be hurt (a blocked smash leaves you with the fall damage)", true, on);
 		noBounce = bool(add, "No Bounce", "Ignore the server stopping your fall after a smash, so you don't hang in the air", true, on);
-		bypassTotems = bool(add, "Bypass Totems", "Hit again from higher up so each hit beats the last one's invulnerability (Paper only; e.g. 49 height, 8 spam packets, 3 attacks, 9 increase)", false, on);
+		bypassTotems = bool(add, "Bypass Totems", "Hit again on each of the next ticks from higher up, so each hit beats the last one's damage cooldown and gets past a totem. Every tick has its own move limit: on vanilla rules keep the highest fall at 20 or less (e.g. Fall Height 2, Increase 9); Paper allows far more (e.g. 49 height, 8 spam packets, 9 increase)", false, on);
 		BooleanSupplier totems = () -> on.getAsBoolean() && bypassTotems.get();
-		attacks = num(add, "Totem Attacks", "Hits per swing with Bypass Totems", 3, 1, 3, 1, totems);
+		attacks = num(add, "Totem Attacks", "Hits per swing with Bypass Totems (the first plus one per following tick)", 3, 1, 3, 1, totems);
 		heightIncrease = num(add, "Height Increase", "Blocks added to the fall for each follow-up hit", 9, 1, 100, 1, totems);
 		swing = bool(add, "Follow-up Swing", "Swing your arm on follow-up hits", true, totems);
 		useOffset = bool(add, "Use Offset", "Nudge your position after the hits so a missed smash doesn't land you with the fall damage", true, on);
@@ -104,7 +108,8 @@ public class MaceKill {
 
 	public void reset() {
 		pending = null;
-		bounceTicks = flagTicks = 0;
+		stopFollowUps();
+		bounceTicks = bounces = flagTicks = 0;
 		previousSlot = -1;
 	}
 
@@ -112,6 +117,69 @@ public class MaceKill {
 		ticks++;
 		if (bounceTicks > 0) bounceTicks--;
 		if (flagTicks > 0) flagTicks--;
+		if (followUps > 0) followUp();
+	}
+
+	private void stopFollowUps() {
+		followTarget = null;
+		followUps = 0;
+	}
+
+	/**
+	 * One Bypass Totems follow-up: its own spam packets and a fall {@code Height Increase} higher than
+	 * the last, so it fits in this tick's move packets. Sending them all in the first hit's tick goes
+	 * past the server's 5 a tick, which drops the allowed move to ~10 blocks and rubberbands them.
+	 */
+	private void followUp() {
+		LivingEntity target = followTarget;
+		if (--followUps <= 0) followTarget = null;
+		if (!enabled.get() || !bypassTotems.get() || mc.player == null || mc.getConnection() == null || target == null) {
+			stopFollowUps();
+			return;
+		}
+		if (!target.isAlive() || target.isRemoved() || mc.player.isPassenger()) {
+			say("follow-up skipped: target is gone or you're riding something");
+			stopFollowUps();
+			return;
+		}
+		Vec3 eye = mc.player.getEyePosition();
+		AABB box = target.getBoundingBox();
+		Vec3 near = new Vec3(Math.clamp(eye.x, box.minX, box.maxX), Math.clamp(eye.y, box.minY, box.maxY), Math.clamp(eye.z, box.minZ, box.maxZ));
+		double range = mc.player.entityInteractionRange();
+		if (eye.distanceToSqr(near) > range * range) {
+			say("follow-up skipped: target out of reach");
+			stopFollowUps();
+			return;
+		}
+		int next = height + heightIncrease.getInt();
+		if (ceilingCheck.get() && freeSpaceAbove(next) < next) {
+			say("follow-up skipped: no room for a " + next + " block fall above you");
+			stopFollowUps();
+			return;
+		}
+		int slot = -1;
+		if (!mc.player.getMainHandItem().is(Items.MACE)) {
+			int mace = maceSwitch.get() ? InventoryUtil.findHotbar(stack -> stack.is(Items.MACE)) : -1;
+			if (mace < 0) {
+				say("follow-up skipped: no mace to hit with");
+				stopFollowUps();
+				return;
+			}
+			slot = mc.player.getInventory().getSelectedSlot();
+			InventoryUtil.select(mace);
+		}
+
+		height = next;
+		lastFakeTick = ticks;
+		home = mc.player.position();
+		spam();
+		fakeFall(height);
+		watch(height);
+		if (swing.get()) mc.player.swing(InteractionHand.MAIN_HAND);
+		sendAttack(target);
+		if (useOffset.get()) nudge();
+		if (slot >= 0) InventoryUtil.select(slot);
+		say("follow-up hit from a " + height + " block fall");
 	}
 
 	private void say(String message) {
@@ -127,16 +195,17 @@ public class MaceKill {
 			mc.execute(() -> say("the server rubberbanded the " + h + " block fall, so no smash. Lower Fall Height, or Spam Packets by 1; if even 5 blocks gets rubberbanded, the server's anticheat blocks this"));
 			return;
 		}
-		if (!noBounce.get() || bounceTicks <= 0) return;
+		if (!noBounce.get() || bounceTicks <= 0 || bounces <= 0) return;
 		if (!(event.getPacket() instanceof ClientboundSetEntityMotionPacket motion)) return;
 		//? if >=26.1 {
 		/*boolean own = motion.id() == mc.player.getId();
 		*///?} else {
 		boolean own = motion.getId() == mc.player.getId();
 		//?}
+		// One stop-falling velocity per smash; a Bypass Totems chain sends several
 		if (own) {
 			event.cancel();
-			bounceTicks = 0;
+			bounces--;
 		}
 	}
 
@@ -171,6 +240,10 @@ public class MaceKill {
 			say("skipped: only " + height + " blocks of open space above you (needs 2+, the more the better). Fight under open sky");
 			return;
 		}
+		if (followUps > 0) {
+			say("skipped: Bypass Totems follow-ups are still going");
+			return;
+		}
 		// A second fake fall in the same server tick goes over its 5 move packets limit and gets rubberbanded
 		if (ticks - lastFakeTick < 2) {
 			say("skipped: hit again too soon after the last fake fall");
@@ -180,14 +253,10 @@ public class MaceKill {
 		lastFakeTick = ticks;
 
 		home = mc.player.position();
-		for (int i = 0; i < spamPackets.getInt(); i++) {
-			mc.getConnection().send(new ServerboundMovePlayerPacket.Rot(mc.player.getYRot(), mc.player.getXRot(), false, mc.player.horizontalCollision));
-		}
+		spam();
 		fakeFall(height);
 		pending = living;
-		bounceTicks = 10;
-		flagHeight = height;
-		flagTicks = 10;
+		watch(height);
 		say("faked a " + height + " block fall" + (height < fallHeight.getInt() ? " (ceiling limited it from " + fallHeight.getInt() + ")" : ""));
 	}
 
@@ -195,25 +264,35 @@ public class MaceKill {
 		LivingEntity living = pending;
 		pending = null;
 		if (living != null && living == target) {
-			if (bypassTotems.get()) {
-				int limit = ceilingCheck.get() ? freeSpaceAbove(fallHeight.getInt() + (attacks.getInt() - 1) * heightIncrease.getInt()) : Integer.MAX_VALUE;
-				for (int i = 1; i < attacks.getInt(); i++) {
-					height += heightIncrease.getInt();
-					if (height > limit) break;
-					fakeFall(height);
-					if (swing.get()) mc.player.swing(InteractionHand.MAIN_HAND);
-					sendAttack(living);
-				}
+			// Follow-ups go out on the next ticks, while the target's damage cooldown (10 ticks) still lasts
+			if (bypassTotems.get() && attacks.getInt() > 1) {
+				followTarget = living;
+				followUps = attacks.getInt() - 1;
 			}
-
-			if (useOffset.get()) {
-				Vec3 offset = offsetHome();
-				sendMove(offset);
-				mc.player.setPos(offset);
-			}
+			if (useOffset.get()) nudge();
 		}
 		if (previousSlot >= 0) InventoryUtil.select(previousSlot);
 		previousSlot = -1;
+	}
+
+	private void spam() {
+		for (int i = 0; i < spamPackets.getInt(); i++) {
+			mc.getConnection().send(new ServerboundMovePlayerPacket.Rot(mc.player.getYRot(), mc.player.getXRot(), false, mc.player.horizontalCollision));
+		}
+	}
+
+	/** Watches for the server rubberbanding this fall, and for the smash's stop-falling velocity. */
+	private void watch(int blocks) {
+		bounces++;
+		bounceTicks = 10;
+		flagHeight = blocks;
+		flagTicks = 10;
+	}
+
+	private void nudge() {
+		Vec3 offset = offsetHome();
+		sendMove(offset);
+		mc.player.setPos(offset);
 	}
 
 	/** Reports a spot {@code blocks} above home, then home again, so the server sees the drop as a fall. */
