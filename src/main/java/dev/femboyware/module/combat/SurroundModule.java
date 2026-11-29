@@ -51,7 +51,9 @@ public class SurroundModule extends Module {
 	private final BoolSetting strict = add(new BoolSetting("Strict", "Only click faces you can see", false));
 	private final EnumSetting<SwitchMode> switchMode = add(new EnumSetting<>("Switch", "How to switch to obsidian", SwitchMode.SILENT));
 	private final BoolSetting center = add(new BoolSetting("Center", "Snap to the middle of the block on enable", true));
-	private final BoolSetting disableOnMove = add(new BoolSetting("Disable On Y Change", "Turn off when you jump or fall", true));
+	private final BoolSetting inAir = add(new BoolSetting("In Air", "Keep surrounding while airborne, laying a floor under you first so the box forms mid-jump", false));
+	private final BoolSetting airPlace = add(new BoolSetting("Air Place", "Place even with no block to click against (needs a lenient server)", false)).visibleWhen(inAir::get);
+	private final BoolSetting disableOnMove = add(new BoolSetting("Disable On Y Change", "Turn off when you jump or fall", true)).visibleWhen(() -> !inAir.get());
 	private final BoolSetting render = add(new BoolSetting("Render", "Highlight surround positions", true));
 	private final ColorSetting safeColor = add(new ColorSetting("Safe", "Colour of filled positions", 0x3055FF99)).visibleWhen(render::get);
 	private final ColorSetting unsafeColor = add(new ColorSetting("Unsafe", "Colour of missing positions", 0x60FF5577)).visibleWhen(render::get);
@@ -88,7 +90,7 @@ public class SurroundModule extends Module {
 
 	@Override
 	public void onTick() {
-		if (disableOnMove.get() && Math.abs(mc.player.getY() - startY) > 0.5) {
+		if (disableOnMove.get() && !inAir.get() && Math.abs(mc.player.getY() - startY) > 0.5) {
 			setEnabled(false);
 			return;
 		}
@@ -124,7 +126,7 @@ public class SurroundModule extends Module {
 		Set<BlockPos> feet = occupiedBlocks(mc.player.getY());
 		Set<BlockPos> result = new LinkedHashSet<>();
 
-		if (floor.get()) {
+		if (floor.get() || inAir.get()) {
 			for (BlockPos pos : feet) result.add(pos.below());
 		}
 		addRing(result, feet);
@@ -169,7 +171,12 @@ public class SurroundModule extends Module {
 
 		BlockHitResult hit = BlockUtil.getPlacement(pos, strict.get() || dev.femboyware.util.Grim.on());
 		if (hit == null) {
-			// Nothing to click on: build a support block underneath first
+			// Nothing to click on: drop it in midair if Air Place allows (lenient servers only)
+			if (airPlace.get() && !strict.get() && !dev.femboyware.util.Grim.on()) {
+				place(pos, new BlockHitResult(Vec3.atCenterOf(pos), Direction.DOWN, pos, false));
+				return;
+			}
+			// Otherwise build a support block underneath first
 			BlockPos below = pos.below();
 			if (mc.level.getBlockState(below).canBeReplaced() && !BlockUtil.hasBlockingEntity(below, false)) {
 				BlockHitResult support = BlockUtil.getPlacement(below, strict.get() || dev.femboyware.util.Grim.on());

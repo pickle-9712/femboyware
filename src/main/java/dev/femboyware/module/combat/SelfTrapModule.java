@@ -10,8 +10,10 @@ import dev.femboyware.setting.NumberSetting;
 import dev.femboyware.util.InventoryUtil.SwitchMode;
 import dev.femboyware.util.PlaceUtil;
 import dev.femboyware.util.RenderUtil;
+import java.util.LinkedHashSet;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 
 /** Covers your head ring and roof with obsidian, so you can't be face placed or jumped out of a hole. */
@@ -22,7 +24,9 @@ public class SelfTrapModule extends Module {
 	private final BoolSetting rotate = add(new BoolSetting("Rotate", "Send a rotation packet before placing", true));
 	private final BoolSetting strict = add(new BoolSetting("Strict", "Only click faces you can see", false));
 	private final EnumSetting<SwitchMode> switchMode = add(new EnumSetting<>("Switch", "How to switch to obsidian", SwitchMode.SILENT));
-	private final BoolSetting disableOnMove = add(new BoolSetting("Disable On Y Change", "Turn off when you jump or fall", true));
+	private final BoolSetting inAir = add(new BoolSetting("In Air", "Keep trapping while airborne, laying a floor under you first so the box forms mid-jump", false));
+	private final BoolSetting airPlace = add(new BoolSetting("Air Place", "Place even with no block to click against (needs a lenient server)", false)).visibleWhen(inAir::get);
+	private final BoolSetting disableOnMove = add(new BoolSetting("Disable On Y Change", "Turn off when you jump or fall", true)).visibleWhen(() -> !inAir.get());
 	private final BoolSetting render = add(new BoolSetting("Render", "Highlight missing positions", true));
 	private final ColorSetting color = add(new ColorSetting("Color", "Highlight colour", 0x4055FF99)).visibleWhen(render::get);
 	private final dev.femboyware.setting.BoolSetting grim = addGrim();
@@ -41,16 +45,42 @@ public class SelfTrapModule extends Module {
 
 	@Override
 	public void onTick() {
-		if (disableOnMove.get() && Math.abs(mc.player.getY() - startY) > 0.5) {
+		if (disableOnMove.get() && !inAir.get() && Math.abs(mc.player.getY() - startY) > 0.5) {
 			setEnabled(false);
 			return;
 		}
-		positions = TrapModule.trapPositions(mc.player, feet.get(), roof.get());
+		Set<BlockPos> trap = TrapModule.trapPositions(mc.player, feet.get(), roof.get());
+		if (inAir.get()) {
+			// Floor first so a platform forms under you before the walls and roof
+			Set<BlockPos> withFloor = new LinkedHashSet<>(floorPositions());
+			withFloor.addAll(trap);
+			positions = withFloor;
+		} else {
+			positions = trap;
+		}
 		int placed = 0;
 		for (BlockPos pos : positions) {
 			if (placed >= blocksPerTick.getInt()) break;
-			if (PlaceUtil.place(pos, PlaceUtil.OBSIDIAN, switchMode.get(), rotate.get(), strict.get())) placed++;
+			if (PlaceUtil.place(pos, PlaceUtil.OBSIDIAN, switchMode.get(), rotate.get(), strict.get())) {
+				placed++;
+			} else if (airPlace.get() && PlaceUtil.airPlace(pos, PlaceUtil.OBSIDIAN, switchMode.get(), rotate.get())) {
+				// No neighbour to click: drop it in midair (lenient servers only)
+				placed++;
+			}
 		}
+	}
+
+	/** The block columns directly under the player's feet — the floor for an air trap. */
+	private Set<BlockPos> floorPositions() {
+		AABB box = mc.player.getBoundingBox();
+		int y = Mth.floor(mc.player.getY() + 0.2) - 1;
+		Set<BlockPos> set = new LinkedHashSet<>();
+		for (int x = Mth.floor(box.minX); x <= Mth.floor(box.maxX - 1e-4); x++) {
+			for (int z = Mth.floor(box.minZ); z <= Mth.floor(box.maxZ - 1e-4); z++) {
+				set.add(new BlockPos(x, y, z));
+			}
+		}
+		return set;
 	}
 
 	@Override

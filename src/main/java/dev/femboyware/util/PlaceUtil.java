@@ -4,6 +4,7 @@ import dev.femboyware.util.InventoryUtil.SwitchMode;
 import java.util.function.Predicate;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
@@ -38,6 +39,18 @@ public final class PlaceUtil {
 		if (!canPlace(pos, checkEntities)) return false;
 		BlockHitResult hit = BlockUtil.getPlacement(pos, strict || dev.femboyware.util.Grim.on());
 		if (hit == null) return false;
+		return interact(hit, item, switchMode, rotate);
+	}
+
+	/**
+	 * Places a block at {@code pos} with no adjacent block to click against: sends a synthetic
+	 * click at the position itself. Only lenient (non-vanilla, non-Grim) servers accept this.
+	 *
+	 * @return whether a place packet was sent
+	 */
+	public static boolean airPlace(BlockPos pos, Predicate<ItemStack> item, SwitchMode switchMode, boolean rotate) {
+		if (dev.femboyware.util.Grim.on() || !canPlace(pos, true)) return false;
+		BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.DOWN, pos, false);
 		return interact(hit, item, switchMode, rotate);
 	}
 
