@@ -7,6 +7,7 @@
  */
 package dev.femboyware.module.combat;
 
+import dev.femboyware.event.PacketEvent;
 import dev.femboyware.module.Category;
 import dev.femboyware.module.Module;
 import dev.femboyware.setting.BoolSetting;
@@ -15,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.world.InteractionHand;
@@ -31,12 +33,14 @@ import net.minecraft.world.phys.Vec3;
  * etianl). Mace damage scales with fall distance, so a 22 block fake fall hits very hard.
  */
 public class MaceAuraModule extends Module {
-	private final NumberSetting fallHeight = add(new NumberSetting("Fall Height", "Fakes a fall from this many blocks (over 22 needs Paper/Spigot and more spam packets)", 22, 1, 169, 1));
-	private final NumberSetting spamPackets = add(new NumberSetting("Spam Packets", "Rotation packets sent first: 4 allows the vanilla max of 22 blocks, Paper allows 10 blocks per packet", 4, 1, 17, 1));
+	private final NumberSetting fallHeight = add(new NumberSetting("Height", "Fakes a fall from this many blocks (vanilla: up to 19 with 3 Packets, 22 with 4; Paper allows far more)", 19, 1, 169, 1));
+	private final NumberSetting spamPackets = add(new NumberSetting("Packets", "Rotation packets sent first. The server allows 5 move packets a tick and anything more makes it reject the fall, so 3 leaves room for your normal one", 3, 1, 17, 1));
+	private final NumberSetting minCharge = add(new NumberSetting("Min Charge", "Only fake the fall once your swing is this charged, so spam clicking doesn't flood the server with move packets", 0.9, 0, 1, 0.05));
+	private final BoolSetting noBounce = add(new BoolSetting("No Bounce", "Ignore the server stopping your fall after a smash, so you don't hang in the air", true));
 	private final BoolSetting ceilingCheck = add(new BoolSetting("Ceiling Check", "Lower the fall height to the free space above you so the server doesn't rubberband you", true));
 	private final BoolSetting disableWhenBlocked = add(new BoolSetting("Disable When Blocked", "Don't fake the fall if the target is blocking or can't be hurt (a blocked smash leaves you with the fall damage)", true));
 	private final BoolSetting swing = add(new BoolSetting("Swing", "Swing your arm on follow-up hits", true));
-	private final BoolSetting bypassTotems = add(new BoolSetting("Bypass Totems", "Hit again from higher up so each hit beats the last one's invulnerability (Paper only; e.g. 49 height, 8 spam, 3 attacks, 9 increase)", false));
+	private final BoolSetting bypassTotems = add(new BoolSetting("Bypass Totems", "Hit again from higher up so each hit beats the last one's invulnerability (Paper only; e.g. 49 height, 8 packets, 3 attacks, 9 increase)", false));
 	private final NumberSetting attacks = add(new NumberSetting("Attacks", "Hits per swing with Bypass Totems", 3, 1, 3, 1)).visibleWhen(bypassTotems::get);
 	private final NumberSetting heightIncrease = add(new NumberSetting("Height Increase", "Blocks added to the fall for each follow-up hit", 9, 1, 100, 1)).visibleWhen(bypassTotems::get);
 	private final BoolSetting useOffset = add(new BoolSetting("Use Offset", "Nudge your position after the hits so a lost packet doesn't land you with the fall damage", true));
@@ -46,6 +50,8 @@ public class MaceAuraModule extends Module {
 	private Vec3 home;
 	private LivingEntity pending;
 	private int height;
+	private int ticks, lastFakeTick = -100;
+	private volatile int bounceTicks;
 
 	public MaceAuraModule() {
 		super("Mace Aura", "Fakes a big fall before every mace hit for huge smash damage (port of Trouser-Streak's MaceKill by etianl)", Category.ATTACK);
@@ -59,6 +65,29 @@ public class MaceAuraModule extends Module {
 	@Override
 	protected void onDisable() {
 		pending = null;
+		bounceTicks = 0;
+	}
+
+	@Override
+	public void onTick() {
+		ticks++;
+		if (bounceTicks > 0) bounceTicks--;
+	}
+
+	/** A smash makes the server set your vertical speed to almost nothing; while falling or jumping that freezes you mid-air. */
+	@Override
+	public void onPacketReceive(PacketEvent event) {
+		if (!noBounce.get() || bounceTicks <= 0 || mc.player == null) return;
+		if (!(event.getPacket() instanceof ClientboundSetEntityMotionPacket motion)) return;
+		//? if >=26.1 {
+		/*boolean own = motion.id() == mc.player.getId();
+		*///?} else {
+		boolean own = motion.getId() == mc.player.getId();
+		//?}
+		if (own) {
+			event.cancel();
+			bounceTicks = 0;
+		}
 	}
 
 	@Override
@@ -71,6 +100,9 @@ public class MaceAuraModule extends Module {
 		height = fallHeight.getInt();
 		if (ceilingCheck.get()) height = Math.min(height, freeSpaceAbove(height + (bypassTotems.get() ? (attacks.getInt() - 1) * heightIncrease.getInt() : 0)));
 		if (height < 2) return;
+		// A second fake fall in the same server tick goes over its 5 move packets limit and gets rubberbanded
+		if (ticks - lastFakeTick < 2 || mc.player.getAttackStrengthScale(0.5f) < minCharge.get()) return;
+		lastFakeTick = ticks;
 
 		home = mc.player.position();
 		for (int i = 0; i < spamPackets.getInt(); i++) {
@@ -78,6 +110,7 @@ public class MaceAuraModule extends Module {
 		}
 		fakeFall(height);
 		pending = living;
+		bounceTicks = 10;
 	}
 
 	@Override
