@@ -120,6 +120,7 @@ import dev.femboyware.module.render.BaseEspModule;
 import dev.femboyware.module.render.BetterTabModule;
 import dev.femboyware.module.render.BlockEspModule;
 import dev.femboyware.module.render.BlockOutlineModule;
+import dev.femboyware.module.render.BreakIndicatorsModule;
 import dev.femboyware.module.render.BreadcrumbsModule;
 import dev.femboyware.module.render.CapeModule;
 import dev.femboyware.module.render.CleanFontModule;
@@ -360,6 +361,7 @@ public class ModuleManager {
 		register(new dev.femboyware.module.larp.CoinbaseAgentModule());
 		register(new CrosshairModule());
 		register(new BlockOutlineModule());
+		register(new BreakIndicatorsModule());
 		register(new NewChunksModule());
 		register(new ColorsModule());
 		register(new GlassModule());
