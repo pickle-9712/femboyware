@@ -25,10 +25,16 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * No signature check; the site can only be deployed from the owner's Cloudflare account.
  * Relaunch uses a PowerShell script that waits for this JVM's PID to exit, swaps the jars,
  * then calls Start-Process with the exact same command line Minecraft was launched with.
+ *
+ * <p>Gated by {@code .minecraft/femboyware/update.key}: auto-update only runs when that file
+ * contains {@link #UPDATE_KEY}. The file is created with the default key on first run and is
+ * never touched again, so changing or clearing it permanently turns auto-update off.
  */
 public final class AutoUpdateManager {
 	private static final String VERSION_URL = "https://femboyware.xyz/version";
 	private static final String DOWNLOAD_URL = "https://femboyware.xyz/download/";
+	/** The key that must be in update.key for auto-update to run. */
+	private static final String UPDATE_KEY = "1029384756";
 	private static final HttpClient HTTP = HttpClient.newBuilder()
 			.connectTimeout(Duration.ofSeconds(10))
 			.followRedirects(HttpClient.Redirect.NORMAL)
@@ -44,6 +50,9 @@ public final class AutoUpdateManager {
 
 	private static void checkAndApply() {
 		try {
+			// 0. the key gate: only auto-update if update.key holds the right key
+			if (!keyMatches()) return;
+
 			// 1. ask the site what the latest version is
 			HttpRequest req = HttpRequest.newBuilder(URI.create(VERSION_URL))
 					.timeout(Duration.ofSeconds(10)).GET().build();
@@ -181,6 +190,27 @@ public final class AutoUpdateManager {
 	/** Escape a path/string for inside a single-quoted PowerShell string literal. */
 	private static String ps1q(Object s) {
 		return s.toString().replace("'", "''");
+	}
+
+	/**
+	 * True if {@code femboyware/update.key} holds {@link #UPDATE_KEY}. Creates the file with the
+	 * default key on first run (so a fresh install auto-updates); after that it is never written to,
+	 * so a user who changes or empties it stays opted out for good.
+	 */
+	private static boolean keyMatches() {
+		Path keyFile = FabricLoader.getInstance().getGameDir()
+				.resolve("femboyware").resolve("update.key");
+		try {
+			if (!Files.exists(keyFile)) {
+				Files.createDirectories(keyFile.getParent());
+				Files.writeString(keyFile, UPDATE_KEY);
+				return true;
+			}
+			return UPDATE_KEY.equals(Files.readString(keyFile).trim());
+		} catch (IOException e) {
+			FemboyWare.LOGGER.debug("Auto-update: couldn't read {}: {}", keyFile, e.getMessage());
+			return false;
+		}
 	}
 
 	/** Returns true if version string {@code a} is strictly newer than {@code b} (both "1.0.177" style). */
