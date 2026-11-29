@@ -42,7 +42,7 @@ import net.minecraft.world.phys.Vec3;
 public class AuraModule extends Module {
 	private static final int ROTATION_PRIORITY = 50;
 
-	public enum Page { GENERAL, TARGET, CLICKING, BLOCKING, POINT, ROTATION, JITTER, SMOOTH, EXTRAS, PITCH, BYPASS }
+	public enum Page { GENERAL, TARGET, CLICKING, BLOCKING, POINT, ROTATION, JITTER, SMOOTH, EXTRAS, PITCH, MACE, BYPASS }
 	public enum Point { CENTER, EYES, CLOSEST, ROAMING }
 	public enum PointJitter { NONE, RANDOM, ROAMING, SINE, DRUNK_SINE }
 	public enum Distribution { FLAT, NORMAL }
@@ -156,6 +156,9 @@ public class AuraModule extends Module {
 	private final BoolSetting grim = addGrim(() -> page.is(Page.BYPASS));
 	private final BoolSetting packetRotate = add(new BoolSetting("Packet Rotate", "If the aim isn't on the target when the swing is ready, send the exact rotation in its own packet and hit anyway (can trip Grim's timer)", false)).visibleWhen(() -> page.is(Page.BYPASS));
 
+	// Mace (Trouser-Streak's MaceKill by etianl)
+	private final MaceKill maceKill = new MaceKill(s -> add(s), () -> page.is(Page.MACE));
+
 	private final Random random = new Random();
 
 	private LivingEntity target;
@@ -214,6 +217,27 @@ public class AuraModule extends Module {
 		target = null;
 		if (blocking && mc.player != null && mc.player.isUsingItem()) mc.gameMode.releaseUsingItem(mc.player);
 		blocking = false;
+		maceKill.reset();
+	}
+
+	@Override
+	public void onTick() {
+		maceKill.onTick();
+	}
+
+	@Override
+	public void onPacketReceive(dev.femboyware.event.PacketEvent event) {
+		maceKill.onPacketReceive(event);
+	}
+
+	@Override
+	public void onPreAttack(Entity target) {
+		maceKill.onPreAttack(target);
+	}
+
+	@Override
+	public void onPostAttack(Entity target) {
+		maceKill.onPostAttack(target);
 	}
 
 	private void reset() {
@@ -325,7 +349,8 @@ public class AuraModule extends Module {
 				return;
 			}
 		}
-		if (weaponOnly.get() && !(mc.player.getMainHandItem().is(ItemTags.SWORDS) || mc.player.getMainHandItem().is(ItemTags.AXES))) return;
+		if (weaponOnly.get() && !(mc.player.getMainHandItem().is(ItemTags.SWORDS) || mc.player.getMainHandItem().is(ItemTags.AXES)
+			|| (maceKill.isOn() && maceKill.hasMace()))) return;
 
 		if ((noMultiActions.get() || dev.femboyware.util.Grim.on()) && (mc.player.isUsingItem() || Mc.screen() instanceof AbstractContainerScreen<?>)) return;
 		if (ticksSinceSwitch < switchDelay.getInt()) return;

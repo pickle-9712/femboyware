@@ -135,7 +135,7 @@ to fit femboyware (Panic Pay was left out). Each ported file says so in its Java
   src/main/java/dev/femboyware/util/playerbypass/SimulationSignals.java
   src/main/java/dev/femboyware/util/playerbypass/VisibleChunkCache.java
 
-Mace Aura (src/main/java/dev/femboyware/module/combat/MaceAuraModule.java) is based on the
+Aura's Mace Kill (src/main/java/dev/femboyware/module/combat/MaceKill.java) is based on the
 MaceKill module from Trouser-Streak (https://github.com/etianl/Trouser-Streak) by etianl.
 The fake-fall technique and settings come from MaceKill; the code was rewritten for
 femboyware's module system. All credit for the technique goes to etianl.
