@@ -69,6 +69,7 @@ public abstract class BlueprintModule extends Module {
 	protected NumberSetting aimSpeed;
 	protected NumberSetting legitSize;
 	protected BoolSetting legitJump;
+	protected NumberSetting legitSpeed;
 	protected EnumSetting<Orientation> orientation;
 	protected NumberSetting distance;
 	protected NumberSetting lift;
@@ -89,6 +90,11 @@ public abstract class BlueprintModule extends Module {
 	private Vec3 aimPoint;
 	private long lastFrame;
 	private boolean jumped;
+	/** Legit: ticks spent turning onto the same block without placing it. */
+	private int aimTicks;
+	/** Legit flat build: left the ground after the jump, and the look to flick back to when done. */
+	private boolean leftGround;
+	private Float savedYaw, savedPitch;
 	/** Normal with Auto Fly: started flying because nothing was in reach, and keeps on until done. */
 	private boolean flying;
 	/** Packet: the block being flown to, how long it's hovered by it, and blocks skipped for now (until which tick). */
@@ -114,8 +120,9 @@ public abstract class BlueprintModule extends Module {
 		flySpeed = add(new NumberSetting("Fly Speed", "Blocks per tick to fly along the picture", 0.6, 0.1, 2, 0.05)).visibleWhen(() -> mode.is(Mode.PACKET) || mode.is(Mode.NORMAL) && autoFly.get());
 		flyGap = add(new NumberSetting("Fly Gap", "How far from the picture you fly", 3, 1, 5, 0.5)).visibleWhen(() -> mode.is(Mode.PACKET) || mode.is(Mode.NORMAL) && autoFly.get());
 		aimSpeed = add(new NumberSetting("Aim Speed", "How quickly the camera turns onto each block", 14, 2, 30, 0.5)).visibleWhen(() -> mode.is(Mode.LEGIT));
-		legitSize = add(new NumberSetting("Legit Size", "Shrink the picture to at most this many blocks across or up, so it fits in reach (0 = full size)", defaultLegitSize, 0, 16, 1)).visibleWhen(() -> mode.is(Mode.LEGIT));
-		legitJump = add(new BoolSetting("Legit Jump", "Flat builds: jump up first so more of it is in reach and in view", true)).visibleWhen(() -> mode.is(Mode.LEGIT));
+		legitSize = add(new NumberSetting("Legit Size", "Shrink the picture to at most this many blocks across or up (0 = full size). Flat builds also shrink to fit your reach", defaultLegitSize, 0, 16, 1)).visibleWhen(() -> mode.is(Mode.LEGIT));
+		legitJump = add(new BoolSetting("Legit Jump", "Flat builds: centred on you, jump and fill it in under you", true)).visibleWhen(() -> mode.is(Mode.LEGIT));
+		legitSpeed = add(new NumberSetting("Legit Speed", "Flat builds: blocks placed each tick, the camera snapping onto each one", 64, 1, 64, 1)).visibleWhen(() -> mode.is(Mode.LEGIT));
 		orientation = add(new EnumSetting<>("Orientation", "Stand it up as a wall facing you, or lay it flat on the ground ahead", defaultOrientation));
 		distance = add(new NumberSetting("Distance", "Blocks in front of you it starts", 2, 0, 16, 1));
 		lift = add(new NumberSetting("Lift", "Blocks above your feet the bottom of a wall starts", 0, 0, 32, 1)).visibleWhen(() -> orientation.is(Orientation.WALL));
@@ -172,6 +179,10 @@ public abstract class BlueprintModule extends Module {
 		aimSpot = null;
 		aimPoint = null;
 		jumped = false;
+		leftGround = false;
+		savedYaw = null;
+		savedPitch = null;
+		aimTicks = 0;
 		flying = false;
 		flyTarget = null;
 		hoverTicks = 0;
@@ -182,17 +193,21 @@ public abstract class BlueprintModule extends Module {
 			setEnabled(false);
 			return;
 		}
+		boolean legitFloor = legitFloor();
 		if (mode.is(Mode.LEGIT) && legitSize.getInt() > 0) rows = shrink(rows, legitSize.getInt());
+		if (legitFloor && anchor == null) rows = fitReach(rows);
 		int h = rows.length, w = rows[0].length;
 		Direction f = anchor != null ? anchorFacing : mc.player.getDirection();
 		facing = f;
 		Direction right = f.getClockWise();
 		BlockPos feet = mc.player.blockPosition();
-		BlockPos origin = anchor == null
+		// A legit flat build lies centred on the block you're standing on
+		BlockPos centre = anchor != null ? anchor : legitFloor ? feet : null;
+		BlockPos origin = centre == null
 			? feet.relative(f, distance.getInt()).relative(right, -(w - 1) / 2)
 			: orientation.is(Orientation.WALL)
-				? anchor.relative(right, -(w - 1) / 2)
-				: anchor.relative(right, -(w - 1) / 2).relative(f, -(h - 1) / 2);
+				? centre.relative(right, -(w - 1) / 2)
+				: centre.relative(right, -(w - 1) / 2).relative(f, -(h - 1) / 2);
 		for (int row = 0; row < h; row++) {
 			for (int col = 0; col < w; col++) {
 				Pixel pixel = rows[row][col];
@@ -230,9 +245,62 @@ public abstract class BlueprintModule extends Module {
 	@Override
 	protected void onDisable() {
 		if ((mode.is(Mode.PACKET) || flying) && mc.player != null) mc.player.setDeltaMovement(0, 0, 0);
+		// Legit flat build: flick back up to where you were looking
+		if (savedYaw != null && mc.player != null) {
+			mc.player.setYRot(savedYaw);
+			mc.player.setXRot(savedPitch);
+		}
+		savedYaw = null;
+		savedPitch = null;
 		flying = false;
 		plan.clear();
 		aimSpot = null;
+	}
+
+	private boolean legitFloor() {
+		return mode.is(Mode.LEGIT) && orientation.is(Orientation.FLOOR);
+	}
+
+	/** Reach for legit building: the game's own block reach, capped by PlaceUtil's. */
+	private double legitReach() {
+		return Math.min(PlaceUtil.RANGE, mc.player.blockInteractionRange());
+	}
+
+	/**
+	 * Legit flat build: shrinks the picture until every block in it is within reach of you standing
+	 * in the middle (outer blocks go down before you leave the ground, so that's the reach that counts).
+	 */
+	private Pixel[][] fitReach(Pixel[][] full) {
+		double reach = legitReach(), eye = mc.player.getEyeHeight();
+		double radius = Math.sqrt(Math.max(0, reach * reach - eye * eye)) - 0.3;
+		Pixel[][] rows = full;
+		int size = Math.max(full.length, full[0].length);
+		while (size > 1 && farthest(rows) > radius) rows = shrink(full, --size);
+		if (rows != full) ChatUtil.info(getName() + ": shrunk to " + rows[0].length + "x" + rows.length + " so it's all in reach");
+		return rows;
+	}
+
+	/** Furthest filled pixel from the middle, in blocks, as the picture is laid out round you. */
+	private static double farthest(Pixel[][] rows) {
+		int h = rows.length, w = rows[0].length;
+		double best = 0;
+		for (int r = 0; r < h; r++) {
+			for (int c = 0; c < w; c++) {
+				if (rows[r][c] == null) continue;
+				int dx = c - (w - 1) / 2, dz = (h - 1 - r) - (h - 1) / 2;
+				best = Math.max(best, Math.sqrt(dx * dx + dz * dz));
+			}
+		}
+		return best;
+	}
+
+	/** Whether the line from your eyes to {@code face} really reaches that face, with nothing in the way. */
+	private boolean visible(Vec3 eyes, BlockHitResult face) {
+		Direction d = face.getDirection();
+		Vec3 into = face.getLocation().subtract(d.getStepX() * 0.05, d.getStepY() * 0.05, d.getStepZ() * 0.05);
+		BlockHitResult ray = mc.level.clip(new net.minecraft.world.level.ClipContext(eyes, into,
+			net.minecraft.world.level.ClipContext.Block.OUTLINE, net.minecraft.world.level.ClipContext.Fluid.NONE, mc.player));
+		return ray.getType() == HitResult.Type.BLOCK && ray.getBlockPos().equals(face.getBlockPos()) && ray.getDirection() == face.getDirection();
 	}
 
 	/** How far {@code pos} is from {@code feet} towards {@code dir}. */
@@ -374,13 +442,23 @@ public abstract class BlueprintModule extends Module {
 	/** Picks the next block to aim at and clicks once the crosshair is really on a face that places it. */
 	private void legitTick() {
 		if (Mc.screen() != null) return;
-		if (orientation.is(Orientation.FLOOR) && legitJump.get() && !jumped && mc.player.onGround()) {
-			mc.player.jumpFromGround();
-			jumped = true;
+		if (orientation.is(Orientation.FLOOR)) {
+			legitFloorTick();
+			return;
 		}
+		tick++;
+		stuck.values().removeIf(until -> until <= tick);
 		if (wait > 0) {
 			wait--;
 			return;
+		}
+		// Turned onto the same block for half a second and still couldn't click it: leave it a while
+		if (aimSpot != null && ++aimTicks > 10) {
+			stuck.put(aimSpot.pos(), tick + 40);
+			aimSpot = null;
+			aimPoint = null;
+			aimTicks = 0;
+			mouse.reset();
 		}
 
 		// Click if the crosshair is on the block we've been turning onto
@@ -398,6 +476,7 @@ public abstract class BlueprintModule extends Module {
 				mc.gameMode.useItemOn(mc.player, hand, hit);
 				mc.player.swing(hand);
 				aimSpot = null;
+				aimTicks = 0;
 				wait = Math.max(1, delay.getInt());
 				return;
 			}
@@ -417,9 +496,10 @@ public abstract class BlueprintModule extends Module {
 				continue;
 			}
 			anyPossible = true;
-			if (!PlaceUtil.canPlace(spot.pos(), true)) continue;
+			if (stuck.containsKey(spot.pos()) || !PlaceUtil.canPlace(spot.pos(), true)) continue;
 			BlockHitResult face = BlockUtil.getPlacement(spot.pos(), true);
-			if (face == null || eyes.distanceTo(face.getLocation()) > reach) continue;
+			// Only blocks whose face you can actually see: anything in the way would catch the crosshair
+			if (face == null || eyes.distanceTo(face.getLocation()) > reach || !visible(eyes, face)) continue;
 			// The turn it takes counts as much as the distance, so it sweeps along instead of jumping about
 			Rotation to = Rotation.between(eyes, face.getLocation());
 			double turn = Math.abs(Mth.wrapDegrees(to.yaw() - mc.player.getYRot())) + Math.abs(to.pitch() - mc.player.getXRot());
@@ -435,11 +515,90 @@ public abstract class BlueprintModule extends Module {
 			setEnabled(false);
 			return;
 		}
-		if (best != aimSpot) mouse.reset();
+		if (best != aimSpot) {
+			mouse.reset();
+			aimTicks = 0;
+		}
 		aimSpot = best;
 		aimPoint = bestPoint;
 		if (best != null) idleTicks = 0;
 		else if (++idleTicks == 60) ChatUtil.info(getName() + ": " + plan.size() + " blocks left out of reach, walk closer");
+	}
+
+	/**
+	 * Legit flat build, centred on you: jumps, then each tick snaps the camera onto every block it can
+	 * see in reach and clicks it, the block under you going in once your feet clear it. Each click is
+	 * checked against a real ray from your eyes, so it never clicks through something. When you land
+	 * with nothing left it can reach, it stops and flicks your view back up.
+	 */
+	private void legitFloorTick() {
+		if (savedYaw == null) {
+			savedYaw = mc.player.getYRot();
+			savedPitch = mc.player.getXRot();
+		}
+		if (!jumped) {
+			if (legitJump.get() && mc.player.onGround()) mc.player.jumpFromGround();
+			jumped = true;
+		}
+		if (!mc.player.onGround()) leftGround = true;
+		if (wait > 0) {
+			wait--;
+			return;
+		}
+
+		Vec3 eyes = mc.player.getEyePosition();
+		double reach = legitReach();
+		// Grim only takes one look a tick, so one block a tick there
+		int limit = dev.femboyware.util.Grim.on() ? 1 : legitSpeed.getInt();
+		int placed = 0;
+		boolean anyPossible = false;
+		// Keep going round: a block just placed gives the next one something to click on
+		for (boolean progress = true; progress && placed < limit; ) {
+			progress = false;
+			for (Spot spot : plan) {
+				if (placed >= limit) break;
+				Pixel pixel = spot.pixel();
+				int slot = InventoryUtil.findHotbar(pixel.item());
+				boolean offhand = pixel.item().test(mc.player.getOffhandItem());
+				if (slot < 0 && !offhand) {
+					if (missing.add(pixel.name())) ChatUtil.info(getName() + ": no " + pixel.name() + " on your hotbar, skipping those blocks");
+					continue;
+				}
+				anyPossible = true;
+				// Also false for the block you're standing in, until the jump lifts you clear of it
+				if (!PlaceUtil.canPlace(spot.pos(), true)) continue;
+				BlockHitResult face = BlockUtil.getPlacement(spot.pos(), true);
+				if (face == null || eyes.distanceTo(face.getLocation()) > reach || !visible(eyes, face)) continue;
+
+				// Snap the camera onto it, tell the server the same look, then click
+				Rotation look = Rotation.between(eyes, face.getLocation());
+				mc.player.setYRot(look.yaw());
+				mc.player.setXRot(look.pitch());
+				PlaceUtil.lookAt(face.getLocation());
+				InteractionHand hand = offhand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+				if (!offhand && mc.player.getInventory().getSelectedSlot() != slot) InventoryUtil.select(slot);
+				mc.gameMode.useItemOn(mc.player, hand, face);
+				mc.player.swing(hand);
+				placed++;
+				progress = true;
+			}
+		}
+
+		if (!anyPossible) {
+			ChatUtil.info(getName() + ": out of blocks, " + plan.size() + " left to place");
+			setEnabled(false);
+			return;
+		}
+		if (placed > 0) {
+			wait = delay.getInt();
+			idleTicks = 0;
+			return;
+		}
+		// Back on the ground (or never got off it) and nothing left in reach: done with what it could do
+		if ((leftGround && mc.player.onGround()) || ++idleTicks > 20) {
+			ChatUtil.info(getName() + ": " + plan.size() + " blocks out of reach, lower Legit Size or stand closer");
+			setEnabled(false);
+		}
 	}
 
 	/** Legit: turns the camera towards the block it's going for every frame, like a quick mouse flick. */
