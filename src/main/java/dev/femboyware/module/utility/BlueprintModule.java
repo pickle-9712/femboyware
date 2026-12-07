@@ -56,7 +56,11 @@ public abstract class BlueprintModule extends Module {
 	}
 
 	/** One pixel of the picture: which block it wants and the outline colour shown for it. */
-	protected record Pixel(String name, Predicate<ItemStack> item, int color) {
+	/** {@code order}: where it comes in a build order you picked (-1: wherever it fits best). */
+	protected record Pixel(String name, Predicate<ItemStack> item, int color, int order) {
+		protected Pixel(String name, Predicate<ItemStack> item, int color) {
+			this(name, item, color, -1);
+		}
 	}
 
 	private record Spot(BlockPos pos, Pixel pixel) {
@@ -69,7 +73,6 @@ public abstract class BlueprintModule extends Module {
 	protected NumberSetting aimSpeed;
 	protected NumberSetting legitSize;
 	protected BoolSetting legitJump;
-	protected NumberSetting legitSpeed;
 	protected EnumSetting<Orientation> orientation;
 	protected NumberSetting distance;
 	protected NumberSetting lift;
@@ -90,11 +93,19 @@ public abstract class BlueprintModule extends Module {
 	private Vec3 aimPoint;
 	private long lastFrame;
 	private boolean jumped;
+	/** Ticks left holding the jump key down for a macro jump. */
+	private int jumpKey;
 	/** Legit: ticks spent turning onto the same block without placing it. */
 	private int aimTicks;
-	/** Legit flat build: left the ground after the jump, and the look to flick back to when done. */
-	private boolean leftGround;
-	private Float savedYaw, savedPitch;
+	/** Legit flat build: the middle it's laid round, jumps made for the block under you, and whether skipped blocks got their second go. */
+	private Vec3 floorCentre = Vec3.ZERO;
+	private int centreJumps;
+	private boolean retried, placedSinceRetry;
+	/** Legit flat build: the blocks in the order they go in (outer ring first, round in a circle), and ones given up on. */
+	private final List<Spot> floorOrder = new ArrayList<>();
+	/** Some blocks have an order you picked: build those first, in that order. */
+	private boolean customOrder;
+	private final Set<BlockPos> skipped = new java.util.HashSet<>();
 	/** Normal with Auto Fly: started flying because nothing was in reach, and keeps on until done. */
 	private boolean flying;
 	/** Packet: the block being flown to, how long it's hovered by it, and blocks skipped for now (until which tick). */
@@ -121,8 +132,7 @@ public abstract class BlueprintModule extends Module {
 		flyGap = add(new NumberSetting("Fly Gap", "How far from the picture you fly", 3, 1, 5, 0.5)).visibleWhen(() -> mode.is(Mode.PACKET) || mode.is(Mode.NORMAL) && autoFly.get());
 		aimSpeed = add(new NumberSetting("Aim Speed", "How quickly the camera turns onto each block", 14, 2, 30, 0.5)).visibleWhen(() -> mode.is(Mode.LEGIT));
 		legitSize = add(new NumberSetting("Legit Size", "Shrink the picture to at most this many blocks across or up (0 = full size). Flat builds also shrink to fit your reach", defaultLegitSize, 0, 16, 1)).visibleWhen(() -> mode.is(Mode.LEGIT));
-		legitJump = add(new BoolSetting("Legit Jump", "Flat builds: centred on you, jump and fill it in under you", true)).visibleWhen(() -> mode.is(Mode.LEGIT));
-		legitSpeed = add(new NumberSetting("Legit Speed", "Flat builds: blocks placed each tick, the camera snapping onto each one", 64, 1, 64, 1)).visibleWhen(() -> mode.is(Mode.LEGIT));
+		legitJump = add(new BoolSetting("Legit Jump", "Flat builds: centred on you; jump at the end to put the block under you in", true)).visibleWhen(() -> mode.is(Mode.LEGIT));
 		orientation = add(new EnumSetting<>("Orientation", "Stand it up as a wall facing you, or lay it flat on the ground ahead", defaultOrientation));
 		distance = add(new NumberSetting("Distance", "Blocks in front of you it starts", 2, 0, 16, 1));
 		lift = add(new NumberSetting("Lift", "Blocks above your feet the bottom of a wall starts", 0, 0, 32, 1)).visibleWhen(() -> orientation.is(Orientation.WALL));
@@ -179,9 +189,8 @@ public abstract class BlueprintModule extends Module {
 		aimSpot = null;
 		aimPoint = null;
 		jumped = false;
-		leftGround = false;
-		savedYaw = null;
-		savedPitch = null;
+		centreJumps = 0;
+		retried = false;
 		aimTicks = 0;
 		flying = false;
 		flyTarget = null;
@@ -236,22 +245,63 @@ public abstract class BlueprintModule extends Module {
 				: Comparator.comparingDouble(spot -> spot.pos().distSqr(feet));
 			plan.sort(order.thenComparing(spot -> spot.pixel().name()));
 		}
+		customOrder = plan.stream().anyMatch(spot -> spot.pixel().order() >= 0);
+		// Your order first (the sort keeps the rest where they were, after them)
+		if (customOrder) plan.sort(Comparator.comparingInt(spot -> spot.pixel().order() < 0 ? Integer.MAX_VALUE : spot.pixel().order()));
+		floorOrder.clear();
+		skipped.clear();
+		if (legitFloor) {
+			floorCentre = Vec3.atBottomCenterOf(centre);
+			if (customOrder) {
+				for (Spot spot : plan) if (spot.pixel().order() >= 0) floorOrder.add(spot);
+				floorOrder.addAll(ringOrder(plan.stream().filter(spot -> spot.pixel().order() < 0).toList(), floorCentre, mc.player.getYRot()));
+			} else {
+				floorOrder.addAll(ringOrder(plan, floorCentre, mc.player.getYRot()));
+			}
+		}
 		if (plan.isEmpty()) {
 			ChatUtil.info(getName() + ": nothing to build");
 			setEnabled(false);
 		}
 	}
 
+	/**
+	 * Legit flat build order: the outer ring first and inwards, so a block already down never stands
+	 * between your eyes and the ground the next one goes on; each ring taken round in a circle,
+	 * starting where you're looking and carrying on from where the last ring ended, so the camera
+	 * sweeps round in one smooth spiral. The block you stand on comes last.
+	 */
+	private static List<Spot> ringOrder(List<Spot> spots, Vec3 centre, float startYaw) {
+		java.util.TreeMap<Integer, List<Spot>> rings = new java.util.TreeMap<>(Comparator.reverseOrder());
+		for (Spot spot : spots) {
+			double dx = spot.pos().getX() + 0.5 - centre.x, dz = spot.pos().getZ() + 0.5 - centre.z;
+			rings.computeIfAbsent((int) Math.round(Math.sqrt(dx * dx + dz * dz)), k -> new ArrayList<>()).add(spot);
+		}
+		List<Spot> out = new ArrayList<>();
+		float from = startYaw;
+		for (List<Spot> ring : rings.values()) {
+			float start = from;
+			ring.sort(Comparator.comparingDouble(spot -> {
+				double turn = Mth.wrapDegrees(yawTo(centre, spot.pos()) - start);
+				return turn < 0 ? turn + 360 : turn;
+			}));
+			out.addAll(ring);
+			from = yawTo(centre, ring.get(ring.size() - 1).pos());
+		}
+		return out;
+	}
+
+	/** The yaw that looks from {@code centre} towards the middle of {@code pos}. */
+	private static float yawTo(Vec3 centre, BlockPos pos) {
+		double dx = pos.getX() + 0.5 - centre.x, dz = pos.getZ() + 0.5 - centre.z;
+		return (float) Math.toDegrees(Math.atan2(-dx, dz));
+	}
+
 	@Override
 	protected void onDisable() {
+		if (jumpKey > 0) mc.options.keyJump.setDown(false);
+		jumpKey = 0;
 		if ((mode.is(Mode.PACKET) || flying) && mc.player != null) mc.player.setDeltaMovement(0, 0, 0);
-		// Legit flat build: flick back up to where you were looking
-		if (savedYaw != null && mc.player != null) {
-			mc.player.setYRot(savedYaw);
-			mc.player.setXRot(savedPitch);
-		}
-		savedYaw = null;
-		savedPitch = null;
 		flying = false;
 		plan.clear();
 		aimSpot = null;
@@ -303,6 +353,29 @@ public abstract class BlueprintModule extends Module {
 		return ray.getType() == HitResult.Type.BLOCK && ray.getBlockPos().equals(face.getBlockPos()) && ray.getDirection() == face.getDirection();
 	}
 
+	/**
+	 * The face to click to put a block in {@code pos} that you can actually see from here and reach,
+	 * nearest first. Not just the nearest face: standing on a block you just put down, the side of it
+	 * the next one goes against is hidden under your feet, while the ground under that one isn't.
+	 */
+	private BlockHitResult seenFace(BlockPos pos, double reach) {
+		Vec3 eyes = mc.player.getEyePosition();
+		BlockHitResult best = null;
+		double bestDistance = reach;
+		for (Direction direction : Direction.values()) {
+			BlockPos neighbour = pos.relative(direction);
+			if (mc.level.getBlockState(neighbour).canBeReplaced()) continue;
+			Direction side = direction.getOpposite();
+			BlockHitResult face = new BlockHitResult(Vec3.atCenterOf(pos).add(direction.getStepX() * 0.5, direction.getStepY() * 0.5, direction.getStepZ() * 0.5), side, neighbour, false);
+			double distance = eyes.distanceTo(face.getLocation());
+			if (distance <= bestDistance && visible(eyes, face)) {
+				bestDistance = distance;
+				best = face;
+			}
+		}
+		return best;
+	}
+
 	/** How far {@code pos} is from {@code feet} towards {@code dir}. */
 	private static int along(BlockPos pos, Direction dir, BlockPos feet) {
 		return (pos.get(dir.getAxis()) - feet.get(dir.getAxis())) * dir.getAxisDirection().getStep();
@@ -327,6 +400,7 @@ public abstract class BlueprintModule extends Module {
 
 	@Override
 	public void onTick() {
+		if (jumpKey > 0 && --jumpKey == 0) mc.options.keyJump.setDown(false);
 		plan.removeIf(spot -> !mc.level.getBlockState(spot.pos()).canBeReplaced());
 		if (plan.isEmpty()) {
 			ChatUtil.info(getName() + ": done");
@@ -382,6 +456,8 @@ public abstract class BlueprintModule extends Module {
 			setEnabled(false);
 			return;
 		}
+		// Standing in a block that's still to go in: jump so it can
+		if (!packet && !flying && jumpIfInTheWay()) return;
 		// Nothing in reach: fly over to what's left, or say so once so it's clear you have to walk along it
 		if (!packet && !flying && autoFly.get() && ++idleTicks >= 5) {
 			flying = true;
@@ -413,7 +489,8 @@ public abstract class BlueprintModule extends Module {
 			double best = Double.MAX_VALUE;
 			for (Spot spot : plan) {
 				if (!have(spot.pixel()) || pass == 0 && stuck.containsKey(spot.pos())) continue;
-				double d = mc.player.position().distanceToSqr(flyGoal(spot));
+				// In your order, the next one along; otherwise the nearest
+				double d = customOrder ? 0 : mc.player.position().distanceToSqr(flyGoal(spot));
 				if (d < best) {
 					best = d;
 					next = spot;
@@ -452,8 +529,8 @@ public abstract class BlueprintModule extends Module {
 			wait--;
 			return;
 		}
-		// Turned onto the same block for half a second and still couldn't click it: leave it a while
-		if (aimSpot != null && ++aimTicks > 10) {
+		// Turned onto the same block for longer than the aim needs and still couldn't click it: leave it a while
+		if (aimSpot != null && ++aimTicks > 10 + (int) (60 / aimSpeed.get())) {
 			stuck.put(aimSpot.pos(), tick + 40);
 			aimSpot = null;
 			aimPoint = null;
@@ -497,13 +574,15 @@ public abstract class BlueprintModule extends Module {
 			}
 			anyPossible = true;
 			if (stuck.containsKey(spot.pos()) || !PlaceUtil.canPlace(spot.pos(), true)) continue;
-			BlockHitResult face = BlockUtil.getPlacement(spot.pos(), true);
-			// Only blocks whose face you can actually see: anything in the way would catch the crosshair
-			if (face == null || eyes.distanceTo(face.getLocation()) > reach || !visible(eyes, face)) continue;
+			// Only blocks with a face you can actually see: anything in the way would catch the crosshair
+			BlockHitResult face = seenFace(spot.pos(), reach);
+			if (face == null) continue;
 			// The turn it takes counts as much as the distance, so it sweeps along instead of jumping about
 			Rotation to = Rotation.between(eyes, face.getLocation());
 			double turn = Math.abs(Mth.wrapDegrees(to.yaw() - mc.player.getYRot())) + Math.abs(to.pitch() - mc.player.getXRot());
 			double score = turn + eyes.distanceTo(face.getLocation()) * 4;
+			// Your order wins: the earliest one that can go in now, then the rest by turn
+			if (customOrder) score += spot.pixel().order() < 0 ? 1_000_000 : spot.pixel().order() * 1000.0;
 			if (score < bestScore) {
 				bestScore = score;
 				best = spot;
@@ -521,84 +600,166 @@ public abstract class BlueprintModule extends Module {
 		}
 		aimSpot = best;
 		aimPoint = bestPoint;
-		if (best != null) idleTicks = 0;
-		else if (++idleTicks == 60) ChatUtil.info(getName() + ": " + plan.size() + " blocks left out of reach, walk closer");
+		if (best != null || jumpIfInTheWay()) {
+			idleTicks = 0;
+		} else if (++idleTicks >= 60) {
+			// Nothing left it can reach and see a face to click on from here: stop instead of waiting forever
+			ChatUtil.info(getName() + ": " + plan.size() + " blocks can't be placed from here (out of reach, or nothing you can see to click them on). Move and turn it on again, or use Floor");
+			setEnabled(false);
+		}
 	}
 
 	/**
-	 * Legit flat build, centred on you: jumps, then each tick snaps the camera onto every block it can
-	 * see in reach and clicks it, the block under you going in once your feet clear it. Each click is
-	 * checked against a real ray from your eyes, so it never clicks through something. When you land
-	 * with nothing left it can reach, it stops and flicks your view back up.
+	 * Legit flat build, centred on you, made to pass placement checks like Grim's (DonutSMP): the
+	 * camera really turns, in mouse steps every frame, round the rings in order, and it only clicks
+	 * when the crosshair, from your real look this tick, is on the face that puts the block in, so
+	 * the server sees exactly the look the click came from. One block a tick at most, like a hand.
+	 * The block you're standing on goes last: it looks down, jumps, and clicks once your feet clear
+	 * it. A block it can't get to is skipped (and tried once more at the end) instead of aimed at forever.
 	 */
 	private void legitFloorTick() {
-		if (savedYaw == null) {
-			savedYaw = mc.player.getYRot();
-			savedPitch = mc.player.getXRot();
-		}
-		if (!jumped) {
-			if (legitJump.get() && mc.player.onGround()) mc.player.jumpFromGround();
-			jumped = true;
-		}
-		if (!mc.player.onGround()) leftGround = true;
 		if (wait > 0) {
 			wait--;
 			return;
 		}
-
-		Vec3 eyes = mc.player.getEyePosition();
 		double reach = legitReach();
-		// Grim only takes one look a tick, so one block a tick there
-		int limit = dev.femboyware.util.Grim.on() ? 1 : legitSpeed.getInt();
-		int placed = 0;
-		boolean anyPossible = false;
-		// Keep going round: a block just placed gives the next one something to click on
-		for (boolean progress = true; progress && placed < limit; ) {
-			progress = false;
-			for (Spot spot : plan) {
-				if (placed >= limit) break;
-				Pixel pixel = spot.pixel();
-				int slot = InventoryUtil.findHotbar(pixel.item());
-				boolean offhand = pixel.item().test(mc.player.getOffhandItem());
-				if (slot < 0 && !offhand) {
-					if (missing.add(pixel.name())) ChatUtil.info(getName() + ": no " + pixel.name() + " on your hotbar, skipping those blocks");
-					continue;
-				}
-				anyPossible = true;
-				// Also false for the block you're standing in, until the jump lifts you clear of it
-				if (!PlaceUtil.canPlace(spot.pos(), true)) continue;
-				BlockHitResult face = BlockUtil.getPlacement(spot.pos(), true);
-				if (face == null || eyes.distanceTo(face.getLocation()) > reach || !visible(eyes, face)) continue;
 
-				// Snap the camera onto it, tell the server the same look, then click
-				Rotation look = Rotation.between(eyes, face.getLocation());
-				mc.player.setYRot(look.yaw());
-				mc.player.setXRot(look.pitch());
-				PlaceUtil.lookAt(face.getLocation());
-				InteractionHand hand = offhand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
-				if (!offhand && mc.player.getInventory().getSelectedSlot() != slot) InventoryUtil.select(slot);
-				mc.gameMode.useItemOn(mc.player, hand, face);
-				mc.player.swing(hand);
-				placed++;
-				progress = true;
+		// The next block round the circle that's still to go in
+		Spot target = null;
+		boolean anyPossible = false;
+		for (Spot spot : floorOrder) {
+			if (!plan.contains(spot) || skipped.contains(spot.pos())) continue;
+			Pixel pixel = spot.pixel();
+			if (InventoryUtil.findHotbar(pixel.item()) < 0 && !pixel.item().test(mc.player.getOffhandItem())) {
+				if (missing.add(pixel.name())) ChatUtil.info(getName() + ": no " + pixel.name() + " on your hotbar, skipping those blocks");
+				continue;
+			}
+			anyPossible = true;
+			target = spot;
+			break;
+		}
+		if (target == null) {
+			if (!skipped.isEmpty() && (!retried || placedSinceRetry)) {
+				// Another go at the ones it skipped: blocks placed since may give them something to
+				// click on. Keeps going round as long as each go gets at least one more in
+				skipped.clear();
+				retried = true;
+				placedSinceRetry = false;
+				return;
+			}
+			if (!plan.isEmpty()) {
+				ChatUtil.info(getName() + ": " + (anyPossible || !skipped.isEmpty()
+					? plan.size() + " blocks couldn't be placed from here (out of reach, or nothing you could see to click them on)"
+					: "out of blocks, " + plan.size() + " left to place"));
+			}
+			setEnabled(false);
+			return;
+		}
+		if (target != aimSpot) {
+			mouse.reset();
+			aimTicks = 0;
+			centreJumps = 0;
+		}
+		aimSpot = target;
+
+		BlockHitResult face = seenFace(target.pos(), reach);
+		if (face == null) face = BlockUtil.getPlacement(target.pos(), true);
+		if (face == null) {
+			skip(target);
+			return;
+		}
+		aimPoint = face.getLocation();
+		boolean underMe = blockedByMe(target.pos());
+		if (underMe) {
+			// You're standing in it: jump now, the camera keeps turning onto it in the air, and the
+			// click comes once your feet are clear
+			if (mc.player.onGround()) {
+				if (!legitJump.get() || centreJumps >= 5) {
+					skip(target);
+				} else {
+					macroJump();
+					centreJumps++;
+				}
+				return;
+			}
+			if (!PlaceUtil.canPlace(target.pos(), true)) return;
+		} else {
+			Vec3 eyes = mc.player.getEyePosition();
+			if (eyes.distanceTo(face.getLocation()) > reach || !visible(eyes, face)) {
+				skip(target);
+				return;
 			}
 		}
 
-		if (!anyPossible) {
-			ChatUtil.info(getName() + ": out of blocks, " + plan.size() + " left to place");
-			setEnabled(false);
-			return;
+		// Click if the crosshair, worked out from where you're really looking, is on a face that
+		// places the target (or another block in the same ring or further out, which is just as safe)
+		if (mc.player.pick(reach, 1f, false) instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK) {
+			BlockPos into = hit.getBlockPos().relative(hit.getDirection());
+			Spot clicked = target.pos().equals(into) ? target : null;
+			if (clicked == null && !customOrder) {
+				int ring = ring(target.pos());
+				for (Spot spot : floorOrder) {
+					if (spot.pos().equals(into) && plan.contains(spot) && !skipped.contains(into) && ring(into) >= ring) clicked = spot;
+				}
+			}
+			if (clicked != null && PlaceUtil.canPlace(into, true)) {
+				int slot = InventoryUtil.findHotbar(clicked.pixel().item());
+				boolean offhand = clicked.pixel().item().test(mc.player.getOffhandItem());
+				if (slot >= 0 || offhand) {
+					if (!offhand && mc.player.getInventory().getSelectedSlot() != slot) {
+						// A real switch, then the click next tick, as a hand would
+						InventoryUtil.select(slot);
+						return;
+					}
+					InteractionHand hand = offhand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+					mc.gameMode.useItemOn(mc.player, hand, hit);
+					mc.player.swing(hand);
+					aimTicks = 0;
+					placedSinceRetry = true;
+					wait = delay.getInt();
+					return;
+				}
+			}
 		}
-		if (placed > 0) {
-			wait = delay.getInt();
-			idleTicks = 0;
-			return;
+		// Turning onto it for longer than the aim ever needs: leave it for now
+		if (!underMe && ++aimTicks > 20 + (int) (80 / aimSpeed.get())) skip(target);
+	}
+
+	/** Whether {@code pos} still needs a block and the only thing in the way is you standing in it. */
+	private boolean blockedByMe(BlockPos pos) {
+		return mc.level.getBlockState(pos).canBeReplaced() && mc.player.getBoundingBox().intersects(new AABB(pos));
+	}
+
+	/** Jumps like you pressed space: holds the real jump key for two ticks, so it's an ordinary jump. */
+	private void macroJump() {
+		mc.options.keyJump.setDown(true);
+		jumpKey = 2;
+	}
+
+	/** Jumps if you're on the ground and standing in a block that's still to be placed. */
+	private boolean jumpIfInTheWay() {
+		if (!mc.player.onGround()) return false;
+		for (Spot spot : plan) {
+			if (blockedByMe(spot.pos())) {
+				macroJump();
+				return true;
+			}
 		}
-		// Back on the ground (or never got off it) and nothing left in reach: done with what it could do
-		if ((leftGround && mc.player.onGround()) || ++idleTicks > 20) {
-			ChatUtil.info(getName() + ": " + plan.size() + " blocks out of reach, lower Legit Size or stand closer");
-			setEnabled(false);
-		}
+		return false;
+	}
+
+	private void skip(Spot spot) {
+		skipped.add(spot.pos());
+		aimSpot = null;
+		aimPoint = null;
+		aimTicks = 0;
+		mouse.reset();
+	}
+
+	/** Which ring round the middle {@code pos} is in, outermost highest. */
+	private int ring(BlockPos pos) {
+		double dx = pos.getX() + 0.5 - floorCentre.x, dz = pos.getZ() + 0.5 - floorCentre.z;
+		return (int) Math.round(Math.sqrt(dx * dx + dz * dz));
 	}
 
 	/** Legit: turns the camera towards the block it's going for every frame, like a quick mouse flick. */

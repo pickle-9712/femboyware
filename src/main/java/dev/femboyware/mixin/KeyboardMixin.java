@@ -22,11 +22,27 @@ public class KeyboardMixin {
 		if (screen != null) {
 			// Game menus toggle modules, but not our own screens or anywhere you're typing.
 			if (screen.getClass().getName().startsWith("dev.femboyware.")) return;
-			if (screen instanceof net.minecraft.client.gui.screens.ChatScreen
-				|| screen instanceof net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen
-				|| screen instanceof net.minecraft.client.gui.screens.inventory.BookEditScreen
-				|| screen.getFocused() instanceof net.minecraft.client.gui.components.EditBox) return;
+			if (typing(screen)) return;
 		}
 		FemboyWare.getModules().onKey(input.key());
+	}
+
+	/** Whether keys in this screen are going into text: chat, signs, books, command blocks, creative search, any text box. */
+	private static boolean typing(net.minecraft.client.gui.screens.Screen screen) {
+		if (screen instanceof net.minecraft.client.gui.screens.ChatScreen
+			|| screen instanceof net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen
+			|| screen instanceof net.minecraft.client.gui.screens.inventory.BookEditScreen
+			|| screen instanceof net.minecraft.client.gui.screens.inventory.AbstractCommandBlockEditScreen) return true;
+		if (screen instanceof net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen creative) {
+			net.minecraft.client.gui.components.EditBox search = ((dev.femboyware.mixin.CreativeSearchAccessor) creative).femboyware$searchBox();
+			if (search != null && search.isVisible() && search.isFocused()) return true;
+		}
+		// Follow focus down through nested widget groups to whatever actually has it
+		net.minecraft.client.gui.components.events.GuiEventListener focused = screen.getFocused();
+		for (int depth = 0; focused != null && depth < 8; depth++) {
+			if (focused instanceof net.minecraft.client.gui.components.EditBox || focused instanceof net.minecraft.client.gui.components.MultiLineEditBox) return true;
+			focused = focused instanceof net.minecraft.client.gui.components.events.ContainerEventHandler container ? container.getFocused() : null;
+		}
+		return false;
 	}
 }

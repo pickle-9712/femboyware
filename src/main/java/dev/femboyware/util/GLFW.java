@@ -61,5 +61,14 @@ public final class GLFW {
 	public static void glfwSetCursorPos(long window, double x, double y) {
 		SDLMouse.SDL_WarpMouseInWindow(window, (float) x, (float) y);
 	}
+
+	public static final int GLFW_CURSOR = 0x00033001;
+	public static final int GLFW_CURSOR_NORMAL = 0x00034001;
+	public static final int GLFW_CURSOR_DISABLED = 0x00034003;
+
+	/^* Only the cursor mode is supported: disabled = SDL relative mouse mode (hidden, locked). ^/
+	public static void glfwSetInputMode(long window, int mode, int value) {
+		if (mode == GLFW_CURSOR) SDLMouse.SDL_SetWindowRelativeMouseMode(window, value == GLFW_CURSOR_DISABLED);
+	}
 }
 *///?}

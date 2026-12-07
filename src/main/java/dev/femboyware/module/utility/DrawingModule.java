@@ -6,7 +6,9 @@ import dev.femboyware.setting.ColorSetting;
 import dev.femboyware.setting.StringSetting;
 import dev.femboyware.util.ChatUtil;
 import dev.femboyware.util.Mc;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Predicate;
@@ -103,6 +105,9 @@ public class DrawingModule extends BlueprintModule {
 	/** Saved designs: name=canvas pairs joined by ';'. */
 	private final StringSetting saved = add(new StringSetting("Saved", "Saved designs", "")).visibleWhen(() -> false);
 
+	/** Build order you picked: canvas cells (row * SIZE + col), first to last, joined by ','. */
+	private final StringSetting order = add(new StringSetting("Order", "Build order", "")).visibleWhen(() -> false);
+
 	public DrawingModule() {
 		super("Drawing", "Builds a design you draw out of whatever blocks you have");
 		addBuildSettings(Orientation.WALL, 9);
@@ -160,6 +165,28 @@ public class DrawingModule extends BlueprintModule {
 		return grid;
 	}
 
+	/** The build order: canvas cells as row * SIZE + col, first to last. */
+	public List<Integer> order() {
+		List<Integer> out = new ArrayList<>();
+		for (String part : order.get().split(",")) {
+			try {
+				int cell = Integer.parseInt(part.trim());
+				if (cell >= 0 && cell < SIZE * SIZE && !out.contains(cell)) out.add(cell);
+			} catch (NumberFormatException ignored) {
+			}
+		}
+		return out;
+	}
+
+	public void setOrder(List<Integer> cells) {
+		StringBuilder out = new StringBuilder();
+		for (int cell : cells) {
+			if (!out.isEmpty()) out.append(',');
+			out.append(cell);
+		}
+		order.set(out.toString());
+	}
+
 	// ---------------------------------------------------------------- saved designs
 
 	public Map<String, String> savedDrawings() {
@@ -215,11 +242,19 @@ public class DrawingModule extends BlueprintModule {
 		Predicate<ItemStack> item = id.isEmpty()
 			? stack -> stack.getItem() instanceof BlockItem
 			: stack -> stack.getItem() instanceof BlockItem && BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath().equals(id);
-		Pixel pixel = new Pixel(id.isEmpty() ? "blocks" : id, item, color.get());
+		String name = id.isEmpty() ? "blocks" : id;
+		Pixel pixel = new Pixel(name, item, color.get());
+		// The cells you put in order, numbered by where they come (only ones still drawn on)
+		Map<Integer, Integer> rank = new java.util.HashMap<>();
+		for (int cell : order()) if (grid[cell / SIZE][cell % SIZE]) rank.put(cell, rank.size());
 		// Only the part with something drawn on it gets built
 		Pixel[][] rows = new Pixel[maxY - minY + 1][maxX - minX + 1];
 		for (int y = minY; y <= maxY; y++) {
-			for (int x = minX; x <= maxX; x++) if (grid[y][x]) rows[y - minY][x - minX] = pixel;
+			for (int x = minX; x <= maxX; x++) {
+				if (!grid[y][x]) continue;
+				Integer at = rank.get(y * SIZE + x);
+				rows[y - minY][x - minX] = at == null ? pixel : new Pixel(name, item, color.get(), at);
+			}
 		}
 		return rows;
 	}

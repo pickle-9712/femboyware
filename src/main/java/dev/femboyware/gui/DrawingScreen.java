@@ -42,6 +42,9 @@ public class DrawingScreen extends Screen {
 	private final Deque<boolean[][]> undo = new ArrayDeque<>();
 	private final List<Button> buttons = new ArrayList<>();
 	private boolean fill;
+	/** Order tool: clicking or dragging over blocks puts them next in the build order. */
+	private boolean ordering;
+	private List<Integer> order;
 	private String name = "";
 	private String selected;
 	private String status = "";
@@ -56,6 +59,7 @@ public class DrawingScreen extends Screen {
 		super(Component.literal("Drawing"));
 		this.module = module;
 		this.grid = module.canvas();
+		this.order = new ArrayList<>(module.order());
 	}
 
 	@Override
@@ -66,6 +70,7 @@ public class DrawingScreen extends Screen {
 	@Override
 	public void removed() {
 		module.setCanvas(grid);
+		module.setOrder(order);
 		super.removed();
 	}
 
@@ -92,7 +97,7 @@ public class DrawingScreen extends Screen {
 		int gridSize = cell * GRID + 1;
 		int total = LIST_WIDTH + TOOLS_WIDTH + GAP * 2 + PADDING * 2 + gridSize;
 		int left = (canvasWidth - total) / 2;
-		int panelHeight = Math.max(gridSize + PADDING * 2 + 24, 214);
+		int panelHeight = Math.max(gridSize + PADDING * 2 + 24, 232);
 		int top = (canvasHeight - panelHeight) / 2;
 		gridX = left + LIST_WIDTH + GAP + PADDING;
 		gridY = top + PADDING + 11;
@@ -140,17 +145,41 @@ public class DrawingScreen extends Screen {
 			context.fill(gridX, gridY + line * cell, gridX + gridSize, gridY + line * cell + 1, color);
 		}
 		int count = 0;
+		List<Integer> live = liveOrder();
 		for (int row = 0; row < GRID; row++) {
 			for (int col = 0; col < GRID; col++) {
 				if (!grid[row][col]) continue;
 				count++;
-				Glass.rounded(context, gridX + col * cell + 1, gridY + row * cell + 1, gridX + (col + 1) * cell, gridY + (row + 1) * cell, cell / 2, ColorUtil.withAlpha(Theme.accent(), 0xFF));
+				int at = live.indexOf(row * GRID + col);
+				// In order: green for the first ones, shading to red for the last; the rest go after
+				int color = at < 0 ? ColorUtil.withAlpha(Theme.accent(), ordering && !live.isEmpty() ? 0x60 : 0xFF) : orderColor(at, live.size());
+				Glass.rounded(context, gridX + col * cell + 1, gridY + row * cell + 1, gridX + (col + 1) * cell, gridY + (row + 1) * cell, cell / 2, color);
+			}
+		}
+		// The numbers, small, once the cells are big enough to hold them
+		if (ordering && cell >= 6) {
+			float small = 0.5f;
+			for (int i = 0; i < live.size(); i++) {
+				int at = live.get(i), col = at % GRID, row = at / GRID;
+				String number = Integer.toString(i + 1);
+				context.pose().pushMatrix();
+				context.pose().translate(gridX + col * cell + 1 + (cell - font.width(number) * small) / 2f, gridY + row * cell + 1 + (cell - 8 * small) / 2f);
+				context.pose().scale(small, small);
+				context.drawString(font, number, 0, 0, 0xFF000000, false);
+				context.pose().popMatrix();
 			}
 		}
 		int[] hovered = cellAt(mouseX, mouseY);
 		if (hovered != null) context.fill(gridX + hovered[0] * cell + 1, gridY + hovered[1] * cell + 1, gridX + (hovered[0] + 1) * cell, gridY + (hovered[1] + 1) * cell, Theme.surfaceHover());
 
-		String help = "Left: add  Right: erase   " + count + " blocks";
+		String help;
+		if (ordering) {
+			int at = hovered == null ? -1 : live.indexOf(hovered[1] * GRID + hovered[0]);
+			help = at >= 0 ? "#" + (at + 1) + " of " + live.size() + " in order"
+				: "Left: next in order  Right: take out   " + live.size() + "/" + count;
+		} else {
+			help = "Left: add  Right: erase   " + count + " blocks" + (live.isEmpty() ? "" : ", " + live.size() + " in order");
+		}
 		context.drawString(font, font.plainSubstrByWidth(help, gridSize), gridX, gridY + gridSize + 4, Theme.muted());
 	}
 
@@ -169,13 +198,25 @@ public class DrawingScreen extends Screen {
 		button(context, left, row, half, "Save", name.isEmpty() ? null : this::save, mouseX, mouseY);
 		row = button(context, left + half + 3, row, half, "Delete", custom ? this::deleteSelected : null, mouseX, mouseY) + 4;
 
-		button(context, left, row, half, fill ? "> Fill" : "Fill", () -> fill = !fill, mouseX, mouseY);
+		button(context, left, row, half, fill ? "> Fill" : "Fill", () -> {
+			fill = !fill;
+			ordering = false;
+		}, mouseX, mouseY);
 		row = button(context, left + half + 3, row, half, "Undo", undo.isEmpty() ? null : this::undo, mouseX, mouseY);
-		button(context, left, row, half, "Mirror", () -> transform((c, r) -> grid[r][GRID - 1 - c]), mouseX, mouseY);
+		button(context, left, row, half, "Mirror", () -> {
+			transform((c, r) -> grid[r][GRID - 1 - c]);
+			order.replaceAll(at -> at / GRID * GRID + GRID - 1 - at % GRID);
+		}, mouseX, mouseY);
 		row = button(context, left + half + 3, row, half, "Clear", () -> {
 			remember();
 			grid = new boolean[GRID][GRID];
+			order.clear();
 		}, mouseX, mouseY) + 4;
+		button(context, left, row, half, ordering ? "> Order" : "Order", () -> {
+			ordering = !ordering;
+			fill = false;
+		}, mouseX, mouseY);
+		row = button(context, left + half + 3, row, half, "Clear Order", order.isEmpty() ? null : order::clear, mouseX, mouseY) + 4;
 
 		boolean wall = module.orientation().is(BlueprintModule.Orientation.WALL);
 		row = button(context, left, row, wide, wall ? "Side: Wall" : "Side: Flat", () -> module.orientation().set(wall ? BlueprintModule.Orientation.FLOOR : BlueprintModule.Orientation.WALL), mouseX, mouseY);
@@ -206,6 +247,32 @@ public class DrawingScreen extends Screen {
 		return y + BUTTON_HEIGHT + 3;
 	}
 
+	// ---------------------------------------------------------------- the build order
+
+	/** The order without cells that have since been erased. */
+	private List<Integer> liveOrder() {
+		List<Integer> live = new ArrayList<>();
+		for (int at : order) if (grid[at / GRID][at % GRID]) live.add(at);
+		return live;
+	}
+
+	private static int orderColor(int index, int size) {
+		float t = size <= 1 ? 0 : index / (float) (size - 1);
+		int red = (int) (0x40 + 0xBF * t), green = (int) (0xFF - 0xBF * t);
+		return 0xFF000000 | red << 16 | green << 8 | 0x50;
+	}
+
+	/** Order tool: left puts every block it passes over next in line, right takes them out. */
+	private void orderAt(int col, int row) {
+		int at = row * GRID + col;
+		if (painting == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+			order.remove((Integer) at);
+		} else if (grid[row][col] && !liveOrder().contains(at)) {
+			order.remove((Integer) at);
+			order.add(at);
+		}
+	}
+
 	// ---------------------------------------------------------------- the canvas
 
 	private int[] cellAt(double mouseX, double mouseY) {
@@ -220,7 +287,9 @@ public class DrawingScreen extends Screen {
 		int steps = Math.max(Math.abs(col - fromX), Math.abs(row - fromY));
 		for (int i = 0; i <= steps; i++) {
 			double t = steps == 0 ? 0 : i / (double) steps;
-			grid[(int) Math.round(fromY + (row - fromY) * t)][(int) Math.round(fromX + (col - fromX) * t)] = painting == GLFW.GLFW_MOUSE_BUTTON_LEFT;
+			int y = (int) Math.round(fromY + (row - fromY) * t), x = (int) Math.round(fromX + (col - fromX) * t);
+			if (ordering) orderAt(x, y);
+			else grid[y][x] = painting == GLFW.GLFW_MOUSE_BUTTON_LEFT;
 		}
 		lastX = col;
 		lastY = row;
@@ -270,6 +339,7 @@ public class DrawingScreen extends Screen {
 
 	private void load(Row row) {
 		remember();
+		order.clear();
 		selected = row.name();
 		if (row.preset()) {
 			grid = DrawingModule.centred(DrawingModule.PRESETS.get(row.name()));
@@ -300,6 +370,7 @@ public class DrawingScreen extends Screen {
 
 	private void build() {
 		module.setCanvas(grid);
+		module.setOrder(order);
 		if (module.isEnabled()) {
 			module.setEnabled(false);
 			return;
@@ -325,8 +396,8 @@ public class DrawingScreen extends Screen {
 		int[] spot = cellAt(mouseX, mouseY);
 		if (spot == null) return super.mouseClicked(click, doubled);
 		if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
-			remember();
-			if (fill) {
+			if (!ordering) remember();
+			if (fill && !ordering) {
 				floodFill(spot[0], spot[1], button == GLFW.GLFW_MOUSE_BUTTON_LEFT);
 				return true;
 			}

@@ -39,6 +39,15 @@ public class PlayerEntityMixin {
 		return Math.max(0, range + FemboyWare.getModules().get(ReachModule.class).entityReach());
 	}
 
+	/** NoClip: no collisions for you while it's on. The first isSpectator() in tick() is what sets noPhysics. */
+	@com.llamalad7.mixinextras.injector.ModifyExpressionValue(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Player;isSpectator()Z", ordinal = 0))
+	private boolean femboyware$noClip(boolean spectator) {
+		Player self = (Player) (Object) this;
+		if (spectator || !dev.femboyware.module.movement.NoClipModule.clips(self)) return spectator;
+		dev.femboyware.module.movement.NoClipModule.steerFor(self);
+		return true;
+	}
+
 	/** Fake Player ranks: a fake player's nametag shows its staff or media rank. */
 	@ModifyReturnValue(method = "getDisplayName", at = @At("RETURN"))
 	private Component femboyware$fakeRank(Component name) {

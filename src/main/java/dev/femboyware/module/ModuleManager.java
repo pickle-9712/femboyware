@@ -73,6 +73,8 @@ import dev.femboyware.module.hud.TargetHudModule;
 import dev.femboyware.module.hud.WatermarkModule;
 import dev.femboyware.module.movement.AirJumpModule;
 import dev.femboyware.module.movement.WindBurstModule;
+import dev.femboyware.module.movement.NoClipModule;
+import dev.femboyware.module.combat.NoClipAuraModule;
 import dev.femboyware.module.movement.AntiKnockBackModule;
 import dev.femboyware.module.movement.AntiVoidModule;
 import dev.femboyware.module.movement.AntiWebModule;
@@ -323,6 +325,8 @@ public class ModuleManager {
 		register(new MaceElytraTargetModule());
 		register(new NoFallModule());
 		register(new WindBurstModule());
+		register(new NoClipModule());
+		register(new NoClipAuraModule());
 		register(new NoSlowModule());
 		register(new PhaseModule());
 		register(new ReverseStepModule());
@@ -571,6 +575,7 @@ public class ModuleManager {
 		register(new dev.femboyware.module.donut.AutoTpaHereModule());
 		register(new dev.femboyware.module.donut.AhSellModule());
 		register(new dev.femboyware.module.donut.AhSniperModule());
+		register(new dev.femboyware.module.donut.TorchFlipModule());
 		register(new dev.femboyware.module.donut.OrderAhSellerModule());
 		register(new dev.femboyware.module.utility.PlayerBypassModule());
 		register(new dev.femboyware.module.client.NoInvLeakModule());

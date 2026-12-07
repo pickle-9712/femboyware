@@ -3,7 +3,9 @@ package dev.femboyware.module.utility;
 import dev.femboyware.event.PacketEvent;
 import dev.femboyware.module.Category;
 import dev.femboyware.module.Module;
+import dev.femboyware.module.donut.StringListSetting;
 import dev.femboyware.setting.BoolSetting;
+import dev.femboyware.setting.EnumSetting;
 import dev.femboyware.util.ChatUtil;
 import dev.femboyware.util.DonutGoliaths;
 import java.util.ArrayList;
@@ -30,12 +32,24 @@ import net.minecraft.world.scores.PlayerTeam;
  * DonutSMP: after you land on a goliath (with /rtp), says which media (YouTubers and streamers,
  * the 📹 rank) live on it, which is where their base most likely is. Ported from the Anubis
  * client's Media Base Finder (GPL-3.0, by 4ldenz, https://github.com/4ldenz/Anubis-client).
+ * Source can also go off your own list of names instead of (or as well as) the media rank.
  */
 public class MediaBaseFinderModule extends Module {
 	private static final String MEDIA_PREFIX = "📹", MEDIA_TEAM = "09-";
 	private static final int SETTLE_TICKS = 60, SCAN_TICKS = 10;
 	private static final long RTP_WINDOW_MS = 60_000;
 
+	public enum Source {
+		/** Players with the media (📹) rank. */
+		MEDIA,
+		/** Only the names in your list. */
+		LIST,
+		/** Media and the names in your list. */
+		BOTH
+	}
+
+	private final EnumSetting<Source> source = add(new EnumSetting<>("Source", "Who to look for: media rank, your own list of names, or both", Source.MEDIA));
+	private final StringListSetting players = add(new StringListSetting("Players", "Names to look for")).visibleWhen(() -> !source.is(Source.MEDIA));
 	private final BoolSetting reportEmpty = add(new BoolSetting("Report Empty", "Also say when a goliath has no media", true));
 	private final BoolSetting title = add(new BoolSetting("Title", "A big title on screen after an /rtp lands you near media", true));
 
@@ -49,7 +63,7 @@ public class MediaBaseFinderModule extends Module {
 	private ClientLevel lastLevel;
 
 	public MediaBaseFinderModule() {
-		super("Media Base Finder", "Says which DonutSMP media live on the goliath you land on", Category.MISC);
+		super("Media Base Finder", "Says which DonutSMP media (or players on your list) live on the goliath you land on", Category.MISC);
 	}
 
 	@Override
@@ -121,7 +135,7 @@ public class MediaBaseFinderModule extends Module {
 		UUID id;
 		while ((id = modeUpdates.poll()) != null) {
 			PlayerInfo info = connection.getPlayerInfo(id);
-			if (info != null && info.getTeam() != null && isMedia(info.getTeam())) proven.add(info.getProfile().name());
+			if (info != null && info.getTeam() != null && wanted(info.getProfile().name(), info.getTeam())) proven.add(info.getProfile().name());
 		}
 		if (settle > 0) {
 			settle--;
@@ -135,7 +149,7 @@ public class MediaBaseFinderModule extends Module {
 			here = found;
 			rtpAt = 0;
 			if (found.isEmpty()) {
-				if (reportEmpty.get()) ChatUtil.info("No media on " + goliath);
+				if (reportEmpty.get()) ChatUtil.info("No " + (source.is(Source.MEDIA) ? "media" : source.is(Source.LIST) ? "listed players" : "media or listed players") + " on " + goliath);
 			} else announce(new ArrayList<>(found), found.size(), true);
 			return;
 		}
@@ -148,12 +162,28 @@ public class MediaBaseFinderModule extends Module {
 	private Set<String> scan(ClientPacketListener connection) {
 		Set<String> found = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
 		String self = mc.player.getGameProfile().name();
+		Set<String> listed = listed();
 		for (PlayerTeam team : mc.level.getScoreboard().getPlayerTeams()) {
-			if (!isMedia(team)) continue;
-			for (String member : team.getPlayers())
+			boolean media = !source.is(Source.LIST) && isMedia(team);
+			if (!media && listed.isEmpty()) continue;
+			for (String member : team.getPlayers()) {
+				if (!media && !listed.contains(member)) continue;
 				if (!member.equalsIgnoreCase(self) && (connection.getPlayerInfo(member) == null || proven.contains(member))) found.add(member);
+			}
 		}
 		return found;
+	}
+
+	/** The names from your list, when Source uses it (any case). */
+	private Set<String> listed() {
+		Set<String> out = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+		if (!source.is(Source.MEDIA)) out.addAll(players.items());
+		return out;
+	}
+
+	/** Whether {@code name} on {@code team} is someone Source is looking for. */
+	private boolean wanted(String name, PlayerTeam team) {
+		return !source.is(Source.LIST) && isMedia(team) || listed().contains(name);
 	}
 
 	private static boolean isMedia(PlayerTeam team) {
@@ -163,7 +193,8 @@ public class MediaBaseFinderModule extends Module {
 	private void announce(List<String> names, int total, boolean summary) {
 		String list = names.size() > 8 ? String.join(", ", names.subList(0, 8)) + " +" + (names.size() - 8) : String.join(", ", names);
 		String area = area();
-		String bases = total + (total == 1 ? " media base" : " media bases") + (area == null ? "" : " within " + area + " blocks");
+		String noun = source.is(Source.MEDIA) ? "media base" : source.is(Source.LIST) ? "listed base" : "base";
+		String bases = total + " " + noun + (total == 1 ? "" : "s") + (area == null ? "" : " within " + area + " blocks");
 		ChatUtil.info(summary ? bases + " on " + goliath + ": " + list : list + " joined " + goliath + ", now " + bases);
 		if (summary && afterRtp && title.get()) {
 			//? if >=26.1 {
@@ -173,7 +204,8 @@ public class MediaBaseFinderModule extends Module {
 			//?}
 			titles.setTimes(5, 60, 15);
 			titles.setSubtitle(Component.literal(area == null ? "on this goliath" : "within " + area + " blocks"));
-			titles.setTitle(Component.literal("§d" + total + (total == 1 ? " Media Base" : " Media Bases")));
+			String heading = source.is(Source.MEDIA) ? "Media Base" : source.is(Source.LIST) ? "Listed Base" : "Base";
+			titles.setTitle(Component.literal("§d" + total + " " + heading + (total == 1 ? "" : "s")));
 			mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING, 1.4f));
 		}
 	}

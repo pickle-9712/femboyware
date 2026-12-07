@@ -14,6 +14,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class BoatNoclipOverlayMixin {
 	@Inject(method = "getViewBlockingState", at = @At("HEAD"), cancellable = true, require = 0)
 	private static void femboyware$noWallOverlay(Player player, CallbackInfoReturnable<BlockState> cir) {
-		if (BoatNoclipModule.hidesWallOverlay(player)) cir.setReturnValue(null);
+		if (BoatNoclipModule.hidesWallOverlay(player) || dev.femboyware.module.movement.NoClipModule.clips(player)) cir.setReturnValue(null);
 	}
 }

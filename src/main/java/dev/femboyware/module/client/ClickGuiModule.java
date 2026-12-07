@@ -9,9 +9,57 @@ import org.lwjgl.glfw.GLFW;
 
 public class ClickGuiModule extends Module {
 	private ClickGuiScreen screen;
+	/**
+	 * How the menu looks. Panel: everything in one window with a sidebar. Columns: a column per
+	 * section. In World: the panel hung in the world in front of you. Orbit: the columns in 3D,
+	 * circling round you and bobbing. In World and Orbit keep your mouse locked; you aim with the
+	 * crosshair and can walk about.
+	 */
+	public enum Style { PANEL, COLUMNS, IN_WORLD, ORBIT }
+
+	private final dev.femboyware.setting.EnumSetting<Style> style = add(new dev.femboyware.setting.EnumSetting<>("Style", "Panel: one window. Columns: a column per section. In World: the panel hung in the world in front of you. Orbit: the columns circling round you in 3D. In World and Orbit lock your mouse; aim with the crosshair", Style.PANEL));
+	private final dev.femboyware.setting.NumberSetting orbitRadius = add(new dev.femboyware.setting.NumberSetting("Orbit Radius", "How far from you the columns circle, in blocks", 2.4, 1.2, 6, 0.1)).visibleWhen(() -> style.get() == Style.ORBIT);
+	private final dev.femboyware.setting.NumberSetting orbitSpeed = add(new dev.femboyware.setting.NumberSetting("Orbit Speed", "Degrees a second the ring spins round you (0 = still)", 15, 0, 60, 1)).visibleWhen(() -> style.get() == Style.ORBIT);
+	private final dev.femboyware.setting.NumberSetting orbitBob = add(new dev.femboyware.setting.NumberSetting("Orbit Bob", "How far they bob up and down, in blocks", 0.06, 0, 0.4, 0.01)).visibleWhen(() -> style.get() == Style.ORBIT);
+	/** Old on/off for the world panel, now Style: In World; only read once to carry it over. */
+	private final dev.femboyware.setting.BoolSetting inWorld = add(new dev.femboyware.setting.BoolSetting("In World", "Old setting, now Style: In World", false)).visibleWhen(() -> false);
 	/** The starred modules, by name, kept in the config; set from the menu, not shown in it. */
-	private final dev.femboyware.setting.BoolSetting inWorld = add(new dev.femboyware.setting.BoolSetting("In World", "Open the ClickGUI on a panel in the world in front of you instead of over the screen; your mouse stays locked and you aim with the crosshair (experimental)", false));
 	private final dev.femboyware.setting.StringSetting favorites = add(new dev.femboyware.setting.StringSetting("Favorites", "Starred modules", "")).visibleWhen(() -> false);
+
+	/** The columns layout: Columns, and Orbit, which draws the same columns round you. */
+	public boolean columns() {
+		carryOver();
+		return style.get() == Style.COLUMNS || style.get() == Style.ORBIT;
+	}
+
+	public boolean orbit() {
+		carryOver();
+		return style.get() == Style.ORBIT;
+	}
+
+	public double orbitRadius() {
+		return orbitRadius.get();
+	}
+
+	public double orbitSpeed() {
+		return orbitSpeed.get();
+	}
+
+	public double orbitBob() {
+		return orbitBob.get();
+	}
+
+	/** The columns' Panel GUI button: back to the one window (from Orbit, the one in the world). */
+	public void toggleStyle() {
+		style.set(style.get() == Style.ORBIT ? Style.IN_WORLD : style.get() == Style.COLUMNS ? Style.PANEL : Style.COLUMNS);
+	}
+
+	/** In World used to be its own switch: a config with it on opens as Style: In World. */
+	private void carryOver() {
+		if (!inWorld.get()) return;
+		inWorld.set(false);
+		if (style.get() == Style.PANEL) style.set(Style.IN_WORLD);
+	}
 
 	/** How the menu comes in and goes out; closing plays its animation backwards. */
 	public enum Animation { NONE, POP, GROW, SLIDE_UP, SLIDE_DOWN, SLIDE_LEFT, SLIDE_RIGHT, DROP, UNFOLD, FLIP, SPIN }
@@ -108,7 +156,8 @@ public class ClickGuiModule extends Module {
 
 	/** Whether the GUI hangs in the world in front of you (WorldGui). */
 	public boolean worldScreen() {
-		return inWorld.get();
+		carryOver();
+		return style.get() == Style.IN_WORLD;
 	}
 
 	/** How tall the world screen is, in blocks, at its usual distance. */

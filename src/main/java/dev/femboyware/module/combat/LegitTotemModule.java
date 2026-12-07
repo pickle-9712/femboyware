@@ -5,6 +5,7 @@ import dev.femboyware.mixin.HandledScreenAccessor;
 import dev.femboyware.module.Category;
 import dev.femboyware.module.Module;
 import dev.femboyware.setting.BoolSetting;
+import dev.femboyware.setting.EnumSetting;
 import dev.femboyware.setting.NumberSetting;
 import dev.femboyware.util.InventoryUtil;
 import org.lwjgl.glfw.GLFW;
@@ -21,11 +22,16 @@ import net.minecraft.world.item.Items;
  * Real inventory clicks, at a human pace with uneven timing.
  */
 public class LegitTotemModule extends Module {
-	private enum Step { OPEN, PICK_UP, PUT_DOWN, PUT_BACK, CLOSE }
+	private enum Step { OPEN, PICK_UP, PUT_DOWN, PUT_BACK, SWAP, HOTBAR, CLOSE }
+
+	public enum Method { DRAG, OFFHAND_KEY }
 
 	/** The offhand's slot in the player inventory screen. */
 	private static final int OFFHAND_SLOT = 45;
 
+	private final EnumSetting<Method> method = add(new EnumSetting<>("Method", "Drag picks the totem up and puts it in the offhand; Offhand Key hovers it and presses your swap-hands key, one click instead of two or three", Method.DRAG));
+	private final BoolSetting hotbarTotem = add(new BoolSetting("Hotbar Totem", "While the inventory is open, also put a totem in a hotbar slot if it hasn't got one (hover it and press the slot's number)", false));
+	private final NumberSetting hotbarSlot = add(new NumberSetting("Hotbar Slot", "Which hotbar slot keeps a totem, 1 to 9", 9, 1, 9, 1)).visibleWhen(hotbarTotem::get);
 	private final NumberSetting openDelay = add(new NumberSetting("Open Delay", "Ticks after a pop before the inventory opens", 2, 0, 10, 1));
 	private final NumberSetting clickDelay = add(new NumberSetting("Click Delay", "Ticks between each mouse move and click", 3, 1, 10, 1));
 	private final NumberSetting randomDelay = add(new NumberSetting("Random Delay", "Up to this many extra ticks on every step, a different amount each time", 2, 0, 6, 1));
@@ -98,7 +104,33 @@ public class LegitTotemModule extends Module {
 			case OPEN -> {
 				screen = new InventoryScreen(mc.player);
 				Mc.setScreen(screen);
-				next(Step.PICK_UP);
+				next(method.is(Method.OFFHAND_KEY) ? Step.SWAP : Step.PICK_UP);
+			}
+			case SWAP -> {
+				if (!mc.player.inventoryMenu.getSlot(totemSlot).getItem().is(Items.TOTEM_OF_UNDYING)) {
+					step = null;
+					return;
+				}
+				if (!hover(totemSlot)) return;
+				// What pressing the swap-hands key over a slot does
+				InventoryUtil.click(totemSlot, 40, ClickType.SWAP);
+				next(afterOffhand());
+			}
+			case HOTBAR -> {
+				int bar = hotbarSlot.getInt() - 1;
+				int from = -1;
+				if (!mc.player.getInventory().getItem(bar).is(Items.TOTEM_OF_UNDYING)) {
+					int slot = InventoryUtil.findMain(stack -> stack.is(Items.TOTEM_OF_UNDYING));
+					if (slot >= 0) from = InventoryUtil.screenSlot(slot);
+				}
+				if (from < 0) {
+					step = Step.CLOSE;
+					return;
+				}
+				if (!hover(from)) return;
+				// What pressing the slot's number over a totem does
+				InventoryUtil.click(from, bar, ClickType.SWAP);
+				next(Step.CLOSE);
 			}
 			case PICK_UP -> {
 				if (!mc.player.inventoryMenu.getSlot(totemSlot).getItem().is(Items.TOTEM_OF_UNDYING)) {
@@ -113,12 +145,12 @@ public class LegitTotemModule extends Module {
 				if (!hover(OFFHAND_SLOT)) return;
 				InventoryUtil.click(OFFHAND_SLOT, 0, ClickType.PICKUP);
 				// Whatever was in the offhand is now on the cursor and goes where the totem was
-				next(mc.player.inventoryMenu.getCarried().isEmpty() ? Step.CLOSE : Step.PUT_BACK);
+				next(mc.player.inventoryMenu.getCarried().isEmpty() ? afterOffhand() : Step.PUT_BACK);
 			}
 			case PUT_BACK -> {
 				if (!hover(totemSlot)) return;
 				InventoryUtil.click(totemSlot, 0, ClickType.PICKUP);
-				next(Step.CLOSE);
+				next(afterOffhand());
 			}
 			case CLOSE -> {
 				if (close.get()) mc.player.closeContainer();
@@ -127,6 +159,10 @@ public class LegitTotemModule extends Module {
 				gliding = false;
 			}
 		}
+	}
+
+	private Step afterOffhand() {
+		return hotbarTotem.get() ? Step.HOTBAR : Step.CLOSE;
 	}
 
 	private void next(Step following) {

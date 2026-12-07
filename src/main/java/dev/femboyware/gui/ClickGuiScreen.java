@@ -53,7 +53,7 @@ public class ClickGuiScreen extends Screen {
 	private static final String[] CHANNEL_NAMES = {"Red", "Green", "Blue", "Alpha"};
 	private static final int[] CHANNEL_SHIFTS = {16, 8, 0, 24};
 
-	private enum RowType { NAV, FAVORITES, ENABLED, HUD_EDIT, GUI_SETTINGS, CONFIGS, RESET_ALL, HUD_DONE, CHIP, CARD, STAR, SWITCH, BACK, HEADER_SWITCH, SEARCH, BIND, BOOL, BUTTON, NUMBER, ENUM, ENUM_OPTION, STRING, COLOR, KEY }
+	private enum RowType { NAV, FAVORITES, ENABLED, HUD_EDIT, GUI_SETTINGS, CONFIGS, RESET_ALL, HUD_DONE, CHIP, CARD, STAR, SWITCH, BACK, HEADER_SWITCH, SEARCH, COLUMN_HEADER, COLUMN_MODULE, GUI_STYLE, BIND, BOOL, BUTTON, NUMBER, ENUM, ENUM_OPTION, STRING, COLOR, KEY }
 
 	private record Row(RowType type, int x, int y, int width, int height, Category category, Module module, Setting<?> setting, int shift, Category.Group group) {
 		boolean contains(double mouseX, double mouseY) {
@@ -112,6 +112,19 @@ public class ClickGuiScreen extends Screen {
 	private boolean closing;
 	private final StringSetting search = new StringSetting("Search", "Search modules by name or description", "");
 	private boolean searching;
+
+	// ---------------------------------------------------------------- Columns style
+
+	private static final int COLUMN_WIDTH = 124, COLUMN_HEADER = 18, COLUMN_ROW = 14;
+	/** Where each column sits, which are folded up, which modules have their settings dropped down, and each column's scroll. Kept while the game runs. */
+	private static final Map<Category.Group, int[]> columnSpots = new EnumMap<>(Category.Group.class);
+	private static final java.util.Set<Category.Group> folded = java.util.EnumSet.noneOf(Category.Group.class);
+	private static final java.util.Set<Module> dropped = new java.util.HashSet<>();
+	private final Map<Category.Group, Integer> columnScroll = new EnumMap<>(Category.Group.class);
+	/** Each column's body last frame (x1, y1, x2, y2, content height), for the wheel. */
+	private final Map<Category.Group, int[]> columnBodies = new EnumMap<>(Category.Group.class);
+	private Category.Group draggingColumn;
+	private int dragOffsetX, dragOffsetY;
 
 	// ---------------------------------------------------------------- animation
 
@@ -487,14 +500,22 @@ public class ClickGuiScreen extends Screen {
 			return;
 		}
 		if (Theme.blur()) renderBlurredBackground(context);
-		// The dim fades with the window
+		// The dim fades with the window (and in and out as an Orbit column comes and goes)
+		float shade = openness();
+		if (orbitFocus == Focus.FLAT) shade *= Math.min(1, focusSeconds() / 0.3f);
+		else if (orbitFocus == Focus.BACK_2D) shade *= 1 - Math.min(1, focusSeconds() / BACK_2D_TIME);
 		int dim = Theme.dim();
-		context.fill(0, 0, width, height, ColorUtil.withAlpha(dim, (int) ((dim >>> 24) * openness())));
+		context.fill(0, 0, width, height, ColorUtil.withAlpha(dim, (int) ((dim >>> 24) * shade)));
 		dev.femboyware.module.theme.GuiBackgroundModule.drawScreen(context, width, height, openness());
 	}
 
 	/** A click on the world panel, moved to where it lands on the GUI. */
 	private MouseButtonEvent onPanel(MouseButtonEvent click) {
+		if (orbitFlat()) {
+			float scale = UiScale.scale();
+			double[] m = unzoom(click.x() / scale, click.y() / scale);
+			return new MouseButtonEvent(m[0] * scale, m[1] * scale, click.buttonInfo());
+		}
 		if (!WorldGui.showing(this)) return click;
 		double[] point = WorldGui.toGui(click.x(), click.y());
 		return new MouseButtonEvent(point[0], point[1], click.buttonInfo());
@@ -520,6 +541,7 @@ public class ClickGuiScreen extends Screen {
 
 	@Override
 	public void render(GuiGraphics context, int mouseX, int mouseY, float deltaTicks) {
+		updateFocus();
 		// In the world it's only drawn into the panel's texture (WorldGui.renderPass)
 		if (WorldGui.showing(this) && !WorldGui.drawing) return;
 		if (hudEditing) renderHudEditor(context, mouseX, mouseY);
@@ -528,7 +550,15 @@ public class ClickGuiScreen extends Screen {
 		context.pose().scale(scale, scale);
 		UiScale.begin();
 		if (!hudEditing) animate(context, closeAt != 0 ? module.closeAnimation() : module.openAnimation(), openness(), canvasWidth(), canvasHeight());
-		renderScaled(context, (int) (mouseX / scale), (int) (mouseY / scale));
+		if (orbitFlat()) {
+			// The column brought out of the ring, bigger, about the middle of the screen
+			float cx = canvasWidth() / 2f, cy = canvasHeight() / 2f;
+			context.pose().translate(cx, cy);
+			context.pose().scale(focusZoom, focusZoom);
+			context.pose().translate(-cx, -cy);
+			double[] m = unzoom(mouseX / scale, mouseY / scale);
+			renderScaled(context, (int) m[0], (int) m[1]);
+		} else renderScaled(context, (int) (mouseX / scale), (int) (mouseY / scale));
 		UiScale.end();
 		context.pose().popMatrix();
 	}
@@ -604,6 +634,14 @@ public class ClickGuiScreen extends Screen {
 			return;
 		}
 
+		if (module.columns()) {
+			renderColumns(context, mouseX, mouseY, accent);
+			renderRipples(context, accent, true);
+			renderRipples(context, accent, false);
+			renderTooltip(context, mouseX, mouseY);
+			return;
+		}
+
 		int w = Math.min(600, canvasWidth() - 24), h = Math.min(340, canvasHeight() - 20);
 		int x1 = (canvasWidth() - w) / 2, y1 = (canvasHeight() - h) / 2, x2 = x1 + w, y2 = y1 + h;
 		// A wallpaper fills the window solid; the glass then only shades it
@@ -673,6 +711,267 @@ public class ClickGuiScreen extends Screen {
 		}
 		renderRipples(context, accent, false);
 		renderTooltip(context, mouseX, mouseY);
+	}
+
+	/**
+	 * Columns style: a column per section side by side, headers you drag to move them (right click
+	 * folds one up), modules listed under each; click toggles, right click drops its settings down
+	 * right there. The search along the top filters every column at once.
+	 */
+	private void renderColumns(GuiGraphics context, int mouseX, int mouseY, int accent) {
+		int cw = canvasWidth(), ch = canvasHeight();
+		orbitRects.clear();
+		orbitGroups.clear();
+		boolean flat = orbitFlat();
+		// The top bar (style button and search) is a panel of its own in Orbit
+		orbitRects.add(new int[] {4, 2, cw - 4, 26});
+		orbitGroups.add(null);
+		// Switch back to the one-window menu, top left
+		String styleLabel = "Panel GUI";
+		int sw = font.width(styleLabel) + 16;
+		Row styleRow = new Row(RowType.GUI_STYLE, 8, 6, sw, 16, null, null, null, 0, null);
+		if (!flat) {
+			rows.add(styleRow);
+			float sh = ease("style", "hover", styleRow.contains(mouseX, mouseY) ? 1 : 0, 14);
+			Glass.draw(context, 8, 6, 8 + sw, 22, 8, mix(Theme.solidPanel(), ColorUtil.withAlpha(accent, 0x90), sh), true);
+			context.drawString(font, styleLabel, 16, 10, Theme.text());
+			renderSearch(context, cw / 2 - 100, 5, cw / 2 + 100, mouseX, mouseY, accent);
+		}
+
+		Category.Group[] groups = {Category.Group.PVP, Category.Group.MOVEMENT, Category.Group.VISUAL, Category.Group.UTILITY, Category.Group.CUSTOMIZE, Category.Group.HUD};
+		int total = groups.length * (COLUMN_WIDTH + 8) - 8;
+		int startX = Math.max(4, (cw - total) / 2);
+		String query = search.get().trim();
+		java.util.Set<Module> found = query.isEmpty() ? null : new java.util.HashSet<>(matches(query));
+		columnBodies.clear();
+		for (int i = 0; i < groups.length; i++) {
+			Category.Group g = groups[i];
+			List<Module> list = new ArrayList<>();
+			for (Category category : tabs(g)) for (Module m : visible(category)) if (found == null || found.contains(m)) list.add(m);
+			if (found != null && list.isEmpty()) continue;
+			// Brought out of the Orbit ring: only that column, in the middle of your screen
+			if (flat && g != focusGroup) continue;
+			int[] spot = columnSpots.computeIfAbsent(g, k -> new int[] {startX + indexOf(groups, k) * (COLUMN_WIDTH + 8), 30});
+			int x = Math.max(0, Math.min(spot[0], cw - COLUMN_WIDTH)), y = Math.max(26, Math.min(spot[1], ch - COLUMN_HEADER));
+			int[] flatAt = flat ? flatSpot() : null;
+			if (flat) {
+				x = flatAt[0];
+				y = flatAt[1];
+			}
+
+			// The header: the section's name, an accent line under it, and whether it's folded
+			Row header = new Row(RowType.COLUMN_HEADER, x, y, COLUMN_WIDTH, COLUMN_HEADER, null, null, null, 0, g);
+			boolean isFolded = folded.contains(g);
+			Glass.draw(context, x, y, x + COLUMN_WIDTH, y + COLUMN_HEADER, 6, Theme.solidPanel(), true);
+			drawIcon(context, icon(g), x + 6, y + 5, 8, accent);
+			context.drawString(font, g.getDisplayName().toUpperCase(java.util.Locale.ROOT), x + 18, y + 5, Theme.text());
+			String count = Integer.toString(list.size());
+			context.drawString(font, count, x + COLUMN_WIDTH - 18 - font.width(count), y + 5, Theme.muted());
+			context.drawString(font, isFolded ? "▸" : "▾", x + COLUMN_WIDTH - 11, y + 5, Theme.muted());
+			context.fill(x + 4, y + COLUMN_HEADER - 1, x + COLUMN_WIDTH - 4, y + COLUMN_HEADER, ColorUtil.withAlpha(accent, 0xC0));
+			rows.add(header);
+			if (isFolded) {
+				orbitRects.add(new int[] {x, y, x + COLUMN_WIDTH, y + COLUMN_HEADER});
+				orbitGroups.add(g);
+				continue;
+			}
+
+			// The body: modules, and settings dropped down under any that are open
+			int top = y + COLUMN_HEADER + 2, bottom = flat ? flatAt[2] : ch - 18;
+			int lastHeight = columnScrollHeight.getOrDefault(g, list.size() * COLUMN_ROW + 4);
+			int height = Math.min(lastHeight, bottom - top);
+			if (height <= 0) continue;
+			int scrolled = Math.max(0, Math.min(columnScroll.getOrDefault(g, 0), Math.max(0, lastHeight - height)));
+			columnScroll.put(g, scrolled);
+			Glass.draw(context, x, top, x + COLUMN_WIDTH, top + height, 6, Theme.panel(), true);
+			int first = rows.size();
+			context.enableScissor(x, top, x + COLUMN_WIDTH, top + height);
+			int ry = top + 2 - scrolled;
+			contentOrigin = ry;
+			for (Module m : list) {
+				Row row = new Row(RowType.COLUMN_MODULE, x + 2, ry, COLUMN_WIDTH - 4, COLUMN_ROW, null, m, null, 0, g);
+				rows.add(row);
+				float on = ease("colOn", m, m.isEnabled() ? 1 : 0, 12);
+				float hover = ease("colHover", m, row.contains(mouseX, mouseY) ? 1 : 0, 16);
+				if (on > 0.01f) {
+					Glass.rounded(context, row.x, ry, row.x + row.width, ry + COLUMN_ROW, 4, fade(ColorUtil.withAlpha(accent, 0x45), on));
+					context.fill(row.x + 1, ry + 3, row.x + 2, ry + COLUMN_ROW - 3, fade(accent | 0xFF000000, on));
+				}
+				if (hover > 0.01f) Glass.rounded(context, row.x, ry, row.x + row.width, ry + COLUMN_ROW, 4, fade(Theme.surface(), hover));
+				context.drawString(font, ellipsize(m.getName().toUpperCase(java.util.Locale.ROOT), row.width - 22), row.x + 6, ry + 3, mix(Theme.text(), accent | 0xFF000000, on));
+				boolean isDropped = dropped.contains(m);
+				context.drawString(font, isDropped ? "v" : ">", row.x + row.width - 9, ry + 3, Theme.muted());
+				ry += COLUMN_ROW + 1;
+				if (isDropped) {
+					ry = renderSettings(context, m, x + 3, ry, COLUMN_WIDTH - 6, mouseX, mouseY, accent) + 4;
+				}
+			}
+			context.disableScissor();
+			int content = ry + scrolled - top + 2;
+			columnScrollHeight.put(g, content);
+			columnBodies.put(g, new int[] {x, top, x + COLUMN_WIDTH, top + height, content});
+			orbitRects.add(new int[] {x, y, x + COLUMN_WIDTH, top + height});
+			orbitGroups.add(g);
+			if (flat) {
+				// It's just landed: an accent glow round it fades out, and how to send it back
+				float glow = 1 - Math.min(1, (orbitFocus == Focus.FLAT ? focusSeconds() : GLOW_TIME) / GLOW_TIME);
+				if (glow > 0.01f) {
+					for (int ring = 1; ring <= 3; ring++) {
+						int a = (int) (0x70 * glow / ring);
+						outline(context, x - ring, y - ring, x + COLUMN_WIDTH + ring, top + height + ring, ColorUtil.withAlpha(accent, a));
+					}
+				}
+				String back = "Esc: back to the ring";
+				context.drawString(font, back, x + (COLUMN_WIDTH - font.width(back)) / 2, top + height + 4, Theme.muted());
+			}
+			// Rows scrolled out of the column can't be clicked
+			for (int r = rows.size() - 1; r >= first; r--) {
+				Row row = rows.get(r);
+				if (row.y + row.height <= top || row.y >= top + height) rows.remove(r);
+			}
+			if (content > height) {
+				int barH = Math.max(10, height * height / content);
+				int barY = top + (int) ((long) (height - barH) * scrolled / Math.max(1, content - height));
+				context.fill(x + COLUMN_WIDTH - 3, barY, x + COLUMN_WIDTH - 1, barY + barH, ColorUtil.withAlpha(accent, 0xA0));
+			}
+		}
+		if (flat) return;
+		String hint = module.orbit() ? "Click a column to bring it to your screen  ·  Aim with the crosshair"
+			: "Click toggles  ·  Right click: settings  ·  Drag a header to move it, right click folds it  ·  Middle click binds";
+		context.drawString(font, ellipsize(hint, cw - 16), (cw - Math.min(cw - 16, font.width(hint))) / 2, ch - 12, Theme.muted());
+	}
+
+	private final Map<Category.Group, Integer> columnScrollHeight = new EnumMap<>(Category.Group.class);
+	/** Orbit: the parts of last frame's columns layout that each become a panel round you (top bar first), in layout units, and whose column each is (null for the top bar). */
+	private final List<int[]> orbitRects = new ArrayList<>();
+	private final List<Category.Group> orbitGroups = new ArrayList<>();
+
+	public List<int[]> orbitRects() {
+		return orbitRects;
+	}
+
+	public List<Category.Group> orbitGroups() {
+		return orbitGroups;
+	}
+
+	// ---------------------------------------------------------------- Orbit: a column brought to your screen
+
+	/**
+	 * NONE: all in the ring. OUT: the clicked column flying out of the ring to your screen (3D).
+	 * FLAT: it's on your screen as normal 2D menu, mouse free. BACK_2D: a beat on screen before
+	 * it goes. BACK_3D: flying back into its place in the ring.
+	 */
+	public enum Focus { NONE, OUT, FLAT, BACK_2D, BACK_3D }
+
+	private static final float OUT_TIME = 0.62f, BACK_2D_TIME = 0.16f, BACK_3D_TIME = 0.55f, GLOW_TIME = 0.6f;
+	private Focus orbitFocus = Focus.NONE;
+	private Category.Group focusGroup;
+	private long focusAt;
+	/** How much bigger the column is on your screen than in the ring, fixed when it's picked. */
+	private float focusZoom = 1.6f;
+
+	private float focusSeconds() {
+		return (System.nanoTime() - focusAt) / 1e9f;
+	}
+
+	public Category.Group focusGroup() {
+		return focusGroup;
+	}
+
+	/** On your screen (or just about to leave it): drawn flat, mouse free. */
+	public boolean orbitFlat() {
+		return orbitFocus == Focus.FLAT || orbitFocus == Focus.BACK_2D;
+	}
+
+	/** Flying between the ring and your screen. */
+	public boolean orbitFlying() {
+		return orbitFocus == Focus.OUT || orbitFocus == Focus.BACK_3D;
+	}
+
+	/** How far the flying column has got from the ring (0) to your screen (1), eased. */
+	public float flyProgress() {
+		return switch (orbitFocus) {
+			case OUT -> easeInOut(Math.min(1, focusSeconds() / OUT_TIME));
+			case BACK_3D -> 1 - easeInOut(Math.min(1, focusSeconds() / BACK_3D_TIME));
+			case FLAT, BACK_2D -> 1;
+			default -> 0;
+		};
+	}
+
+	public float focusZoom() {
+		return focusZoom;
+	}
+
+	private static float easeInOut(float t) {
+		return t < 0.5f ? 4 * t * t * t : 1 - (float) Math.pow(-2 * t + 2, 3) / 2;
+	}
+
+	/** Moves the focus along once each part's time is up. Called every frame. */
+	private void updateFocus() {
+		if (!module.orbit()) {
+			orbitFocus = Focus.NONE;
+			return;
+		}
+		float t = focusSeconds();
+		switch (orbitFocus) {
+			case OUT -> {
+				if (t >= OUT_TIME) {
+					orbitFocus = Focus.FLAT;
+					focusAt = System.nanoTime();
+					// Off the ring and on your screen: the mouse is yours again
+					if (net.minecraft.client.Minecraft.getInstance().mouseHandler.isMouseGrabbed()) net.minecraft.client.Minecraft.getInstance().mouseHandler.releaseMouse();
+				}
+			}
+			case BACK_2D -> {
+				if (t >= BACK_2D_TIME) {
+					orbitFocus = Focus.BACK_3D;
+					focusAt = System.nanoTime();
+					WorldGui.lockMouse();
+				}
+			}
+			case BACK_3D -> {
+				if (t >= BACK_3D_TIME) orbitFocus = Focus.NONE;
+			}
+			default -> {
+			}
+		}
+	}
+
+	/** Picks a column out of the ring and starts it flying to your screen. */
+	private void focusColumn(Category.Group g) {
+		folded.remove(g);
+		focusGroup = g;
+		int content = columnScrollHeight.getOrDefault(g, 100);
+		float fit = Math.min((canvasHeight() - 34f) / (COLUMN_HEADER + 4 + content), (canvasWidth() - 20f) / COLUMN_WIDTH);
+		focusZoom = Math.max(1.15f, Math.min(1.9f, fit));
+		orbitFocus = Focus.OUT;
+		focusAt = System.nanoTime();
+	}
+
+	/**
+	 * Where the focused column sits on your screen, in layout units before the zoom: its top-left,
+	 * centred on the screen (zoomed about the middle), clamped so it fits.
+	 */
+	public int[] flatSpot() {
+		int cw = canvasWidth(), ch = canvasHeight();
+		float half = ch / (2f * focusZoom);
+		int content = columnScrollHeight.getOrDefault(focusGroup, 100);
+		int colH = (int) Math.min(COLUMN_HEADER + 4 + content, 2 * half - 22);
+		int x = (cw - COLUMN_WIDTH) / 2;
+		int y = (int) Math.max(ch / 2f - half + 6, ch / 2f - colH / 2f);
+		return new int[] {x, y, (int) (ch / 2f + half - 16)};
+	}
+
+	/** A point on your screen (layout units) to where it lands on the zoomed column. */
+	private double[] unzoom(double x, double y) {
+		if (!orbitFlat()) return new double[] {x, y};
+		double cx = canvasWidth() / 2.0, cy = canvasHeight() / 2.0;
+		return new double[] {cx + (x - cx) / focusZoom, cy + (y - cy) / focusZoom};
+	}
+
+	private static int indexOf(Category.Group[] groups, Category.Group g) {
+		for (int i = 0; i < groups.length; i++) if (groups[i] == g) return i;
+		return 0;
 	}
 
 	private void renderSidebar(GuiGraphics context, int x1, int y1, int bottom, int mouseX, int mouseY, int accent) {
@@ -1204,10 +1503,14 @@ public class ClickGuiScreen extends Screen {
 				}
 				case NumberSetting number -> {
 					double fraction = (number.get() - number.getMin()) / (number.getMax() - number.getMin());
-					String value = number.isInteger() ? String.valueOf(number.getInt()) : trim(number.get());
-					if (typingNumber == number) value = numberText + ((System.currentTimeMillis() / 500) % 2 == 0 ? "_" : " ");
-					else if (number.isTyped()) value = "[" + value + "]";
-					drawSlider(context, x, y, w, number.getName(), value, fraction, accent, 0, new Key("slider", setting, 0), mouseX, mouseY);
+					boolean typingThis = typingNumber == number;
+					String value = typingThis ? numberText + ((System.currentTimeMillis() / 500) % 2 == 0 ? "_" : " ") : numberValue(number);
+					drawSlider(context, x, y, w, number.getName(), "", fraction, accent, 0, new Key("slider", setting, 0), mouseX, mouseY);
+					// The box to type a number in, at the right of the name line
+					int boxRight = x + w - 6, boxLeft = boxRight - valueBoxWidth(number);
+					boolean overBox = mouseX >= boxLeft && mouseX < boxRight && mouseY >= y && mouseY < y + 10;
+					Glass.rounded(context, boxLeft, y, boxRight, y + 10, 3, typingThis ? ColorUtil.withAlpha(accent, 0x50) : overBox ? Theme.surfaceHover() : Theme.surface());
+					context.drawString(font, value, boxRight - 3 - font.width(value), y + 1, typingThis ? Theme.text() : Theme.muted());
 					yield new Row(RowType.NUMBER, x, y, w, ROW_HEIGHT, null, m, setting, 0, null);
 				}
 				case ButtonSetting button -> {
@@ -1423,6 +1726,21 @@ public class ClickGuiScreen extends Screen {
 			return true;
 		}
 
+		if (module.orbit()) {
+			// Mid-flight: nothing to click yet
+			if (orbitFlying() || orbitFocus == Focus.BACK_2D) return true;
+			// A column in the ring: bring it out to your screen
+			if (orbitFocus == Focus.NONE && WorldGui.showing(this)) {
+				for (int i = 1; i < orbitRects.size(); i++) {
+					int[] r = orbitRects.get(i);
+					if (mouseX >= r[0] && mouseX < r[2] && mouseY >= r[1] && mouseY < r[3] && orbitGroups.get(i) != null) {
+						focusColumn(orbitGroups.get(i));
+						return true;
+					}
+				}
+			}
+		}
+
 		for (int i = rows.size() - 1; i >= 0; i--) {
 			Row row = rows.get(i);
 			if (!row.contains(mouseX, mouseY)) continue;
@@ -1450,7 +1768,7 @@ public class ClickGuiScreen extends Screen {
 			if (row.type == RowType.STAR) starPops.put(row.module, System.nanoTime());
 			// Changes the menu can take back with Ctrl+Z
 			boolean changes = switch (row.type) {
-				case CARD -> !right && !settingsOnly(row.module);
+				case CARD, COLUMN_MODULE -> !right && !settingsOnly(row.module);
 				case SWITCH, HEADER_SWITCH, BIND, KEY, BOOL, ENUM_OPTION -> true;
 				case ENUM -> right;
 				case STRING -> right || wasTyping != row.setting;
@@ -1467,6 +1785,25 @@ public class ClickGuiScreen extends Screen {
 				case CONFIGS -> openSettings(dev.femboyware.FemboyWare.getModules().get(dev.femboyware.module.client.ConfigsModule.class));
 				case RESET_ALL -> resetAll(row.module);
 				case HUD_DONE -> hudEditing = false;
+				case GUI_STYLE -> module.toggleStyle();
+				case COLUMN_HEADER -> {
+					if (right) {
+						if (!folded.remove(row.group)) folded.add(row.group);
+					} else if (left) {
+						draggingColumn = row.group;
+						dragOffsetX = (int) mouseX - row.x;
+						dragOffsetY = (int) mouseY - row.y;
+					}
+				}
+				case COLUMN_MODULE -> {
+					if (left && !settingsOnly(row.module)) row.module.toggle();
+					else if (left || right) {
+						if (!dropped.remove(row.module)) dropped.add(row.module);
+					} else if (button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE) {
+						binding = row.module;
+						bindingAdd = false;
+					}
+				}
 				case CHIP -> {
 					clearSearch();
 					searching = false;
@@ -1537,7 +1874,8 @@ public class ClickGuiScreen extends Screen {
 				}
 				case NUMBER, COLOR -> {
 					if (right) row.setting.reset();
-					else if (left && row.setting instanceof NumberSetting number && number.isTyped()) {
+					else if (left && row.setting instanceof NumberSetting number && overValueBox(row, number, mouseX, mouseY)) {
+						// Clicking its value box types a number in; clicking it again while typing just closes it
 						if (wasTypingNumber != number) {
 							typingNumber = number;
 							numberText = "";
@@ -1580,6 +1918,10 @@ public class ClickGuiScreen extends Screen {
 	@Override
 	public boolean mouseDragged(MouseButtonEvent click, double offsetX, double offsetY) {
 		click = onPanel(click);
+		if (draggingColumn != null) {
+			columnSpots.put(draggingColumn, new int[] {(int) (click.x() / UiScale.scale()) - dragOffsetX, (int) (click.y() / UiScale.scale()) - dragOffsetY});
+			return true;
+		}
 		if (selectingText && typing != null) {
 			editor(typing).drag(font, click.x() / UiScale.scale(), typingRowX + 8);
 			return true;
@@ -1592,6 +1934,7 @@ public class ClickGuiScreen extends Screen {
 		click = onPanel(click);
 		draggingElement = null;
 		resizingElement = null;
+		draggingColumn = null;
 		slider = null;
 		selectingText = false;
 		return super.mouseReleased(click);
@@ -1604,8 +1947,9 @@ public class ClickGuiScreen extends Screen {
 			rawX = point[0];
 			rawY = point[1];
 		}
-		double mouseX = rawX / UiScale.scale();
-		double mouseY = rawY / UiScale.scale();
+		double[] zoomed = unzoom(rawX / UiScale.scale(), rawY / UiScale.scale());
+		double mouseX = zoomed[0];
+		double mouseY = zoomed[1];
 		// A text box only takes the wheel while you're typing in it (or for sideways scrolling), so
 		// scrolling down a page doesn't stop dead every time the mouse passes over one
 		for (Row row : rows) {
@@ -1614,6 +1958,17 @@ public class ClickGuiScreen extends Screen {
 			if (typing != row.setting && horizontalAmount == 0) break;
 			int pixels = (int) Math.round((horizontalAmount - (typing == row.setting ? verticalAmount : 0)) * 12);
 			editor((StringSetting) row.setting).scrollBy(font, pixels, row.width - 14 - 4);
+			return true;
+		}
+		if (module.columns()) {
+			// The column under the mouse scrolls on its own
+			for (Map.Entry<Category.Group, int[]> e : columnBodies.entrySet()) {
+				int[] b = e.getValue();
+				if (mouseX < b[0] || mouseX >= b[2] || mouseY < b[1] || mouseY >= b[3]) continue;
+				int max = Math.max(0, b[4] - (b[3] - b[1]));
+				columnScroll.put(e.getKey(), Math.max(0, Math.min(max, columnScroll.getOrDefault(e.getKey(), 0) - (int) Math.round(verticalAmount * 22))));
+				return true;
+			}
 			return true;
 		}
 		// Smooth-scrolling mice and touchpads send small fractions: kept until they add up to a pixel
@@ -1652,6 +2007,15 @@ public class ClickGuiScreen extends Screen {
 	public boolean keyPressed(KeyEvent input) {
 		if (closeAt != 0) return true;
 		int key = input.key();
+		if (module.orbit() && orbitFocus != Focus.NONE) {
+			if (orbitFlying() || orbitFocus == Focus.BACK_2D) return true;
+			// Esc puts the column back in the ring (unless it's letting go of a text box or a bind first)
+			if (key == GLFW.GLFW_KEY_ESCAPE && !takesKeys() && openEnum == null) {
+				orbitFocus = Focus.BACK_2D;
+				focusAt = System.nanoTime();
+				return true;
+			}
+		}
 		boolean unbind = key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_DELETE || key == GLFW.GLFW_KEY_BACKSPACE;
 		// The character a key types arrives after its press, so drop the one from the key just bound
 		swallowChar = false;
@@ -1819,6 +2183,20 @@ public class ClickGuiScreen extends Screen {
 	private static String keyName(int key) {
 		if (key < 0) return "None";
 		return InputConstants.Type.KEYSYM.getOrCreate(key).getDisplayName().getString();
+	}
+
+	private String numberValue(NumberSetting number) {
+		return number.isInteger() ? String.valueOf(number.getInt()) : trim(number.get());
+	}
+
+	/** Width of a slider's type-a-number box: fits the value, never too small to click. */
+	private int valueBoxWidth(NumberSetting number) {
+		return Math.max(26, font.width(numberValue(number)) + 8);
+	}
+
+	private boolean overValueBox(Row row, NumberSetting number, double mouseX, double mouseY) {
+		int boxRight = row.x + row.width - 6;
+		return mouseX >= boxRight - valueBoxWidth(number) && mouseX < boxRight && mouseY >= row.y && mouseY < row.y + 10;
 	}
 
 	private static String trim(double value) {

@@ -4,6 +4,8 @@
 	"package": "dev.femboyware.mixin",
 	"compatibilityLevel": "JAVA_${java}",
 	"client": [
+		"MouseHandlerAccessor",
+		"CreativeSearchAccessor",
 		"SpawnerRangeAccessor",
 		"DonutDialogScreenAccessor",
 		"PlayerBypassSignalsMixin",

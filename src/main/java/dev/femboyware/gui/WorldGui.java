@@ -60,8 +60,8 @@ public final class WorldGui {
 	/** Whether {@code screen} is showing in the world rather than on your screen. */
 	public static boolean showing(ClickGuiScreen screen) {
 		ClickGuiModule module = module();
-		return module != null && module.worldScreen() && Minecraft.getInstance().level != null && Minecraft.getInstance().player != null
-			&& !screen.isHudEditing() && placedFor == screen && center != null;
+		return module != null && (module.worldScreen() || module.orbit()) && Minecraft.getInstance().level != null && Minecraft.getInstance().player != null
+			&& !screen.isHudEditing() && placedFor == screen && center != null && !screen.orbitFlat();
 	}
 
 	/** True while the GUI is being drawn into the world screen's texture. */
@@ -80,7 +80,7 @@ public final class WorldGui {
 	public static void place(ClickGuiScreen screen) {
 		Minecraft mc = Minecraft.getInstance();
 		ClickGuiModule module = module();
-		if (module == null || !module.worldScreen() || mc.player == null || mc.level == null) {
+		if (module == null || !(module.worldScreen() || module.orbit()) || mc.player == null || mc.level == null) {
 			placedFor = null;
 			return;
 		}
@@ -99,6 +99,10 @@ public final class WorldGui {
 		height = module.worldSize() * distance / DISTANCE;
 		double aspect = mc.getWindow().getGuiScaledHeight() == 0 ? 16 / 9.0 : mc.getWindow().getGuiScaledWidth() / (double) mc.getWindow().getGuiScaledHeight();
 		width = height * aspect;
+		// Orbit: the first panel starts in front of you
+		orbitYaw = mc.player.getYRot();
+		orbitStart = System.nanoTime();
+		panels = java.util.List.of();
 		placedFor = screen;
 	}
 
@@ -126,6 +130,7 @@ public final class WorldGui {
 		Vec3 p0 = new Vec3(a.x / a.w, a.y / a.w, a.z / a.w), p1 = new Vec3(b.x / b.w, b.y / b.w, b.z / b.w);
 		Vec3 dir = p1.subtract(p0);
 		Vec3 cam = ProjectionUtil.camera();
+		if (module() != null && module().orbit()) return pickOrbit(p0, dir, cam, guiW, guiH);
 		Vec3 c = center.subtract(cam);
 		Vec3 normal = right.cross(up);
 		double denominator = dir.dot(normal);
@@ -222,9 +227,183 @@ public final class WorldGui {
 
 	// ---------------------------------------------------------------- drawing the screen in the world
 
+	// ---------------------------------------------------------------- Orbit
+
+	/** One column floating round you: its middle, which way is right and up along it, its size in blocks, and which part of the GUI it shows (layout units). */
+	private record Panel(Vec3 center, Vec3 right, Vec3 up, double width, double height, int[] rect, dev.femboyware.module.Category.Group group) {
+	}
+
+	/** Locks the mouse again (Orbit, a column going back into the ring) without closing the screen like grabMouse() would. */
+	public static void lockMouse() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.mouseHandler.isMouseGrabbed()) return;
+		dev.femboyware.mixin.MouseHandlerAccessor handler = (dev.femboyware.mixin.MouseHandlerAccessor) mc.mouseHandler;
+		handler.femboyware$setMouseGrabbed(true);
+		handler.femboyware$setIgnoreFirstMove(true);
+		//? if >=26.3 {
+		/*dev.femboyware.util.GLFW.glfwSetInputMode(mc.getWindow().handle(), dev.femboyware.util.GLFW.GLFW_CURSOR, dev.femboyware.util.GLFW.GLFW_CURSOR_DISABLED);
+		*///?} else {
+		org.lwjgl.glfw.GLFW.glfwSetInputMode(mc.getWindow().handle(), org.lwjgl.glfw.GLFW.GLFW_CURSOR, org.lwjgl.glfw.GLFW.GLFW_CURSOR_DISABLED);
+		//?}
+	}
+
+	private static float orbitYaw;
+	private static long orbitStart;
+	/** Where the panels were drawn last frame, for the crosshair to hit the same ones. */
+	private static java.util.List<Panel> panels = java.util.List.of();
+
+	/**
+	 * Lays the columns out in a ring round {@code eye}, each facing you, spread evenly and turning
+	 * slowly, bobbing a little out of step with each other. They keep their height from the 2D
+	 * layout, so the top bar floats above the rest.
+	 */
+	private static java.util.List<Panel> layoutOrbit(ClickGuiScreen screen, Vec3 eye) {
+		Minecraft mc = Minecraft.getInstance();
+		ClickGuiModule module = module();
+		java.util.List<int[]> rects = screen.orbitRects();
+		if (module == null || rects.isEmpty()) return java.util.List.of();
+		float scale = UiScale.scale();
+		double guiH = mc.getWindow().getGuiScaledHeight();
+		// Blocks per layout unit: the whole GUI height would be World Size blocks tall
+		double k = module.worldSize() * 1.2 / (guiH / scale);
+		double canvasMid = guiH / scale / 2;
+		double seconds = (System.nanoTime() - orbitStart) / 1e9;
+		double spin = seconds * module.orbitSpeed();
+		java.util.List<Panel> out = new java.util.ArrayList<>();
+		// The top bar stays in front of you; the columns go round the ring
+		int columns = rects.size() - 1;
+		for (int i = 0; i < rects.size(); i++) {
+			int[] r = rects.get(i);
+			double yaw = i == 0 ? orbitYaw : orbitYaw + spin + (i - 1) * 360.0 / Math.max(1, columns);
+			double rad = Math.toRadians(yaw);
+			Vec3 out1 = new Vec3(-Math.sin(rad), 0, Math.cos(rad));
+			Vec3 right = out1.cross(new Vec3(0, 1, 0)).normalize();
+			double bob = i == 0 ? 0 : Math.sin(seconds * 1.3 + i * 1.7) * module.orbitBob();
+			double midY = (r[1] + r[3]) / 2.0;
+			double radius = module.orbitRadius() + (i == 0 ? 0.15 : 0);
+			Vec3 c = eye.add(out1.scale(radius)).add(0, (canvasMid - midY) * k + bob, 0);
+			java.util.List<dev.femboyware.module.Category.Group> groups = screen.orbitGroups();
+			out.add(new Panel(c, right, new Vec3(0, 1, 0), (r[2] - r[0]) * k, (r[3] - r[1]) * k, r, i < groups.size() ? groups.get(i) : null));
+		}
+		return out;
+	}
+
+	/** The crosshair against the panels drawn last frame: GUI coordinates on the nearest one it hits. */
+	private static double[] pickOrbit(Vec3 p0, Vec3 dir, Vec3 cam, double guiW, double guiH) {
+		// A column flying to or from your screen: nothing to aim at until it's settled
+		if (Mc.screen() instanceof ClickGuiScreen screen && screen.orbitFlying()) return new double[]{-10_000, -10_000};
+		float scale = UiScale.scale();
+		double best = Double.MAX_VALUE;
+		double[] hit = {-10_000, -10_000};
+		for (Panel panel : panels) {
+			Vec3 c = panel.center().subtract(cam);
+			Vec3 normal = panel.right().cross(panel.up());
+			double denominator = dir.dot(normal);
+			if (Math.abs(denominator) < 1e-9) continue;
+			double t = c.subtract(p0).dot(normal) / denominator;
+			if (t <= 0 || t >= best) continue;
+			Vec3 point = p0.add(dir.scale(t)).subtract(c);
+			double u = point.dot(panel.right()) / panel.width() + 0.5, v = 0.5 - point.dot(panel.up()) / panel.height();
+			if (u < 0 || u > 1 || v < 0 || v > 1) continue;
+			best = t;
+			int[] r = panel.rect();
+			hit = new double[] {(r[0] + u * (r[2] - r[0])) * scale, (r[1] + v * (r[3] - r[1])) * scale};
+		}
+		return hit;
+	}
+
+	/** Orbit: each column drawn from its own part of the GUI texture, on its own panel round you. */
+	private static void drawOrbit(Render3DEvent event, ClickGuiScreen screen) {
+		Minecraft mc = Minecraft.getInstance();
+		Vec3 cam = event.camera().pos;
+		panels = layoutOrbit(screen, cam);
+		double guiW = mc.getWindow().getGuiScaledWidth(), guiH = mc.getWindow().getGuiScaledHeight();
+		float scale = UiScale.scale();
+		VertexConsumer quads = FxRender.textured(event, TEXTURE, false, false);
+		PoseStack.Pose pose = event.matrices().last();
+		float fly = screen.flyProgress();
+		boolean flying = screen.orbitFlying();
+		Panel front = flying ? frontPose(screen, mc, cam) : null;
+		for (Panel ringPanel : panels) {
+			Panel panel = ringPanel;
+			int alpha = 0xFF;
+			if (flying) {
+				if (ringPanel.group() == screen.focusGroup() && ringPanel.group() != null && front != null) panel = flight(ringPanel, front, fly);
+				// The rest of the ring fades back while one's out
+				else alpha = (int) (0xFF - 0x9A * fly);
+			}
+			Vec3 c = panel.center().subtract(cam);
+			Vec3 r = panel.right().scale(panel.width() / 2), u = panel.up().scale(panel.height() / 2);
+			Vec3 topLeft = c.subtract(r).add(u), topRight = c.add(r).add(u), bottomRight = c.add(r).subtract(u), bottomLeft = c.subtract(r).subtract(u);
+			int[] rect = panel.rect();
+			float u1 = (float) (rect[0] * scale / guiW), u2 = (float) (rect[2] * scale / guiW);
+			// Render targets are stored bottom row first
+			float v1 = (float) (1 - rect[1] * scale / guiH), v2 = (float) (1 - rect[3] * scale / guiH);
+			int color = alpha << 24 | 0xFFFFFF;
+			FxRender.textured(quads, pose, (float) bottomLeft.x, (float) bottomLeft.y, (float) bottomLeft.z, u1, v2, color);
+			FxRender.textured(quads, pose, (float) bottomRight.x, (float) bottomRight.y, (float) bottomRight.z, u2, v2, color);
+			FxRender.textured(quads, pose, (float) topRight.x, (float) topRight.y, (float) topRight.z, u2, v1, color);
+			FxRender.textured(quads, pose, (float) topLeft.x, (float) topLeft.y, (float) topLeft.z, u1, v1, color);
+		}
+	}
+
+	/**
+	 * Where the picked column ends up: square to your view, just in front of you, exactly the size
+	 * and place the flat 2D column then takes on your screen, so the swap to 2D is seamless.
+	 */
+	private static Panel frontPose(ClickGuiScreen screen, Minecraft mc, Vec3 cam) {
+		Panel ring = null;
+		for (Panel p : panels) if (p.group() == screen.focusGroup() && p.group() != null) ring = p;
+		if (ring == null) return null;
+		float scale = UiScale.scale();
+		double guiW = mc.getWindow().getGuiScaledWidth(), guiH = mc.getWindow().getGuiScaledHeight();
+		double cw = guiW / scale, ch = guiH / scale;
+		float zoom = screen.focusZoom();
+		int[] spot = screen.flatSpot();
+		int[] rect = ring.rect();
+		double w = rect[2] - rect[0], h = rect[3] - rect[1];
+		// Its middle on the screen, in layout units, after the zoom about the screen's middle
+		double midX = cw / 2 + (spot[0] + w / 2 - cw / 2) * zoom, midY = ch / 2 + (spot[1] + h / 2 - ch / 2) * zoom;
+		Matrix4f projection = ProjectionUtil.projection();
+		double d = 1.0;
+		Vec3 look = mc.player.getViewVector(mc.getDeltaTracker().getGameTimeDeltaPartialTick(false));
+		Vec3 right = look.cross(new Vec3(0, 1, 0));
+		if (right.lengthSqr() < 1e-6) right = new Vec3(1, 0, 0);
+		right = right.normalize();
+		Vec3 up = right.cross(look).normalize();
+		double width = 2 * d * (w * zoom / cw) / projection.m00(), height = 2 * d * (h * zoom / ch) / projection.m11();
+		double offX = 2 * d * ((midX - cw / 2) / cw) / projection.m00(), offY = -2 * d * ((midY - ch / 2) / ch) / projection.m11();
+		Vec3 c = cam.add(look.scale(d)).add(right.scale(offX)).add(up.scale(offY));
+		return new Panel(c, right, up, width, height, rect, ring.group());
+	}
+
+	/**
+	 * Partway between its place in the ring and in front of you: it swoops up on an arc, turns a
+	 * full circle on the way, and grows to its 2D size, all eased so it leaves and lands softly.
+	 */
+	private static Panel flight(Panel ring, Panel front, float t) {
+		Vec3 center = ring.center().lerp(front.center(), t).add(0, Math.sin(Math.PI * t) * 0.35, 0);
+		Vec3 right = ring.right().lerp(front.right(), t), up = ring.up().lerp(front.up(), t).normalize();
+		if (right.lengthSqr() < 1e-6) right = front.right();
+		right = right.normalize();
+		// A full turn about its own upright as it flies (lands square, since it's a whole turn)
+		double spin = Math.PI * 2 * t;
+		Vec3 normal = right.cross(up).normalize();
+		right = right.scale(Math.cos(spin)).add(normal.scale(Math.sin(spin))).normalize();
+		// Squashes a little mid-flight, a touch of stretch for the speed
+		double squash = 1 - 0.12 * Math.sin(Math.PI * t);
+		double width = (ring.width() + (front.width() - ring.width()) * t) * squash;
+		double height = (ring.height() + (front.height() - ring.height()) * t) / squash;
+		return new Panel(center, right, up, width, height, ring.rect(), ring.group());
+	}
+
 	/** Hangs the texture in the world, from the ClickGUI module's world drawing. */
 	public static void drawPanel(Render3DEvent event) {
 		if (!(Mc.screen() instanceof ClickGuiScreen screen) || !showing(screen) || target == null || !registered) return;
+		if (module() != null && module().orbit()) {
+			drawOrbit(event, screen);
+			return;
+		}
 		Vec3 cam = event.camera().pos;
 		Vec3 c = center.subtract(cam);
 		Vec3 r = right.scale(width / 2), u = up.scale(height / 2);
