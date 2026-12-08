@@ -190,6 +190,18 @@ public abstract class ThemeModule extends FxModule {
 		return active == null ? original : recolour(original, active.foliage());
 	}
 
+	/** Leaf colour at a spot, for themes whose trees vary from place to place (FoliageColorMixin). */
+	public static int foliageAt(int color, double x, double z) {
+		ThemeModule theme = active;
+		if (theme == null || !theme.isEnabled() || !theme.plants.get()) return color;
+		return theme.foliageAt(color, (int) Math.floor(x), (int) Math.floor(z));
+	}
+
+	/** This theme's leaf colour at a spot; most keep the one they were given. */
+	protected int foliageAt(int color, int x, int z) {
+		return color;
+	}
+
 	public static int waterColor(int original) {
 		return active == null ? original : recolour(original, active.water());
 	}

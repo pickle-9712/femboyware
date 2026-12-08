@@ -27,6 +27,9 @@ public final class GroundTops {
 	private final List<Top> tops = new ArrayList<>();
 	private int cx = Integer.MIN_VALUE, cz, radius;
 	private long scannedAt;
+	/** Goes up each time a scan finds the ground different from the last one. */
+	private int version;
+	private long contentHash;
 
 	public GroundTops() {
 		this(false);
@@ -52,6 +55,12 @@ public final class GroundTops {
 	public void clear() {
 		tops.clear();
 		cx = Integer.MIN_VALUE;
+		version++;
+	}
+
+	/** Changes whenever the tops do, so effects can keep what they built from them until then. */
+	public int version() {
+		return version;
 	}
 
 	private void scan(int px, int pz, int r, long now) {
@@ -60,6 +69,7 @@ public final class GroundTops {
 		radius = r;
 		scannedAt = now;
 		tops.clear();
+		long hash = 17;
 		Minecraft mc = Minecraft.getInstance();
 		int size = r * 2 + 1;
 		float[][] heights = new float[size + 2][size + 2];
@@ -77,7 +87,17 @@ public final class GroundTops {
 				float light = dev.femboyware.module.larp.LarpLight.at(px + dx + 0.5, y + 0.5, pz + dz + 0.5);
 				boolean underLeaves = throughLeaves && mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING, px + dx, pz + dz) > y + 0.5f;
 				tops.add(new Top(px + dx, pz + dz, y, around, light, underLeaves));
+				hash = hash * 31 + (px + dx) * 73856093L ^ (pz + dz) * 19349663L ^ Float.floatToIntBits(y) * 83492791L ^ Math.round(light * 32)
+					^ java.util.Arrays.hashCode(around) * 2654435761L ^ (underLeaves ? 1 : 0);
 			}
+		}
+		finish(hash);
+	}
+
+	private void finish(long hash) {
+		if (hash != contentHash) {
+			contentHash = hash;
+			version++;
 		}
 	}
 

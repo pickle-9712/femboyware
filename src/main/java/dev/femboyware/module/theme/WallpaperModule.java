@@ -32,7 +32,8 @@ public class WallpaperModule extends Module {
 		AURORA(new Palette(0x07161A, 0x5CFFB0, 0xEAFFF6, 0x8CC8B4)),
 		SYNTHWAVE(new Palette(0x12081F, 0xFF4FD8, 0xF6E9FF, 0xB392C8)),
 		FOREST(new Palette(0x0F1A10, 0x8BD86A, 0xF0FFE8, 0xA3BF98)),
-		WINTER(new Palette(0x0C1828, 0x8FD3FF, 0xF2F9FF, 0xA9C2D6));
+		WINTER(new Palette(0x0C1828, 0x8FD3FF, 0xF2F9FF, 0xA9C2D6)),
+		AUTUMN(new Palette(0x24120A, 0xFF9A3C, 0xFFF4E6, 0xD9AE8C));
 
 		public final Palette palette;
 
@@ -141,6 +142,7 @@ public class WallpaperModule extends Module {
 			case SYNTHWAVE -> synthwave(px, random);
 			case FOREST -> forest(px, random);
 			case WINTER -> winter(px, random);
+			case AUTUMN -> autumn(px, random);
 		}
 		for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) image.setPixel(x, y, 0xFF000000 | px[y * W + x]);
 		return image;
@@ -288,6 +290,40 @@ public class WallpaperModule extends Module {
 		for (int i = 0; i < 420; i++) {
 			float near = random.nextFloat();
 			disc(px, random.nextInt(W), random.nextInt(H), 0.8f + near * 2.2f, 0xFFFFFF, 0.45f + near * 0.5f);
+		}
+	}
+
+	private static void autumn(int[] px, Random random) {
+		gradient(px, 0xFFD9A0, 0xF0975A, 0x6B2F1F);
+		// A big low sun in the late afternoon haze
+		glow(px, (int) (W * 0.7), (int) (H * 0.42), 150, 0xFFD08A, 0.5f);
+		disc(px, (int) (W * 0.7), (int) (H * 0.42), 26, 0xFFF0C8, 0.9f);
+		haze(px, 0xFFE2B8, 0.2f, 80, 41);
+		// Rolling hills of round trees in red, orange and gold; nearer ones richer and darker
+		int[][] crowns = {{0xD98A5A, 0xE0A060, 0xD27A50}, {0xC8582A, 0xE08A30, 0xD8B040}, {0xA8341C, 0xD0601C, 0xE09A28}, {0x7A2414, 0xA8441A, 0xB87A1E}};
+		int[] ground = {0xC98A5E, 0xA8683A, 0x80482A, 0x55301C};
+		for (int layer = 0; layer < 4; layer++) {
+			int base = (int) (H * (0.6 + layer * 0.11));
+			hills(px, 0.6 + layer * 0.11, 0.05, ground[layer], 50 + layer);
+			int count = 14 + layer * 6;
+			for (int i = 0; i < count; i++) {
+				int cx = random.nextInt(W + 60) - 30;
+				float r = 14 + layer * 8 + random.nextInt(10);
+				int crown = crowns[layer][random.nextInt(3)];
+				// A trunk, then the crown as a few overlapping blobs
+				for (int y = base - (int) r; y < base; y++) for (int x = cx - 2 - layer; x <= cx + 2 + layer; x++) if (x >= 0 && x < W && y >= 0 && y < H) px[y * W + x] = mixColor(ground[layer], 0x2A140C, 0.5f);
+				for (int b = 0; b < 4; b++) {
+					int bx = cx + (int) ((random.nextFloat() - 0.5f) * r), by = base - (int) r - (int) (random.nextFloat() * r * 0.8f);
+					disc(px, bx, by, r * (0.6f + random.nextFloat() * 0.4f), mixColor(crown, 0xFFE0A0, random.nextFloat() * 0.2f), 1f);
+				}
+			}
+			for (int y = base; y < H; y++) for (int x = 0; x < W; x++) px[y * W + x] = ground[layer];
+		}
+		// Leaves on the wind
+		int[] leaves = {0xF08A22, 0xC8341C, 0xF2C93A, 0xE0561A};
+		for (int i = 0; i < 160; i++) {
+			float near = random.nextFloat();
+			petal(px, random.nextInt(W), random.nextInt(H), 2 + near * 4, random.nextFloat() * 6.3f, leaves[random.nextInt(leaves.length)]);
 		}
 	}
 

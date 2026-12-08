@@ -167,11 +167,11 @@ public final class ThemeBlocks {
 			out.add(face(template, side, 0, 1, 0, 1));
 			return out;
 		}
-		// Four ragged columns hanging down from the top edge
+		// Three ragged columns hanging down from the top edge
 		int shift = side.ordinal() * 3;
-		for (int c = 0; c < 4; c++) {
+		for (int c = 0; c < 3; c++) {
 			float hang = HANG[(c + shift) % HANG.length] / 16f;
-			out.add(face(template, side, c / 4f, (c + 1) / 4f, 0, hang));
+			out.add(face(template, side, c / 3f, (c + 1) / 3f, 0, hang));
 		}
 		return out;
 	}

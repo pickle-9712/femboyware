@@ -630,6 +630,7 @@ public class ModuleManager {
 		register(new dev.femboyware.module.themes.WinterThemeModule());
 		register(new dev.femboyware.module.themes.SakuraThemeModule());
 		register(new dev.femboyware.module.themes.SynthwaveThemeModule());
+		register(new dev.femboyware.module.themes.AutumnThemeModule());
 	}
 
 	private void register(Module module) {
