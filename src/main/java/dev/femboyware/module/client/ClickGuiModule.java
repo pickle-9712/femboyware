@@ -98,7 +98,7 @@ public class ClickGuiModule extends Module {
 	}
 
 	public ClickGuiModule() {
-		super("ClickGUI", "Opens this menu", Category.MISC, GLFW.GLFW_KEY_RIGHT_SHIFT);
+		super("ClickGUI", "Opens this menu", Category.MENU, GLFW.GLFW_KEY_RIGHT_SHIFT);
 	}
 
 	/** The accent lives in the Customize panel's Colors module. */

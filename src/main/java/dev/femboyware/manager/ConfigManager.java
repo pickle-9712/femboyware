@@ -40,9 +40,9 @@ public class ConfigManager {
 	public JsonObject snapshot(Module module, boolean sharing) {
 		JsonObject moduleJson = new JsonObject();
 		moduleJson.addProperty("enabled", module.persistsEnabled() && module.isEnabled());
-		moduleJson.addProperty("key", module.getKey());
+		moduleJson.addProperty("key", dev.femboyware.util.KeyCodes.toFile(module.getKey()));
 		com.google.gson.JsonArray keys = new com.google.gson.JsonArray();
-		for (int key : module.getKeys()) keys.add(key);
+		for (int key : module.getKeys()) keys.add(dev.femboyware.util.KeyCodes.toFile(key));
 		moduleJson.add("keys", keys);
 		JsonObject settingsJson = new JsonObject();
 		for (Setting<?> setting : module.getSettings()) {
@@ -119,8 +119,8 @@ public class ConfigManager {
 		try {
 			if (moduleJson.has("keys") && moduleJson.get("keys").isJsonArray()) {
 				module.setKey(-1);
-				for (var key : moduleJson.getAsJsonArray("keys")) module.addKey(key.getAsInt());
-			} else if (moduleJson.has("key")) module.setKey(moduleJson.get("key").getAsInt());
+				for (var key : moduleJson.getAsJsonArray("keys")) module.addKey(dev.femboyware.util.KeyCodes.fromFile(key.getAsInt()));
+			} else if (moduleJson.has("key")) module.setKey(dev.femboyware.util.KeyCodes.fromFile(moduleJson.get("key").getAsInt()));
 		} catch (RuntimeException e) {
 			FemboyWare.LOGGER.warn("Ignoring bad key for {}", module.getName());
 		}

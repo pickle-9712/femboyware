@@ -9,7 +9,7 @@ public class BackgroundModule extends Module {
 	private final BoolSetting blur = add(new BoolSetting("Blur", "Blur the world behind the menu", true));
 
 	public BackgroundModule() {
-		super("Background", "Blur behind the menu; off for the defaults", Category.THEME);
+		super("Background", "Blur behind the menu; off for the defaults", Category.BACKDROP);
 		setEnabled(true);
 	}
 

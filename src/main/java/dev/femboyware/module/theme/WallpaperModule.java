@@ -49,7 +49,7 @@ public class WallpaperModule extends Module {
 	private final Map<Preset, Boolean> loading = new EnumMap<>(Preset.class);
 
 	public WallpaperModule() {
-		super("Wallpaper", "Preset backgrounds for the ClickGUI that recolour the menu and HUD to match", Category.THEME);
+		super("Wallpaper", "Preset backgrounds for the ClickGUI that recolour the menu and HUD to match", Category.BACKDROP);
 	}
 
 	@Override

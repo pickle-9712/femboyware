@@ -102,6 +102,9 @@ public final class WorldGui {
 		// Orbit: the first panel starts in front of you
 		orbitYaw = mc.player.getYRot();
 		orbitStart = System.nanoTime();
+		spinAngle = 0;
+		spinRate = 1;
+		lastSpin = 0;
 		panels = java.util.List.of();
 		placedFor = screen;
 	}
@@ -248,7 +251,16 @@ public final class WorldGui {
 	}
 
 	private static float orbitYaw;
+	private static double spinAngle, spinRate = 1;
+	private static long lastSpin;
 	private static long orbitStart;
+	/** Which column the crosshair was last found on (null: the search bar or nothing). */
+	private static dev.femboyware.module.Category.Group hitGroup;
+
+	public static dev.femboyware.module.Category.Group hitGroup() {
+		return hitGroup;
+	}
+
 	/** Where the panels were drawn last frame, for the crosshair to hit the same ones. */
 	private static java.util.List<Panel> panels = java.util.List.of();
 
@@ -262,28 +274,58 @@ public final class WorldGui {
 		ClickGuiModule module = module();
 		java.util.List<int[]> rects = screen.orbitRects();
 		if (module == null || rects.isEmpty()) return java.util.List.of();
-		float scale = UiScale.scale();
-		double guiH = mc.getWindow().getGuiScaledHeight();
-		// Blocks per layout unit: the whole GUI height would be World Size blocks tall
-		double k = module.worldSize() * 1.2 / (guiH / scale);
-		double canvasMid = guiH / scale / 2;
+		// Blocks per layout unit: every column the same size whatever your screen, about a block wide
+		double k = 1.05 / 124 * module.worldSize() / 1.6 / screen.ringScale();
 		double seconds = (System.nanoTime() - orbitStart) / 1e9;
-		double spin = seconds * module.orbitSpeed();
+		// The ring's turn adds up frame by frame, so its speed can ease down (to a crawl while a
+		// column is out) and back up without the panels jumping
+		long now = System.nanoTime();
+		double dt = lastSpin == 0 ? 0 : Math.min(0.1, (now - lastSpin) / 1e9);
+		lastSpin = now;
+		double target = screen.orbitFocused() ? 0.1 : 1;
+		spinRate += (target - spinRate) * Math.min(1, dt * 2.5);
+		spinAngle += dt * module.orbitSpeed() * spinRate;
+		double spin = spinAngle;
 		java.util.List<Panel> out = new java.util.ArrayList<>();
-		// The top bar stays in front of you; the columns go round the ring
+		java.util.List<dev.femboyware.module.Category.Group> groups = screen.orbitGroups();
 		int columns = rects.size() - 1;
-		for (int i = 0; i < rects.size(); i++) {
+		// Far enough out that neighbours never touch
+		double widest = 0, tallest = 0;
+		for (int i = 1; i < rects.size(); i++) {
+			widest = Math.max(widest, (rects.get(i)[2] - rects.get(i)[0]) * k);
+			tallest = Math.max(tallest, (rects.get(i)[3] - rects.get(i)[1]) * k);
+		}
+		double radius = Math.max(module.orbitRadius(), columns * widest * 1.35 / (2 * Math.PI));
+		// The columns hang from one line above your eyes (tops lined up), the tallest centred a bit above eye level
+		double topY = tallest / 2 + Math.min(0.3, tallest * 0.2);
+		for (int i = 1; i < rects.size(); i++) {
 			int[] r = rects.get(i);
-			double yaw = i == 0 ? orbitYaw : orbitYaw + spin + (i - 1) * 360.0 / Math.max(1, columns);
-			double rad = Math.toRadians(yaw);
-			Vec3 out1 = new Vec3(-Math.sin(rad), 0, Math.cos(rad));
-			Vec3 right = out1.cross(new Vec3(0, 1, 0)).normalize();
-			double bob = i == 0 ? 0 : Math.sin(seconds * 1.3 + i * 1.7) * module.orbitBob();
-			double midY = (r[1] + r[3]) / 2.0;
-			double radius = module.orbitRadius() + (i == 0 ? 0.15 : 0);
-			Vec3 c = eye.add(out1.scale(radius)).add(0, (canvasMid - midY) * k + bob, 0);
-			java.util.List<dev.femboyware.module.Category.Group> groups = screen.orbitGroups();
-			out.add(new Panel(c, right, new Vec3(0, 1, 0), (r[2] - r[0]) * k, (r[3] - r[1]) * k, r, i < groups.size() ? groups.get(i) : null));
+			double rad = Math.toRadians(orbitYaw + spin + (i - 1) * 360.0 / Math.max(1, columns));
+			Vec3 outward = new Vec3(-Math.sin(rad), 0, Math.cos(rad));
+			Vec3 right = outward.cross(new Vec3(0, 1, 0)).normalize();
+			// Each panel drifts on its own: a few slow waves at odd speeds per panel, so the motion
+			// never visibly repeats or moves in step with the others
+			double p = i * 2.399;
+			double wave = Math.sin(seconds * (0.9 + 0.23 * (i % 3)) + p) * 0.6 + Math.sin(seconds * (1.7 + 0.11 * (i % 4)) + p * 1.7) * 0.4;
+			double bob = wave * module.orbitBob() * 1.6;
+			double drift = Math.sin(seconds * (0.53 + 0.07 * i) + p * 0.6) * module.orbitBob() * 1.2;
+			double roll = Math.toRadians(2.2) * Math.sin(seconds * (0.7 + 0.13 * (i % 5)) + p * 1.3) * Math.min(1, module.orbitBob() / 0.06);
+			Vec3 up = new Vec3(0, 1, 0);
+			Vec3 tiltedRight = right.scale(Math.cos(roll)).add(up.scale(Math.sin(roll))).normalize();
+			Vec3 tiltedUp = up.scale(Math.cos(roll)).subtract(right.scale(Math.sin(roll))).normalize();
+			double h = (r[3] - r[1]) * k;
+			Vec3 c = eye.add(outward.scale(radius + drift)).add(0, topY - h / 2 + bob, 0);
+			right = tiltedRight;
+			out.add(new Panel(c, right, tiltedUp, (r[2] - r[0]) * k, h, r, i < groups.size() ? groups.get(i) : null));
+		}
+		// The search bar floats in front of you, just above the ring's tops and a little nearer
+		if (!rects.isEmpty()) {
+			int[] r = rects.get(0);
+			double rad = Math.toRadians(orbitYaw);
+			Vec3 outward = new Vec3(-Math.sin(rad), 0, Math.cos(rad));
+			Vec3 right = outward.cross(new Vec3(0, 1, 0)).normalize();
+			double h = (r[3] - r[1]) * k;
+			out.add(new Panel(eye.add(outward.scale(radius * 0.92)).add(0, topY + 0.1 + h / 2, 0), right, new Vec3(0, 1, 0), (r[2] - r[0]) * k, h, r, null));
 		}
 		return out;
 	}
@@ -295,6 +337,7 @@ public final class WorldGui {
 		float scale = UiScale.scale();
 		double best = Double.MAX_VALUE;
 		double[] hit = {-10_000, -10_000};
+		hitGroup = null;
 		for (Panel panel : panels) {
 			Vec3 c = panel.center().subtract(cam);
 			Vec3 normal = panel.right().cross(panel.up());
@@ -306,6 +349,7 @@ public final class WorldGui {
 			double u = point.dot(panel.right()) / panel.width() + 0.5, v = 0.5 - point.dot(panel.up()) / panel.height();
 			if (u < 0 || u > 1 || v < 0 || v > 1) continue;
 			best = t;
+			hitGroup = panel.group();
 			int[] r = panel.rect();
 			hit = new double[] {(r[0] + u * (r[2] - r[0])) * scale, (r[1] + v * (r[3] - r[1])) * scale};
 		}
@@ -319,18 +363,29 @@ public final class WorldGui {
 		panels = layoutOrbit(screen, cam);
 		double guiW = mc.getWindow().getGuiScaledWidth(), guiH = mc.getWindow().getGuiScaledHeight();
 		float scale = UiScale.scale();
-		VertexConsumer quads = FxRender.textured(event, TEXTURE, false, false);
+		VertexConsumer quads = FxRender.onTop(event, TEXTURE);
 		PoseStack.Pose pose = event.matrices().last();
-		float fly = screen.flyProgress();
-		boolean flying = screen.orbitFlying();
-		Panel front = flying ? frontPose(screen, mc, cam) : null;
+		boolean flat = screen.orbitFlat();
+		float fly = flat ? 1 : screen.flyProgress();
+		boolean flying = screen.orbitFlying() || flat;
+		Panel front = screen.orbitFlying() ? frontPose(screen, mc, cam) : null;
 		for (Panel ringPanel : panels) {
 			Panel panel = ringPanel;
 			int alpha = 0xFF;
 			if (flying) {
-				if (ringPanel.group() == screen.focusGroup() && ringPanel.group() != null && front != null) panel = flight(ringPanel, front, fly);
-				// The rest of the ring fades back while one's out
-				else alpha = (int) (0xFF - 0x9A * fly);
+				// (the column on your screen has its own search bar)
+				if (flat && ringPanel.group() == null) continue;
+				if (ringPanel.group() == screen.focusGroup() && ringPanel.group() != null) {
+					// On your screen it's drawn flat; in the air it's this panel
+					if (flat || front == null) continue;
+					panel = flight(ringPanel, front, fly);
+				} else {
+					// The rest of the ring fades and drifts back while one's out
+					alpha = (int) (0xFF - 0xB0 * fly);
+					Vec3 away = ringPanel.center().subtract(cam).multiply(1, 0, 1);
+					if (away.lengthSqr() > 1e-6) panel = new Panel(ringPanel.center().add(away.normalize().scale(0.6 * fly)), ringPanel.right(), ringPanel.up(),
+						ringPanel.width(), ringPanel.height(), ringPanel.rect(), ringPanel.group());
+				}
 			}
 			Vec3 c = panel.center().subtract(cam);
 			Vec3 r = panel.right().scale(panel.width() / 2), u = panel.up().scale(panel.height() / 2);
@@ -361,7 +416,8 @@ public final class WorldGui {
 		float zoom = screen.focusZoom();
 		int[] spot = screen.flatSpot();
 		int[] rect = ring.rect();
-		double w = rect[2] - rect[0], h = rect[3] - rect[1];
+		// (the ring's part of the texture may be drawn smaller; the flat column is full size)
+		double w = (rect[2] - rect[0]) / screen.ringScale(), h = (rect[3] - rect[1]) / screen.ringScale();
 		// Its middle on the screen, in layout units, after the zoom about the screen's middle
 		double midX = cw / 2 + (spot[0] + w / 2 - cw / 2) * zoom, midY = ch / 2 + (spot[1] + h / 2 - ch / 2) * zoom;
 		Matrix4f projection = ProjectionUtil.projection();
@@ -382,24 +438,31 @@ public final class WorldGui {
 	 * full circle on the way, and grows to its 2D size, all eased so it leaves and lands softly.
 	 */
 	private static Panel flight(Panel ring, Panel front, float t) {
-		Vec3 center = ring.center().lerp(front.center(), t).add(0, Math.sin(Math.PI * t) * 0.35, 0);
-		Vec3 right = ring.right().lerp(front.right(), t), up = ring.up().lerp(front.up(), t).normalize();
+		// A soft curve: it lifts a little on the way and comes in already slowing down
+		Vec3 center = ring.center().lerp(front.center(), t).add(0, Math.sin(Math.PI * t) * 0.12, 0);
+		Vec3 right = ring.right().lerp(front.right(), t), up = ring.up().lerp(front.up(), t);
 		if (right.lengthSqr() < 1e-6) right = front.right();
+		if (up.lengthSqr() < 1e-6) up = front.up();
 		right = right.normalize();
-		// A full turn about its own upright as it flies (lands square, since it's a whole turn)
-		double spin = Math.PI * 2 * t;
+		up = up.normalize();
+		// A gentle tilt mid-flight (leaning back, turning slightly), always showing its front, square on landing
+		double wave = Math.sin(Math.PI * t);
 		Vec3 normal = right.cross(up).normalize();
-		right = right.scale(Math.cos(spin)).add(normal.scale(Math.sin(spin))).normalize();
-		// Squashes a little mid-flight, a touch of stretch for the speed
-		double squash = 1 - 0.12 * Math.sin(Math.PI * t);
-		double width = (ring.width() + (front.width() - ring.width()) * t) * squash;
-		double height = (ring.height() + (front.height() - ring.height()) * t) / squash;
+		double yawTilt = Math.toRadians(14) * wave, pitchTilt = Math.toRadians(-10) * wave;
+		right = right.scale(Math.cos(yawTilt)).add(normal.scale(Math.sin(yawTilt))).normalize();
+		normal = right.cross(up).normalize();
+		up = up.scale(Math.cos(pitchTilt)).add(normal.scale(Math.sin(pitchTilt))).normalize();
+		double width = ring.width() + (front.width() - ring.width()) * t;
+		double height = ring.height() + (front.height() - ring.height()) * t;
 		return new Panel(center, right, up, width, height, ring.rect(), ring.group());
 	}
 
 	/** Hangs the texture in the world, from the ClickGUI module's world drawing. */
 	public static void drawPanel(Render3DEvent event) {
-		if (!(Mc.screen() instanceof ClickGuiScreen screen) || !showing(screen) || target == null || !registered) return;
+		if (!(Mc.screen() instanceof ClickGuiScreen screen) || target == null || !registered) return;
+		// With a column out on your screen the rest of the ring stays behind it, faded, turning slowly
+		boolean behind = module() != null && module().orbit() && screen.orbitFlat() && placedFor == screen && center != null;
+		if (!showing(screen) && !behind) return;
 		if (module() != null && module().orbit()) {
 			drawOrbit(event, screen);
 			return;
@@ -408,7 +471,7 @@ public final class WorldGui {
 		Vec3 c = center.subtract(cam);
 		Vec3 r = right.scale(width / 2), u = up.scale(height / 2);
 		Vec3 topLeft = c.subtract(r).add(u), topRight = c.add(r).add(u), bottomRight = c.add(r).subtract(u), bottomLeft = c.subtract(r).subtract(u);
-		VertexConsumer quads = FxRender.textured(event, TEXTURE, false, false);
+		VertexConsumer quads = FxRender.onTop(event, TEXTURE);
 		PoseStack.Pose pose = event.matrices().last();
 		// Render targets are stored bottom row first
 		FxRender.textured(quads, pose, (float) bottomLeft.x, (float) bottomLeft.y, (float) bottomLeft.z, 0, 0, 0xFFFFFFFF);

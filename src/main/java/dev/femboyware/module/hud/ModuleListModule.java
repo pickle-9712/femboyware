@@ -30,6 +30,7 @@ public class ModuleListModule extends HudElement {
 	private List<Module> shown() {
 		return FemboyWare.getModules().getModules().stream()
 			.filter(module -> module.isEnabled() && module.getCategory() != Category.MISC && module.getCategory() != Category.THEME
+				&& module.getCategory().getGroup() != Category.Group.CLICKGUI
 				&& module.getCategory() != Category.ELEMENTS)
 			.sorted(Comparator.comparingInt((Module module) -> mc.font.width(label(module))).reversed())
 			.toList();

@@ -40,6 +40,8 @@ public final class FxRender {
 		.build());
 	private static final RenderPipeline SPRITES = texturePipeline("fx_sprites", BlendFunction.TRANSLUCENT, true, false);
 	private static final RenderPipeline SPRITES_XRAY = texturePipeline("fx_sprites_xray", BlendFunction.TRANSLUCENT, false, false);
+	/** Drawn over everything already there, writing depth so water, rain and the like drawn later stay behind it. */
+	private static final RenderPipeline SPRITES_ON_TOP = texturePipeline("fx_sprites_on_top", BlendFunction.TRANSLUCENT, false, true);
 	private static final RenderPipeline GLOWS = texturePipeline("fx_glows", BlendFunction.LIGHTNING, true, false);
 	private static final RenderPipeline GLOWS_XRAY = texturePipeline("fx_glows_xray", BlendFunction.LIGHTNING, false, false);
 	/** Solid textured things like coins write depth, so their faces hide each other properly. */
@@ -97,6 +99,11 @@ public final class FxRender {
 	public static VertexConsumer textured(Render3DEvent event, Identifier texture, boolean light, boolean throughWalls) {
 		RenderPipeline pipeline = light ? (throughWalls ? GLOWS_XRAY : GLOWS) : (throughWalls ? SPRITES_XRAY : SPRITES);
 		return event.consumers().getBuffer(textureLayer(pipeline, pipeline.getLocation().getPath(), texture));
+	}
+
+	/** Textured panels nothing in the world cuts into: over leaves and blocks, and water or rain drawn after stays behind. */
+	public static VertexConsumer onTop(Render3DEvent event, Identifier texture) {
+		return event.consumers().getBuffer(textureLayer(SPRITES_ON_TOP, "fx_sprites_on_top", texture));
 	}
 
 	/** Textured quads that hide what's behind them, for solid objects like coins. */

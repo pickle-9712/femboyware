@@ -57,7 +57,7 @@ public class LarpOnlyModule extends Module {
 			case PVP, MOVEMENT -> true;
 			case VISUAL -> category == Category.ESP || CHEATY_VISUALS.contains(module.getName());
 			case UTILITY -> category != Category.MISC && !HARMLESS_UTILITY.contains(module.getName());
-			case CUSTOMIZE, HUD -> false;
+			case CLICKGUI, CUSTOMIZE, HUD -> false;
 		};
 	}
 

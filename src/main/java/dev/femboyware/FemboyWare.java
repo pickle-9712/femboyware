@@ -53,6 +53,7 @@ public class FemboyWare implements ClientModInitializer {
 			// Grim: clicks after the movement packet are impossible for a vanilla client, so those go now
 			modules.runDeferredPostMotion();
 			modules.onTick();
+			dev.femboyware.util.TextInput.sync();
 		});
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(NAME, "hud"), (context, tickCounter) ->
 			modules.onRender2D(context, tickCounter.getGameTimeDeltaPartialTick(true)));

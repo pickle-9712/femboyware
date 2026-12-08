@@ -16,6 +16,8 @@ public enum Category {
 	EQUIP(Group.UTILITY, "Equip"),
 	PLAYER(Group.UTILITY, "Player"),
 	MISC(Group.UTILITY, "Misc"),
+	MENU(Group.CLICKGUI, "Menu"),
+	BACKDROP(Group.CLICKGUI, "Background"),
 	THEME(Group.CUSTOMIZE, "Theme"),
 	TARGETS(Group.CUSTOMIZE, "Targets"),
 	EFFECTS(Group.CUSTOMIZE, "Effects"),
@@ -27,6 +29,7 @@ public enum Category {
 		MOVEMENT("Movement"),
 		VISUAL("Visual"),
 		UTILITY("Utility"),
+		CLICKGUI("ClickGUI"),
 		CUSTOMIZE("Customize"),
 		HUD("HUD");
 

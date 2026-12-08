@@ -39,7 +39,7 @@ public class GuiBackgroundModule extends Module {
 	private int generation;
 
 	public GuiBackgroundModule() {
-		super("GUI Background", "Your own see-through PNG or JPG behind the ClickGUI", Category.THEME);
+		super("GUI Background", "Your own see-through PNG or JPG behind the ClickGUI", Category.BACKDROP);
 	}
 
 	@Override

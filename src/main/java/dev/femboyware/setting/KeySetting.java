@@ -15,11 +15,11 @@ public class KeySetting extends Setting<Integer> {
 
 	@Override
 	public JsonElement toJson() {
-		return new JsonPrimitive(get());
+		return new JsonPrimitive(dev.femboyware.util.KeyCodes.toFile(get()));
 	}
 
 	@Override
 	public void fromJson(JsonElement element) {
-		set(element.getAsInt());
+		set(dev.femboyware.util.KeyCodes.fromFile(element.getAsInt()));
 	}
 }
