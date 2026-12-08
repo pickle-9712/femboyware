@@ -1,7 +1,7 @@
 package dev.femboyware.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import dev.femboyware.module.themes.VoidThemeModule;
+import dev.femboyware.module.effects.VoidEntitiesModule;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
 import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
@@ -16,11 +16,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class VoidBlockEntityScopeMixin {
 	@Inject(method = "submit", at = @At("HEAD"))
 	private void femboyware$voidBegin(BlockEntityRenderState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera, CallbackInfo ci) {
-		VoidThemeModule.beginBlockEntity();
+		VoidEntitiesModule.beginBlockEntity();
 	}
 
 	@Inject(method = "submit", at = @At("RETURN"))
 	private void femboyware$voidEnd(BlockEntityRenderState state, PoseStack poseStack, SubmitNodeCollector collector, CameraRenderState camera, CallbackInfo ci) {
-		VoidThemeModule.end();
+		VoidEntitiesModule.end();
 	}
 }

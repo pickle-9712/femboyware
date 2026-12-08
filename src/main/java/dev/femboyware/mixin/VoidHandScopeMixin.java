@@ -1,6 +1,6 @@
 package dev.femboyware.mixin;
 
-import dev.femboyware.module.themes.VoidThemeModule;
+import dev.femboyware.module.effects.VoidEntitiesModule;
 import net.minecraft.client.renderer.entity.player.AvatarRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -12,11 +12,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public class VoidHandScopeMixin {
 	@Inject(method = "renderHand", at = @At("HEAD"), require = 0)
 	private void femboyware$voidBegin(CallbackInfo ci) {
-		VoidThemeModule.beginHand();
+		VoidEntitiesModule.beginHand();
 	}
 
 	@Inject(method = "renderHand", at = @At("RETURN"), require = 0)
 	private void femboyware$voidEnd(CallbackInfo ci) {
-		VoidThemeModule.end();
+		VoidEntitiesModule.end();
 	}
 }

@@ -1,0 +1,215 @@
+package dev.femboyware.module.themes;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import dev.femboyware.FemboyWare;
+import dev.femboyware.module.Category;
+import dev.femboyware.module.Module;
+import dev.femboyware.module.effects.FxModule;
+import dev.femboyware.module.hud.ModuleNotificationsModule;
+import dev.femboyware.setting.BoolSetting;
+import dev.femboyware.setting.NumberSetting;
+import dev.femboyware.setting.Setting;
+import dev.femboyware.setting.StringSetting;
+import dev.femboyware.util.FxRender;
+import dev.femboyware.util.Mc;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * A whole look in one switch. Turning a theme on switches on the effect modules it's made of, set
+ * the way it wants them, recolours grass, leaves and water, and (optionally) gives the ClickGUI and
+ * HUD its wallpaper and colours. Your own settings for those modules are kept, across restarts too,
+ * and put back exactly as they were when it goes off. Only one theme runs at a time.
+ */
+public abstract class ThemeModule extends FxModule {
+	/** A recolour: the colour, and how far towards it (0 keeps the original). */
+	protected record Tint(int color, float amount) {
+	}
+
+	protected final BoolSetting plants = add(new BoolSetting("Plants", "Recolour grass, leaves and water to match", true));
+	protected final NumberSetting tint = add(new NumberSetting("Tint", "How strongly the sky and the world are coloured", 1, 0, 2, 0.05));
+	protected final BoolSetting menu = add(new BoolSetting("Menu", "Give the ClickGUI and HUD the theme's wallpaper and colours", true));
+	/** What the modules it changed were like before, to put back; empty while it's off. Hidden. */
+	private final StringSetting saved = add(new StringSetting("Saved", "", "")).visibleWhen(() -> false);
+
+	private static ThemeModule active;
+	private String applied;
+	/** Whether grass and leaves were recoloured when chunks were last rebuilt for this theme. */
+	private Boolean plantsBuilt;
+
+	protected ThemeModule(String name, String description) {
+		super(name, description, Category.THEMES);
+	}
+
+	/** The modules this theme is made of, and how it sets them. */
+	protected abstract void build(Preset preset);
+
+	protected abstract Tint grass();
+
+	protected abstract Tint foliage();
+
+	protected abstract Tint water();
+
+	@Override
+	protected void onEnable() {
+		// One theme at a time: the last one puts its modules back first
+		if (FemboyWare.getModules() != null) {
+			for (Module module : FemboyWare.getModules().getModules()) {
+				if (module != this && module instanceof ThemeModule theme && theme.isEnabled()) theme.setEnabled(false);
+			}
+		}
+		active = this;
+		plantsBuilt = null;
+		apply();
+	}
+
+	@Override
+	protected void onDisable() {
+		restore();
+		if (active == this) active = null;
+		plantsBuilt = null;
+		reloadPlants();
+	}
+
+	@Override
+	public void onTick() {
+		// A theme setting changed: undo and redo it with the new ones
+		if (!signature().equals(applied)) {
+			restore();
+			apply();
+		}
+	}
+
+	private void apply() {
+		Preset preset = new Preset();
+		build(preset);
+		ModuleNotificationsModule.quiet = true;
+		try {
+			// Keep what they were like, unless that's already kept (it was on when the game closed)
+			if (saved.get().isEmpty() && FemboyWare.getConfig() != null) {
+				JsonObject before = new JsonObject();
+				for (Module module : preset.entries.keySet()) before.add(module.getName(), FemboyWare.getConfig().snapshot(module, false));
+				saved.set(before.toString());
+			}
+			preset.entries.forEach(ThemeModule::set);
+		} finally {
+			ModuleNotificationsModule.quiet = false;
+		}
+		applied = signature();
+		// Rebuilding every chunk is heavy, so only when the plant colours actually change
+		if (plantsBuilt == null || plantsBuilt != plants.get()) {
+			plantsBuilt = plants.get();
+			reloadPlants();
+		}
+	}
+
+	/** Something about how blocks are drawn changed: build every chunk again. */
+	protected static void plantsChanged() {
+		reloadPlants();
+	}
+
+	private static void reloadPlants() {
+		if (mc.level == null) return;
+		mc.level.clearTintCaches();
+		Mc.reloadChunks();
+	}
+
+	/** Puts every module it changed back the way it was. */
+	private void restore() {
+		if (saved.get().isEmpty() || FemboyWare.getConfig() == null || FemboyWare.getModules() == null) return;
+		ModuleNotificationsModule.quiet = true;
+		try {
+			JsonObject before = JsonParser.parseString(saved.get()).getAsJsonObject();
+			for (String name : before.keySet()) {
+				Module module = FemboyWare.getModules().get(name);
+				if (module != null) FemboyWare.getConfig().apply(module, before.getAsJsonObject(name), false);
+			}
+		} catch (RuntimeException e) {
+			FemboyWare.LOGGER.warn("Couldn't put back what {} changed", getName(), e);
+		} finally {
+			ModuleNotificationsModule.quiet = false;
+		}
+		saved.set("");
+		applied = null;
+	}
+
+	@SuppressWarnings({"unchecked", "rawtypes"})
+	private static void set(Module module, Map<String, Object> values) {
+		for (Setting<?> setting : module.getSettings()) {
+			if (!values.containsKey(setting.getName())) continue;
+			Object value = values.get(setting.getName());
+			try {
+				if (setting instanceof NumberSetting number) number.set(((Number) value).doubleValue());
+				else ((Setting) setting).set(value);
+			} catch (RuntimeException e) {
+				FemboyWare.LOGGER.warn("Theme couldn't set {}.{}", module.getName(), setting.getName());
+			}
+		}
+		if (!module.isEnabled()) module.setEnabled(true);
+	}
+
+	/** The theme's own settings, to notice when one changes. */
+	private String signature() {
+		StringBuilder builder = new StringBuilder();
+		for (Setting<?> setting : getSettings()) {
+			if (setting != saved) builder.append(setting.getName()).append('=').append(setting.toJson()).append(';');
+		}
+		return builder.toString();
+	}
+
+	/** The tint setting applied to a strength, for the sky and world colours. */
+	protected double tinted(double strength) {
+		return Math.min(1, strength * tint.get());
+	}
+
+	// ---------------------------------------------------------------- grass, leaves and water (BiomeColorMixin)
+
+	private static int recolour(int original, Tint target) {
+		if (active == null || !active.isEnabled() || !active.plants.get() || target == null || target.amount() <= 0) return original;
+		return FxRender.mix(0xFF000000 | original, target.color(), Math.min(1, target.amount())) & 0x00FFFFFF | original & 0xFF000000;
+	}
+
+	public static int grassColor(int original) {
+		return active == null ? original : recolour(original, active.grass());
+	}
+
+	public static int foliageColor(int original) {
+		return active == null ? original : recolour(original, active.foliage());
+	}
+
+	public static int waterColor(int original) {
+		return active == null ? original : recolour(original, active.water());
+	}
+
+	// ---------------------------------------------------------------- building a theme
+
+	/** The modules a theme turns on, each with the settings it gives them. */
+	protected static final class Preset {
+		private final Map<Module, Map<String, Object>> entries = new LinkedHashMap<>();
+		private Module current;
+
+		/** Turns {@code type} on; the {@link #set} calls after it are its settings. */
+		public Preset on(Class<? extends Module> type) {
+			current = FemboyWare.getModules().get(type);
+			entries.computeIfAbsent(current, m -> new LinkedHashMap<>());
+			return this;
+		}
+
+		public Preset set(String setting, Object value) {
+			entries.get(current).put(setting, value);
+			return this;
+		}
+	}
+
+	/** Every theme's name, for the GUI and tests. */
+	public static List<ThemeModule> all() {
+		List<ThemeModule> themes = new ArrayList<>();
+		if (FemboyWare.getModules() == null) return themes;
+		for (Module module : FemboyWare.getModules().getModules()) if (module instanceof ThemeModule theme) themes.add(theme);
+		return themes;
+	}
+}

@@ -13,16 +13,30 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * The ground open to the sky around you, for effects that lie on it (snow, wet ground): for each
  * column, the top of its highest solid block. Found again every so often as you move, not every frame.
  */
-final class GroundTops {
-	/** One column: where its top is, how high its four neighbours' tops are (for edges), and how lit it is. */
-	record Top(int x, int z, float y, float[] neighbours, float light) {
+public final class GroundTops {
+	/**
+	 * One column: where its top is, how high its four neighbours' tops are (for edges), how lit it
+	 * is, and (when looking through leaves) whether a tree's leaves hang over it.
+	 */
+	public record Top(int x, int z, float y, float[] neighbours, float light, boolean underLeaves) {
 	}
+
+	/** Whether the ground under trees counts, rather than the tops of their leaves. */
+	private final boolean throughLeaves;
 
 	private final List<Top> tops = new ArrayList<>();
 	private int cx = Integer.MIN_VALUE, cz, radius;
 	private long scannedAt;
 
-	List<Top> around(int wantRadius) {
+	public GroundTops() {
+		this(false);
+	}
+
+	public GroundTops(boolean throughLeaves) {
+		this.throughLeaves = throughLeaves;
+	}
+
+	public List<Top> around(int wantRadius) {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.player == null || mc.level == null) {
 			tops.clear();
@@ -35,7 +49,7 @@ final class GroundTops {
 		return tops;
 	}
 
-	void clear() {
+	public void clear() {
 		tops.clear();
 		cx = Integer.MIN_VALUE;
 	}
@@ -50,7 +64,7 @@ final class GroundTops {
 		int size = r * 2 + 1;
 		float[][] heights = new float[size + 2][size + 2];
 		for (int dx = -r - 1; dx <= r + 1; dx++) {
-			for (int dz = -r - 1; dz <= r + 1; dz++) heights[dx + r + 1][dz + r + 1] = top(px + dx, pz + dz);
+			for (int dz = -r - 1; dz <= r + 1; dz++) heights[dx + r + 1][dz + r + 1] = top(px + dx, pz + dz, throughLeaves);
 		}
 		for (int dx = -r; dx <= r; dx++) {
 			for (int dz = -r; dz <= r; dz++) {
@@ -61,15 +75,16 @@ final class GroundTops {
 				// North, south, west, east
 				float[] around = {heights[i][j - 1], heights[i][j + 1], heights[i - 1][j], heights[i + 1][j]};
 				float light = dev.femboyware.module.larp.LarpLight.at(px + dx + 0.5, y + 0.5, pz + dz + 0.5);
-				tops.add(new Top(px + dx, pz + dz, y, around, light));
+				boolean underLeaves = throughLeaves && mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING, px + dx, pz + dz) > y + 0.5f;
+				tops.add(new Top(px + dx, pz + dz, y, around, light, underLeaves));
 			}
 		}
 	}
 
 	/** The top of the highest thing in a column that something could lie on, or NaN. */
-	private static float top(int x, int z) {
+	private static float top(int x, int z, boolean throughLeaves) {
 		Minecraft mc = Minecraft.getInstance();
-		int height = mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+		int height = mc.level.getHeight(throughLeaves ? Heightmap.Types.MOTION_BLOCKING_NO_LEAVES : Heightmap.Types.MOTION_BLOCKING, x, z);
 		BlockPos pos = new BlockPos(x, height - 1, z);
 		BlockState state = mc.level.getBlockState(pos);
 		if (state.isAir() || !state.getFluidState().isEmpty()) return Float.NaN;

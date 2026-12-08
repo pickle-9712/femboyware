@@ -113,7 +113,7 @@ public final class Mc {
 	public static void reloadChunks() {
 		if (mc().level == null) return;
 		//? if >=26.1 {
-		/*mc().levelRenderer.invalidateCompiledGeometry(mc().level, mc().options, camera(), mc().getBlockColors());
+		/*mc().levelExtractor.allChanged();
 		*///?} else {
 		mc().levelRenderer.allChanged();
 		//?}

@@ -49,7 +49,11 @@ public class ModuleNotificationsModule extends HudElement {
 	}
 
 	/** Called whenever any module is switched on or off. */
+	/** While set, toggles aren't announced: a theme switching the modules it uses on and off. */
+	public static boolean quiet;
+
 	public static void onToggle(Module module) {
+		if (quiet) return;
 		ModuleNotificationsModule self = FemboyWare.getModules().get(ModuleNotificationsModule.class);
 		if (self == null || !self.isEnabled() || !self.toggles.get() || module instanceof ClickGuiModule || module == self) return;
 		// Toggling the same module again replaces its notification instead of stacking up

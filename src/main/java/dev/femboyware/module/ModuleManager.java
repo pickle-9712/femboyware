@@ -454,7 +454,7 @@ public class ModuleManager {
 		register(new dev.femboyware.module.effects.WetGroundModule());
 		register(new dev.femboyware.module.effects.FogModule());
 		register(new dev.femboyware.module.effects.WorldColorModule());
-		register(new dev.femboyware.module.themes.VoidThemeModule());
+		register(new dev.femboyware.module.effects.VoidEntitiesModule());
 		register(new dev.femboyware.module.effects.PlayerTrailModule());
 		register(new dev.femboyware.module.effects.CelestialWeatherModule());
 		register(new dev.femboyware.module.effects.SkyShaderModule());
@@ -626,6 +626,10 @@ public class ModuleManager {
 		register(new dev.femboyware.module.combat.GuardCommandModule());
 		register(new dev.femboyware.module.hud.ModuleNotificationsModule());
 		register(new dev.femboyware.module.larp.NotificationsModule());
+		// Themes last: they switch on and set the modules above, so those must exist (and load from the config) first
+		register(new dev.femboyware.module.themes.WinterThemeModule());
+		register(new dev.femboyware.module.themes.SakuraThemeModule());
+		register(new dev.femboyware.module.themes.SynthwaveThemeModule());
 	}
 
 	private void register(Module module) {

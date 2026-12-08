@@ -1,7 +1,6 @@
-package dev.femboyware.module.themes;
+package dev.femboyware.module.effects;
 
 import dev.femboyware.module.Category;
-import dev.femboyware.module.effects.FxModule;
 import dev.femboyware.setting.BoolSetting;
 import dev.femboyware.setting.ColorSetting;
 import dev.femboyware.setting.EnumSetting;
@@ -23,7 +22,7 @@ import java.awt.Color;
  * shape is kept exactly (see-through pixels stay see-through), and its features (eyes, clothes,
  * armour seams) can glow faintly through as lines. Hurt mobs still flash red. Your screen only.
  */
-public class VoidThemeModule extends FxModule {
+public class VoidEntitiesModule extends FxModule {
 	public enum Style { VOID, PORTAL, GALAXY, NEON, DIGITAL, SOLID }
 
 	private final EnumSetting<Style> style = add(new EnumSetting<>("Style", "Void: deep space. Portal: end portal layers. Galaxy: a spiral galaxy. Neon: black with glowing lines. Digital: falling code. Solid: flat colour", Style.VOID));
@@ -46,15 +45,15 @@ public class VoidThemeModule extends FxModule {
 	private final BoolSetting armor = add(new BoolSetting("Armor", "Armour goes void too (off keeps it as it is)", true));
 	private final BoolSetting blockEntities = add(new BoolSetting("Block Entities", "Chests, signs, beds, banners, heads", false));
 
-	private static VoidThemeModule instance;
+	private static VoidEntitiesModule instance;
 
 	/** Whether the thing being handed in to be drawn right now goes void, with the outer ones saved. */
 	private static boolean scoped;
 	private static final boolean[] saved = new boolean[32];
 	private static int depth;
 
-	public VoidThemeModule() {
-		super("Void", "Replaces every entity's skin with a moving void in your colours", Category.THEMES);
+	public VoidEntitiesModule() {
+		super("Void Entities", "Replaces every entity's skin with a moving void in your colours", Category.EFFECTS);
 		instance = this;
 		VoidRender.setParams(this::params);
 	}

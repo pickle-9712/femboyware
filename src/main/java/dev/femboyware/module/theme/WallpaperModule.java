@@ -31,7 +31,8 @@ public class WallpaperModule extends Module {
 		SUNSET(new Palette(0x2B1210, 0xFF9A4D, 0xFFF1E6, 0xD9A890)),
 		AURORA(new Palette(0x07161A, 0x5CFFB0, 0xEAFFF6, 0x8CC8B4)),
 		SYNTHWAVE(new Palette(0x12081F, 0xFF4FD8, 0xF6E9FF, 0xB392C8)),
-		FOREST(new Palette(0x0F1A10, 0x8BD86A, 0xF0FFE8, 0xA3BF98));
+		FOREST(new Palette(0x0F1A10, 0x8BD86A, 0xF0FFE8, 0xA3BF98)),
+		WINTER(new Palette(0x0C1828, 0x8FD3FF, 0xF2F9FF, 0xA9C2D6));
 
 		public final Palette palette;
 
@@ -139,6 +140,7 @@ public class WallpaperModule extends Module {
 			case AURORA -> aurora(px, random);
 			case SYNTHWAVE -> synthwave(px, random);
 			case FOREST -> forest(px, random);
+			case WINTER -> winter(px, random);
 		}
 		for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) image.setPixel(x, y, 0xFF000000 | px[y * W + x]);
 		return image;
@@ -253,6 +255,39 @@ public class WallpaperModule extends Module {
 				pine(px, cx, base, height, tones[layer]);
 			}
 			for (int y = (int) (H * (0.62 + layer * 0.11)); y < H; y++) for (int x = 0; x < W; x++) px[y * W + x] = tones[layer];
+		}
+	}
+
+	private static void winter(int[] px, Random random) {
+		gradient(px, 0xCFE3F2, 0x8DB4D8, 0x3B587C);
+		// A low, pale winter sun behind thin cloud
+		glow(px, (int) (W * 0.28), (int) (H * 0.3), 120, 0xFFF6E0, 0.35f);
+		disc(px, (int) (W * 0.28), (int) (H * 0.3), 20, 0xFFFBEF, 0.9f);
+		haze(px, 0xFFFFFF, 0.22f, 70, 21);
+		// Snowy hills with dark pines on them, nearer ones darker
+		int[] trees = {0x5F7F96, 0x3E5E77, 0x26415A, 0x142A3E};
+		int[] snow = {0xDCE9F3, 0xE8F1F8, 0xF2F7FB, 0xFAFCFE};
+		for (int layer = 0; layer < 4; layer++) {
+			int base = (int) (H * (0.6 + layer * 0.11));
+			hills(px, 0.6 + layer * 0.11, 0.05, snow[layer], 30 + layer);
+			int count = 10 + layer * 5;
+			for (int i = 0; i < count; i++) {
+				int cx = random.nextInt(W + 60) - 30;
+				int height = 50 + layer * 30 + random.nextInt(35);
+				pine(px, cx, base, height, trees[layer]);
+				// Snow resting on the tree: a few pale streaks across it
+				for (int k = 1; k < 4; k++) {
+					int y = base - height + height * k / 4;
+					int half = (int) (height * 0.22f * k / 4f * 0.75f);
+					for (int x = cx - half; x <= cx + half; x++) if (x >= 0 && x < W && y >= 0 && y < H) px[y * W + x] = mixColor(px[y * W + x], 0xF4F9FD, 0.8f);
+				}
+			}
+			for (int y = base; y < H; y++) for (int x = 0; x < W; x++) px[y * W + x] = snow[layer];
+		}
+		// Falling snow
+		for (int i = 0; i < 420; i++) {
+			float near = random.nextFloat();
+			disc(px, random.nextInt(W), random.nextInt(H), 0.8f + near * 2.2f, 0xFFFFFF, 0.45f + near * 0.5f);
 		}
 	}
 

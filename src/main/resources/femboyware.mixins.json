@@ -12,6 +12,8 @@
 		"VoidEntityScopeMixin",
 		"VoidBlockEntityScopeMixin",
 		"VoidHandScopeMixin",
+		"BiomeColorMixin",
+		"CherryTreeModelMixin",
 		"CreativeSearchAccessor",
 		"SpawnerRangeAccessor",
 		"DonutDialogScreenAccessor",

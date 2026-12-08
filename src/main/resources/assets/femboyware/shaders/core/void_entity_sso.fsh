@@ -149,18 +149,20 @@ vec3 styleSolid(vec2 uv, float t, vec3 a, vec3 b, float starAmount) {
     return c + stars(uv, t, starAmount, vec3(1.0)) * 0.5;
 }
 
-float luma(vec4 c) {
-    return dot(c.rgb, vec3(0.299, 0.587, 0.114)) * c.a + c.a * 0.25;
+// How differently two pixels are coloured, counting only when the other one is solid too: the rim of a
+// see-through hole (the hat, jacket and sleeve layers are full of them) isn't one of the mob's features
+float colourStep(vec4 centre, vec4 other) {
+    return abs(dot(centre.rgb - other.rgb, vec3(0.299, 0.587, 0.114))) * step(0.1, other.a);
 }
 
 // Where the skin's colours change sharply (eyes, mouths, clothes, armour seams): the mob's features as lines
-float features(vec2 coord) {
+float features(vec2 coord, vec4 centre) {
     vec2 texel = 1.0 / vec2(textureSize(Sampler0, 0));
-    float l = luma(texture(Sampler0, coord - vec2(texel.x, 0.0)));
-    float r = luma(texture(Sampler0, coord + vec2(texel.x, 0.0)));
-    float d = luma(texture(Sampler0, coord - vec2(0.0, texel.y)));
-    float u = luma(texture(Sampler0, coord + vec2(0.0, texel.y)));
-    return smoothstep(0.18, 0.6, abs(l - r) + abs(u - d));
+    float change = colourStep(centre, texture(Sampler0, coord - vec2(texel.x, 0.0)))
+        + colourStep(centre, texture(Sampler0, coord + vec2(texel.x, 0.0)))
+        + colourStep(centre, texture(Sampler0, coord - vec2(0.0, texel.y)))
+        + colourStep(centre, texture(Sampler0, coord + vec2(0.0, texel.y)));
+    return smoothstep(0.25, 0.7, change);
 }
 
 void main() {
@@ -194,7 +196,7 @@ void main() {
     }
     float detail = TextureMat[2].a;
     if (detail > 0.0) {
-        color += TextureMat[2].rgb * features(texCoord0) * detail;
+        color += TextureMat[2].rgb * features(texCoord0, skin) * detail;
     }
     // A little of the model's own lighting, so the faces of a body still read as 3D
     float light = max(vertexColor.r, max(vertexColor.g, vertexColor.b));
