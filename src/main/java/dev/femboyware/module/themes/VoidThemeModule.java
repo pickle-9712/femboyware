@@ -1,0 +1,152 @@
+package dev.femboyware.module.themes;
+
+import dev.femboyware.module.Category;
+import dev.femboyware.module.effects.FxModule;
+import dev.femboyware.setting.BoolSetting;
+import dev.femboyware.setting.ColorSetting;
+import dev.femboyware.setting.EnumSetting;
+import dev.femboyware.setting.NumberSetting;
+import dev.femboyware.util.VoidRender;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.resources.Identifier;
+import org.joml.Matrix4f;
+
+import java.awt.Color;
+
+/**
+ * Every entity's skin is cut out of the world and filled with a moving void: deep space, an end
+ * portal, a spiral galaxy, neon wireframe, falling code or flat colour, in your colours. The void is
+ * fixed to the screen, not the body, so a mob reads as a hole into somewhere else as it moves. Its
+ * shape is kept exactly (see-through pixels stay see-through), and its features (eyes, clothes,
+ * armour seams) can glow faintly through as lines. Hurt mobs still flash red. Your screen only.
+ */
+public class VoidThemeModule extends FxModule {
+	public enum Style { VOID, PORTAL, GALAXY, NEON, DIGITAL, SOLID }
+
+	private final EnumSetting<Style> style = add(new EnumSetting<>("Style", "Void: deep space. Portal: end portal layers. Galaxy: a spiral galaxy. Neon: black with glowing lines. Digital: falling code. Solid: flat colour", Style.VOID));
+	private final ColorSetting color = add(new ColorSetting("Color", "The void's main colour", 0xFF8A2BFF));
+	private final ColorSetting second = add(new ColorSetting("Second Color", "The colour it swirls into", 0xFF20D8FF));
+	private final BoolSetting rainbow = add(new BoolSetting("Rainbow", "Cycle the colours round the rainbow", false));
+	private final NumberSetting rainbowSpeed = add(new NumberSetting("Rainbow Speed", "How fast the colours cycle", 0.3, 0.05, 2, 0.05)).visibleWhen(rainbow::get);
+	private final NumberSetting detail = add(new NumberSetting("Detail", "How much of the mob's own features glow through as lines", 0.25, 0, 1, 0.05));
+	private final ColorSetting detailColor = add(new ColorSetting("Detail Color", "The colour of those lines", 0xFFD9C8FF)).visibleWhen(() -> detail.get() > 0);
+	private final NumberSetting stars = add(new NumberSetting("Stars", "How many stars glint in it", 0.6, 0, 1, 0.05));
+	private final NumberSetting scale = add(new NumberSetting("Scale", "How big the pattern is", 1, 0.3, 3, 0.05));
+	private final NumberSetting speed = add(new NumberSetting("Speed", "How fast it moves", 1, 0, 4, 0.05));
+	private final NumberSetting brightness = add(new NumberSetting("Brightness", "How bright the void is", 1, 0.2, 2, 0.05));
+
+	private final BoolSetting players = add(new BoolSetting("Players", "Other players", true));
+	private final BoolSetting self = add(new BoolSetting("Yourself", "You, in third person and the inventory", true));
+	private final BoolSetting hand = add(new BoolSetting("Hand", "Your arm in first person", true));
+	private final BoolSetting mobs = add(new BoolSetting("Mobs", "Animals, monsters, villagers, armour stands", true));
+	private final BoolSetting others = add(new BoolSetting("Other Entities", "Boats, minecarts, crystals, arrows, tridents", true));
+	private final BoolSetting armor = add(new BoolSetting("Armor", "Armour goes void too (off keeps it as it is)", true));
+	private final BoolSetting blockEntities = add(new BoolSetting("Block Entities", "Chests, signs, beds, banners, heads", false));
+
+	private static VoidThemeModule instance;
+
+	/** Whether the thing being handed in to be drawn right now goes void, with the outer ones saved. */
+	private static boolean scoped;
+	private static final boolean[] saved = new boolean[32];
+	private static int depth;
+
+	public VoidThemeModule() {
+		super("Void", "Replaces every entity's skin with a moving void in your colours", Category.THEMES);
+		instance = this;
+		VoidRender.setParams(this::params);
+	}
+
+	@Override
+	public String getInfo() {
+		return style.getDisplayName();
+	}
+
+	@Override
+	protected void onDisable() {
+		depth = 0;
+		scoped = false;
+	}
+
+	private static boolean on() {
+		return instance != null && instance.isEnabled() && mc.player != null;
+	}
+
+	public static void beginEntity(EntityRenderState state) {
+		push(on() && instance.covers(state));
+	}
+
+	public static void beginBlockEntity() {
+		push(on() && instance.blockEntities.get());
+	}
+
+	public static void beginHand() {
+		push(on() && instance.hand.get());
+	}
+
+	public static void end() {
+		if (depth > 0) scoped = saved[--depth];
+		else scoped = false;
+	}
+
+	private static void push(boolean value) {
+		// Something threw mid-draw and never ended: start clean rather than overflow
+		if (depth >= saved.length) depth = 0;
+		saved[depth++] = scoped;
+		scoped = value;
+	}
+
+	private boolean covers(EntityRenderState state) {
+		if (state instanceof AvatarRenderState avatar) return avatar.id == mc.player.getId() ? self.get() : players.get();
+		if (state instanceof LivingEntityRenderState) return mobs.get();
+		return others.get();
+	}
+
+	/** Called for every model handed in to be drawn: the void version while an entity that should go void is drawing. */
+	public static RenderType swap(RenderType type) {
+		if (!scoped || type == null) return type;
+		Identifier texture = VoidRender.textureOf(type);
+		if (texture == null) return type;
+		if (!instance.armor.get() && texture.getPath().contains("/equipment/")) return type;
+		return VoidRender.type(texture);
+	}
+
+	/**
+	 * The shader's settings, packed into the texture matrix column by column:
+	 * colour + style, second colour + speed, detail colour + detail, then stars, scale, brightness, time.
+	 */
+	private Matrix4f params() {
+		int a = color.get(), b = second.get();
+		float time = (float) (time() % 3600.0);
+		if (rainbow.get()) {
+			float shift = (float) (time() * rainbowSpeed.get() * 0.1);
+			a = hueShift(a, shift);
+			b = hueShift(b, shift);
+		}
+		int d = detailColor.get();
+		return new Matrix4f(
+			r(a), g(a), bl(a), style.get().ordinal(),
+			r(b), g(b), bl(b), speed.getFloat(),
+			r(d), g(d), bl(d), detail.getFloat(),
+			stars.getFloat(), scale.getFloat(), brightness.getFloat(), time);
+	}
+
+	private static int hueShift(int argb, float shift) {
+		float[] hsb = Color.RGBtoHSB((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF, null);
+		return Color.HSBtoRGB(hsb[0] + shift, hsb[1], hsb[2]);
+	}
+
+	private static float r(int argb) {
+		return ((argb >> 16) & 0xFF) / 255f;
+	}
+
+	private static float g(int argb) {
+		return ((argb >> 8) & 0xFF) / 255f;
+	}
+
+	private static float bl(int argb) {
+		return (argb & 0xFF) / 255f;
+	}
+}

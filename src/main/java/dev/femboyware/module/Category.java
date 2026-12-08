@@ -22,6 +22,7 @@ public enum Category {
 	TARGETS(Group.CUSTOMIZE, "Targets"),
 	EFFECTS(Group.CUSTOMIZE, "Effects"),
 	SKY(Group.CUSTOMIZE, "Sky"),
+	THEMES(Group.CUSTOMIZE, "Themes"),
 	ELEMENTS(Group.HUD, "Elements");
 
 	public enum Group {
