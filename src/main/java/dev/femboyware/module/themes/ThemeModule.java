@@ -54,6 +54,11 @@ public abstract class ThemeModule extends FxModule {
 
 	protected abstract Tint water();
 
+	/** How the theme changes the blocks themselves, if it does. */
+	protected ThemeBlocks.Look blocks() {
+		return ThemeBlocks.Look.NONE;
+	}
+
 	@Override
 	protected void onEnable() {
 		// One theme at a time: the last one puts its modules back first
@@ -64,19 +69,28 @@ public abstract class ThemeModule extends FxModule {
 		}
 		active = this;
 		plantsBuilt = null;
+		ThemeBlocks.set(blocks());
 		apply();
 	}
 
 	@Override
 	protected void onDisable() {
 		restore();
-		if (active == this) active = null;
+		if (active == this) {
+			active = null;
+			ThemeBlocks.set(ThemeBlocks.Look.NONE);
+		}
 		plantsBuilt = null;
 		reloadPlants();
 	}
 
 	@Override
 	public void onTick() {
+		// Its blocks were switched on or off: every chunk has to be built again
+		if (active == this && ThemeBlocks.look != blocks()) {
+			ThemeBlocks.set(blocks());
+			reloadPlants();
+		}
 		// A theme setting changed: undo and redo it with the new ones
 		if (!signature().equals(applied)) {
 			restore();
@@ -105,11 +119,6 @@ public abstract class ThemeModule extends FxModule {
 			plantsBuilt = plants.get();
 			reloadPlants();
 		}
-	}
-
-	/** Something about how blocks are drawn changed: build every chunk again. */
-	protected static void plantsChanged() {
-		reloadPlants();
 	}
 
 	private static void reloadPlants() {

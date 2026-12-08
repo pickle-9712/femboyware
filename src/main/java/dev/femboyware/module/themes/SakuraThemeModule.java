@@ -60,25 +60,18 @@ public class SakuraThemeModule extends ThemeModule {
 	}
 
 	@Override
-	protected void onEnable() {
-		CherryTrees.set(cherryTrees.get());
-		super.onEnable();
+	protected ThemeBlocks.Look blocks() {
+		return cherryTrees.get() ? ThemeBlocks.Look.SAKURA : ThemeBlocks.Look.NONE;
 	}
 
 	@Override
 	protected void onDisable() {
-		CherryTrees.set(false);
 		ground.clear();
 		super.onDisable();
 	}
 
 	@Override
 	public void onTick() {
-		// Swapping trees means every chunk has to be built again; the theme does that when the plants change
-		if (CherryTrees.on != cherryTrees.get()) {
-			CherryTrees.set(cherryTrees.get());
-			plantsChanged();
-		}
 		super.onTick();
 		if (fallingLeaves.get()) dropBlossom();
 	}

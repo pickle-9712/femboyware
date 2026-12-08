@@ -6,7 +6,7 @@ import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleEngine;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
-import dev.femboyware.module.themes.CherryTrees;
+import dev.femboyware.module.themes.ThemeBlocks;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -15,10 +15,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ParticleEngine.class)
 public class ParticleManagerMixin {
-	/** Sakura's cherry trees: leaves falling off a tree fall as cherry petals. */
+	/** Themed trees: leaves falling off a tree fall as cherry petals (Sakura) or snowflakes (Winter). */
 	@ModifyVariable(method = "createParticle(Lnet/minecraft/core/particles/ParticleOptions;DDDDDD)Lnet/minecraft/client/particle/Particle;", at = @At("HEAD"), argsOnly = true)
 	private ParticleOptions femboyware$cherryPetals(ParticleOptions options) {
-		if (CherryTrees.on && (options.getType() == ParticleTypes.TINTED_LEAVES || options.getType() == ParticleTypes.PALE_OAK_LEAVES)) return ParticleTypes.CHERRY_LEAVES;
+		if (ThemeBlocks.look != ThemeBlocks.Look.NONE && (options.getType() == ParticleTypes.TINTED_LEAVES || options.getType() == ParticleTypes.PALE_OAK_LEAVES))
+			return ThemeBlocks.look == ThemeBlocks.Look.SAKURA ? ParticleTypes.CHERRY_LEAVES : ParticleTypes.SNOWFLAKE;
 		return options;
 	}
 
