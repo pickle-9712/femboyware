@@ -32,6 +32,7 @@ public class NoClipAuraModule extends Module {
 	private final BoolSetting waitCooldown = add(new BoolSetting("Wait Cooldown", "Wait out of reach until your weapon is fully charged, for full hits", true));
 	private final BoolSetting rotate = add(new BoolSetting("Rotate", "Look at them for the hit (packet only, your camera doesn't move)", true));
 	private final BoolSetting teamCheck = add(new BoolSetting("Team Check", "Leave players on your team alone", false));
+	private final BoolSetting antiSuffocate = add(new BoolSetting("Anti Suffocate", "No suffocation damage: holds your movement back from the server while your head's in a wall, and hits from a spot where your head's in the open (like the target's own hole)", true));
 	private final BreachSwap breach = new BreachSwap(s -> add(s), () -> true, true);
 
 	private Phase phase = Phase.IN;
@@ -62,6 +63,7 @@ public class NoClipAuraModule extends Module {
 
 	@Override
 	protected void onDisable() {
+		if (!dev.femboyware.module.movement.NoClipModule.antiSuffocating()) dev.femboyware.module.movement.AntiSuffocate.flush();
 		engaged = false;
 		target = null;
 		if (mc.player != null) mc.player.setDeltaMovement(Vec3.ZERO);
@@ -77,6 +79,21 @@ public class NoClipAuraModule extends Module {
 		}
 		if (target == null && engaged) phase = Phase.HOME;
 		if (target != null) engaged = true;
+	}
+
+	/** Whether its Anti Suffocate is holding packets back right now (only while it's flying you). */
+	public boolean antiSuffocating() {
+		return flying() && antiSuffocate.get();
+	}
+
+	@Override
+	public void onPacketSend(dev.femboyware.event.PacketEvent event) {
+		dev.femboyware.module.movement.AntiSuffocate.onSend(event, dev.femboyware.module.movement.NoClipModule.antiSuffocating());
+	}
+
+	@Override
+	public void onPacketReceive(dev.femboyware.event.PacketEvent event) {
+		if (event.getPacket() instanceof net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket) mc.execute(dev.femboyware.module.movement.AntiSuffocate::reset);
 	}
 
 	/** Whether it's flying you right now: NoClip's no-collision hook asks this. */
@@ -99,10 +116,17 @@ public class NoClipAuraModule extends Module {
 		Vec3 eyes = player.getEyePosition();
 		AABB box = target.getBoundingBox();
 		if (phase == Phase.IN) {
-			if (eyes.distanceTo(closest(box, eyes)) <= hitRange.get()) {
+			// With Anti Suffocate, hit from somewhere your head's in the open (and the server knows you're there)
+			Vec3 spot = antiSuffocate.get() ? hitSpot(player) : null;
+			boolean placed = spot == null || dev.femboyware.module.movement.AntiSuffocate.serverClear() && player.position().distanceTo(spot) < 0.75;
+			if (eyes.distanceTo(closest(box, eyes)) <= hitRange.get() && placed) {
 				attack(player);
 				phase = Phase.OUT;
 				fly(player, hideSpot());
+				return;
+			}
+			if (spot != null) {
+				fly(player, spot);
 				return;
 			}
 			// Straight at them, stopping just inside reach
@@ -148,6 +172,38 @@ public class NoClipAuraModule extends Module {
 		return fallback;
 	}
 
+	/**
+	 * The nearest spot within reach of the target where the server would see your head out of any
+	 * wall: their own spot first (they're in the open, so you fit there too; players don't collide),
+	 * then round them. Null if there's none.
+	 */
+	private Vec3 hitSpot(Player player) {
+		Vec3 base = target.position();
+		AABB box = target.getBoundingBox();
+		Vec3 best = null;
+		double bestDistance = Double.MAX_VALUE;
+		double reach = hitRange.get() - 0.25;
+		for (int ring = 0; ring <= 3; ring++) {
+			double radius = ring == 0 ? 0 : Math.min(reach, ring);
+			int around = ring == 0 ? 1 : 8;
+			for (int i = 0; i < around; i++) {
+				double angle = Math.PI * 2 * i / around;
+				for (int dy = -1; dy <= 1; dy++) {
+					Vec3 spot = base.add(Math.cos(angle) * radius, dy, Math.sin(angle) * radius);
+					Vec3 eye = spot.add(0, player.getEyeHeight(), 0);
+					if (eye.distanceTo(closest(box, eye)) > reach || !mc.level.hasChunkAt(BlockPos.containing(spot))) continue;
+					if (!dev.femboyware.module.movement.AntiSuffocate.clear(spot)) continue;
+					double distance = spot.distanceToSqr(player.position());
+					if (distance < bestDistance) {
+						bestDistance = distance;
+						best = spot;
+					}
+				}
+			}
+		}
+		return best;
+	}
+
 	private boolean fits(Vec3 feet) {
 		AABB body = mc.player.getDimensions(mc.player.getPose()).makeBoundingBox(feet);
 		return mc.level.noCollision(mc.player, body) && mc.level.hasChunkAt(BlockPos.containing(feet));
@@ -164,6 +220,8 @@ public class NoClipAuraModule extends Module {
 	}
 
 	private void attack(Player player) {
+		// The hit has to come from where you really are
+		dev.femboyware.module.movement.AntiSuffocate.flush();
 		if (rotate.get()) FemboyWare.getRotations().sendPacketRotation(Rotation.between(player.getEyePosition(), target.getBoundingBox().getCenter()));
 		mc.gameMode.attack(player, target);
 		player.swing(InteractionHand.MAIN_HAND);

@@ -22,6 +22,7 @@ public class NoClipModule extends Module {
 	private final NumberSetting speed = add(new NumberSetting("Speed", "Blocks a tick sideways", 0.5, 0.05, 5, 0.05));
 	private final NumberSetting verticalSpeed = add(new NumberSetting("Vertical Speed", "Blocks a tick up (jump) and down (sneak)", 0.5, 0.05, 5, 0.05));
 	private final BoolSetting disableOnSetback = add(new BoolSetting("Disable On Setback", "Turn off when the server teleports you back", false));
+	private final BoolSetting antiSuffocate = add(new BoolSetting("Anti Suffocate", "No suffocation damage inside blocks: your movement is held back from the server while your head's in a wall and sent all at once when it's out, so the server never sees a tick end with you in the blocks", true));
 
 	public NoClipModule() {
 		super("NoClip", "Fly through blocks like spectator mode", Category.RAGE);
@@ -29,10 +30,23 @@ public class NoClipModule extends Module {
 
 	@Override
 	protected void onDisable() {
+		if (!antiSuffocating()) AntiSuffocate.flush();
 		if (mc.player != null) {
 			mc.player.noPhysics = false;
 			mc.player.setDeltaMovement(Vec3.ZERO);
 		}
+	}
+
+	/** Whether movement packets should be held while your head's in a wall right now: NoClip's or NoClip Aura's Anti Suffocate. */
+	public static boolean antiSuffocating() {
+		if (FemboyWare.getModules() == null) return false;
+		NoClipModule module = FemboyWare.getModules().get(NoClipModule.class);
+		return module.isEnabled() && module.antiSuffocate.get() || FemboyWare.getModules().get(dev.femboyware.module.combat.NoClipAuraModule.class).antiSuffocating();
+	}
+
+	@Override
+	public void onPacketSend(PacketEvent event) {
+		AntiSuffocate.onSend(event, antiSuffocating());
 	}
 
 	/** Whether {@code player} (only ever you) should go through blocks this tick. */
@@ -74,7 +88,10 @@ public class NoClipModule extends Module {
 
 	@Override
 	public void onPacketReceive(PacketEvent event) {
-		if (!disableOnSetback.get() || !(event.getPacket() instanceof ClientboundPlayerPositionPacket)) return;
+		if (!(event.getPacket() instanceof ClientboundPlayerPositionPacket)) return;
+		// Set back: whatever path was held is no good now
+		mc.execute(AntiSuffocate::reset);
+		if (!disableOnSetback.get()) return;
 		mc.execute(() -> {
 			if (!isEnabled()) return;
 			ChatUtil.info("NoClip: the server pulled you back, turning off");
