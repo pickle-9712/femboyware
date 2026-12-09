@@ -54,6 +54,7 @@ public class AuraModule extends Module {
 
 	private final EnumSetting<Page> page = add(new EnumSetting<>("Page", "Settings page", Page.GENERAL));
 	private final BoolSetting teamCheck = add(new BoolSetting("Team Check", "Leave players on your team alone (same scoreboard team, name colour or helmet colour)", false));
+	private final BoolSetting bedwarsTeams = add(new BoolSetting("Bedwars Teams", "Tell Bedwars teams apart by their dyed leather armour and the coloured team letter before the name, not rank colours", false)).visibleWhen(teamCheck::get);
 
 	// General
 	private final NumberSetting range = add(new NumberSetting("Range", "Attack range (up to 8, the most Reach gives you)", 3.0, 1, 8, 0.05)).visibleWhen(() -> page.is(Page.GENERAL));
@@ -459,7 +460,7 @@ public class AuraModule extends Module {
 		java.util.Comparator<LivingEntity> order = comparator(eyes);
 		for (Entity entity : mc.level.entitiesForRendering()) {
 			if (!(entity instanceof LivingEntity living) || entity == mc.player || !living.isAlive()) continue;
-			if (!isValidType(living) || FriendsModule.protects(living) || teamCheck.get() && Teams.isTeammate(living)) continue;
+			if (!isValidType(living) || FriendsModule.protects(living) || teamCheck.get() && (bedwarsTeams.get() ? Teams.isBedwarsTeammate(living) : Teams.isTeammate(living))) continue;
 			double distance = eyes.distanceTo(BlockUtil.closestPoint(living.getBoundingBox(), eyes));
 			if (distance > maxRange) continue;
 			if (!ignoreShield.get() && living instanceof Player p && p.isBlocking() && !mc.player.getMainHandItem().is(ItemTags.AXES)) continue;
