@@ -158,6 +158,7 @@ public class AuraModule extends Module {
 
 	// Mace (Trouser-Streak's MaceKill by etianl)
 	private final MaceKill maceKill = new MaceKill(s -> add(s), () -> page.is(Page.MACE));
+	private final BreachSwap breach = new BreachSwap(s -> add(s), () -> page.is(Page.MACE), true);
 
 	private final Random random = new Random();
 
@@ -234,10 +235,12 @@ public class AuraModule extends Module {
 	@Override
 	public void onPreAttack(Entity target) {
 		maceKill.onPreAttack(target);
+		breach.onPreAttack(target);
 	}
 
 	@Override
 	public void onPostAttack(Entity target) {
+		breach.onPostAttack(target);
 		maceKill.onPostAttack(target);
 	}
 

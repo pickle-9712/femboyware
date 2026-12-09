@@ -9,6 +9,7 @@ import dev.femboyware.util.Rotation;
 import dev.femboyware.util.TargetUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -31,6 +32,7 @@ public class NoClipAuraModule extends Module {
 	private final BoolSetting waitCooldown = add(new BoolSetting("Wait Cooldown", "Wait out of reach until your weapon is fully charged, for full hits", true));
 	private final BoolSetting rotate = add(new BoolSetting("Rotate", "Look at them for the hit (packet only, your camera doesn't move)", true));
 	private final BoolSetting teamCheck = add(new BoolSetting("Team Check", "Leave players on your team alone", false));
+	private final BreachSwap breach = new BreachSwap(s -> add(s), () -> true, true);
 
 	private Phase phase = Phase.IN;
 	private Player target;
@@ -149,6 +151,16 @@ public class NoClipAuraModule extends Module {
 	private boolean fits(Vec3 feet) {
 		AABB body = mc.player.getDimensions(mc.player.getPose()).makeBoundingBox(feet);
 		return mc.level.noCollision(mc.player, body) && mc.level.hasChunkAt(BlockPos.containing(feet));
+	}
+
+	@Override
+	public void onPreAttack(Entity target) {
+		breach.onPreAttack(target);
+	}
+
+	@Override
+	public void onPostAttack(Entity target) {
+		breach.onPostAttack(target);
 	}
 
 	private void attack(Player player) {
