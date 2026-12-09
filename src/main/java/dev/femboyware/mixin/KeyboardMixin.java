@@ -16,15 +16,25 @@ public class KeyboardMixin {
 	@Inject(method = "keyPress", at = @At("HEAD"))
 	private void femboyware$onKey(long window, int action, KeyEvent input, CallbackInfo ci) {
 		Minecraft mc = Minecraft.getInstance();
-		if (action != GLFW.GLFW_PRESS || mc.player == null) return;
+		if (action != GLFW.GLFW_PRESS) return;
 		if (input.key() == GLFW.GLFW_KEY_UNKNOWN) return;
 		net.minecraft.client.gui.screens.Screen screen = Mc.screen();
+		// Out of a world, only on loading screens (joining, loading terrain, saving), where nothing's being typed
+		if (mc.player == null && !loading(screen)) return;
 		if (screen != null) {
 			// Game menus toggle modules, but not our own screens or anywhere you're typing.
 			if (screen.getClass().getName().startsWith("dev.femboyware.")) return;
 			if (typing(screen)) return;
 		}
 		FemboyWare.getModules().onKey(input.key());
+	}
+
+	/** Connecting to a server, loading or saving a world, or anything else that's just a progress screen. */
+	private static boolean loading(net.minecraft.client.gui.screens.Screen screen) {
+		return screen instanceof net.minecraft.client.gui.screens.ConnectScreen
+			|| screen instanceof net.minecraft.client.gui.screens.LevelLoadingScreen
+			|| screen instanceof net.minecraft.client.gui.screens.ProgressScreen
+			|| screen instanceof net.minecraft.client.gui.screens.GenericMessageScreen;
 	}
 
 	/** Whether keys in this screen are going into text: chat, signs, books, command blocks, creative search, any text box. */
