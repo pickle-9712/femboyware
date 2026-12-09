@@ -8,7 +8,6 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
-import net.minecraft.nbt.NbtUtils;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
@@ -153,7 +152,7 @@ public final class LarpSchematics {
 			// Turned and mirrored once here instead of per block; air left null
 			BlockState[] palette = new BlockState[paletteTag.size()];
 			for (int i = 0; i < palette.length; i++) {
-				BlockState state = NbtUtils.readBlockState(blocks, paletteTag.getCompoundOrEmpty(i));
+				BlockState state = readState(blocks, paletteTag.getCompoundOrEmpty(i));
 				palette[i] = state.isAir() ? null : state.mirror(mirror).rotate(rotation);
 			}
 			long[] packed = region.getLongArray("BlockStates").orElse(new long[0]);
@@ -161,6 +160,31 @@ public final class LarpSchematics {
 			out.add(new Region(minX, minY, minZ, ax, ay, az, bits, packed, palette));
 		}
 		return new Schematic(out, origin, rotation, mirror);
+	}
+
+	/**
+	 * A palette entry: Litematica writes {@code Name} and {@code Properties}, which Minecraft's own
+	 * reader stopped accepting on 26.x (it wants {@code id} and {@code properties}), so it's read here
+	 * by hand, either way round. Anything unknown is air.
+	 */
+	private static BlockState readState(net.minecraft.core.HolderGetter<net.minecraft.world.level.block.Block> blocks, CompoundTag tag) {
+		String name = tag.getStringOr("Name", tag.getStringOr("id", ""));
+		net.minecraft.resources.Identifier id = net.minecraft.resources.Identifier.tryParse(name);
+		if (id == null) return net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+		var holder = blocks.get(net.minecraft.resources.ResourceKey.create(Registries.BLOCK, id));
+		if (holder.isEmpty()) return net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+		var block = holder.get().value();
+		BlockState state = block.defaultBlockState();
+		CompoundTag properties = tag.contains("Properties") ? tag.getCompoundOrEmpty("Properties") : tag.getCompoundOrEmpty("properties");
+		for (String key : properties.keySet()) {
+			var property = block.getStateDefinition().getProperty(key);
+			if (property != null) state = with(state, property, properties.getStringOr(key, ""));
+		}
+		return state;
+	}
+
+	private static <T extends Comparable<T>> BlockState with(BlockState state, net.minecraft.world.level.block.state.properties.Property<T> property, String value) {
+		return property.getValue(value).map(v -> state.setValue(property, v)).orElse(state);
 	}
 
 	/** One region of a schematic, still packed: Litematica stores y, then z, then x, and lets values straddle two longs. */
