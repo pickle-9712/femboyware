@@ -12,6 +12,7 @@ import dev.femboyware.module.render.TimeChangerModule;
 import dev.femboyware.module.theme.WallpaperModule;
 import dev.femboyware.setting.BoolSetting;
 import dev.femboyware.util.FxRender;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 
@@ -30,6 +31,15 @@ public class SynthwaveThemeModule extends ThemeModule {
 	private final BoolSetting sun = add(new BoolSetting("Retro Sun", "A huge striped sun on the western horizon", true));
 	private final BoolSetting grid = add(new BoolSetting("Grid", "Neon grid lines over the ground round you", true));
 	private final BoolSetting stars = add(new BoolSetting("Stars", "Stars and shooting stars, even by day", true));
+	private final BoolSetting neonTrees = add(new BoolSetting("Neon Trees", "Leaves edged in glowing magenta and cyan", true));
+	private final BoolSetting glossyWater = add(new BoolSetting("Glossy Water", "Dark glossy water with a neon grid rippling across it", true));
+	private final BoolSetting music = add(new BoolSetting("Music", "A quiet synth arpeggio playing (with Sounds on)", false));
+
+	private final WaterLook water = new WaterLook(WaterLook.Style.NEON, 48);
+	/** The arpeggio: Am, F, C, G, as note block notes, one chord a bar. */
+	private static final int[][] CHORDS = {{3, 6, 10, 15}, {-1, 3, 6, 11}, {6, 10, 13, 18}, {1, 5, 8, 13}};
+	private static final int[] PATTERN = {0, 1, 2, 3, 2, 1, 3, 2};
+	private int step;
 
 	public SynthwaveThemeModule() {
 		super("Synthwave", "Neon dusk: a striped retro sun over a glowing grid, a pink to violet sky, purple grass and cyan water");
@@ -51,6 +61,30 @@ public class SynthwaveThemeModule extends ThemeModule {
 	}
 
 	@Override
+	protected ThemeBlocks.Look blocks() {
+		return neonTrees.get() ? ThemeBlocks.Look.SYNTHWAVE : ThemeBlocks.Look.NONE;
+	}
+
+	@Override
+	protected void sounds(ThemeSounds sounds) {
+		// A low electric hum under everything
+		sounds.loop(SoundEvents.BEACON_AMBIENT, 0.12f, 0.6f);
+		if (!music.get()) {
+			step = 0;
+			return;
+		}
+		// Eighth notes, three ticks apart, the bass on the first and fifth of each bar
+		if (mc.level.getGameTime() % 3 != 0) return;
+		int[] chord = CHORDS[(step / 8) % CHORDS.length];
+		int beat = step % 8;
+		int note = chord[PATTERN[beat]] + 12;
+		double x = mc.player.getX(), y = mc.player.getEyeY(), z = mc.player.getZ();
+		sounds.at(SoundEvents.NOTE_BLOCK_BIT.value(), x, y, z, 0.16f, ThemeSounds.note(Math.min(24, note)));
+		if (beat == 0 || beat == 4) sounds.at(SoundEvents.NOTE_BLOCK_BASS.value(), x, y, z, 0.3f, ThemeSounds.note(Math.max(0, chord[0] + 12)));
+		step = (step + 1) % (8 * CHORDS.length);
+	}
+
+	@Override
 	protected Tint grass() {
 		return new Tint(0xFF3A0F6B, 0.85f);
 	}
@@ -69,6 +103,7 @@ public class SynthwaveThemeModule extends ThemeModule {
 	protected void onDisable() {
 		super.onDisable();
 		ground.clear();
+		water.clear();
 	}
 
 	@Override
@@ -76,6 +111,7 @@ public class SynthwaveThemeModule extends ThemeModule {
 		if (!mc.level.dimensionType().hasSkyLight()) return;
 		// Out past the loaded terrain but inside the far plane, so hills still hide it
 		float distance = mc.options.getEffectiveRenderDistance() * 16 * 2.2f;
+		if (glossyWater.get()) water.render(event);
 		if (grid.get()) grid(event);
 		if (sun.get()) sun(event, distance);
 	}

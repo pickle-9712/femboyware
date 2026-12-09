@@ -18,8 +18,10 @@ public class ParticleManagerMixin {
 	/** Themed trees: leaves falling off a tree fall as cherry petals (Sakura) or snowflakes (Winter). */
 	@ModifyVariable(method = "createParticle(Lnet/minecraft/core/particles/ParticleOptions;DDDDDD)Lnet/minecraft/client/particle/Particle;", at = @At("HEAD"), argsOnly = true)
 	private ParticleOptions femboyware$cherryPetals(ParticleOptions options) {
-		if (ThemeBlocks.look != ThemeBlocks.Look.NONE && (options.getType() == ParticleTypes.TINTED_LEAVES || options.getType() == ParticleTypes.PALE_OAK_LEAVES))
-			return ThemeBlocks.look == ThemeBlocks.Look.SAKURA ? ParticleTypes.CHERRY_LEAVES : ParticleTypes.SNOWFLAKE;
+		ThemeBlocks.Look look = ThemeBlocks.look;
+		if (look != ThemeBlocks.Look.SAKURA && look != ThemeBlocks.Look.WINTER && look != ThemeBlocks.Look.WINTER_TREES) return options;
+		if (options.getType() == ParticleTypes.TINTED_LEAVES || options.getType() == ParticleTypes.PALE_OAK_LEAVES)
+			return look == ThemeBlocks.Look.SAKURA ? ParticleTypes.CHERRY_LEAVES : ParticleTypes.SNOWFLAKE;
 		return options;
 	}
 

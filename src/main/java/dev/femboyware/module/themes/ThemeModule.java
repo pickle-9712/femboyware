@@ -33,6 +33,10 @@ public abstract class ThemeModule extends FxModule {
 	protected final BoolSetting plants = add(new BoolSetting("Plants", "Recolour grass, leaves and water to match", true));
 	protected final NumberSetting tint = add(new NumberSetting("Tint", "How strongly the sky and the world are coloured", 1, 0, 2, 0.05));
 	protected final BoolSetting menu = add(new BoolSetting("Menu", "Give the ClickGUI and HUD the theme's wallpaper and colours", true));
+	protected final BoolSetting clearSky = add(new BoolSetting("Clear Sky", "Turn your other sky and space effects (planets, lanterns, swirls, trails) off while the theme is on; they come back after", true));
+	protected final BoolSetting soundsOn = add(new BoolSetting("Sounds", "The theme's own sounds: wind, footsteps, chimes and the like", true));
+	protected final NumberSetting soundVolume = add(new NumberSetting("Sound Volume", "How loud the theme's sounds are", 1, 0, 2, 0.05)).visibleWhen(soundsOn::get);
+	protected final ThemeSounds sounds = new ThemeSounds();
 	/** What the modules it changed were like before, to put back; empty while it's off. Hidden. */
 	private final StringSetting saved = add(new StringSetting("Saved", "", "")).visibleWhen(() -> false);
 
@@ -53,6 +57,10 @@ public abstract class ThemeModule extends FxModule {
 	protected abstract Tint foliage();
 
 	protected abstract Tint water();
+
+	/** The theme's sounds for this tick: loops it wants kept playing, sounds now and then, footsteps. */
+	protected void sounds(ThemeSounds sounds) {
+	}
 
 	/** How the theme changes the blocks themselves, if it does. */
 	protected ThemeBlocks.Look blocks() {
@@ -75,6 +83,7 @@ public abstract class ThemeModule extends FxModule {
 
 	@Override
 	protected void onDisable() {
+		sounds.stop();
 		restore();
 		if (active == this) {
 			active = null;
@@ -96,11 +105,21 @@ public abstract class ThemeModule extends FxModule {
 			restore();
 			apply();
 		}
+		sounds.master(soundVolume.getFloat());
+		sounds.beginTick();
+		if (soundsOn.get() && mc.player != null && mc.level != null && !mc.isPaused()) sounds(sounds);
+		sounds.endTick();
 	}
 
 	private void apply() {
 		Preset preset = new Preset();
 		build(preset);
+		// Other sky effects would clash with the theme's: off for now, back when it ends
+		if (clearSky.get() && FemboyWare.getModules() != null) {
+			for (Module module : FemboyWare.getModules().getModules()) {
+				if (module.isEnabled() && !preset.entries.containsKey(module) && clashes(module)) preset.entries.put(module, Preset.OFF);
+			}
+		}
 		ModuleNotificationsModule.quiet = true;
 		try {
 			// Keep what they were like, unless that's already kept (it was on when the game closed)
@@ -146,8 +165,18 @@ public abstract class ThemeModule extends FxModule {
 		applied = null;
 	}
 
+	/** Sky and space effects that don't belong in a theme's look. */
+	private static boolean clashes(Module module) {
+		return module instanceof dev.femboyware.module.effects.SkyFxModule || module.getCategory() == Category.SKY
+			|| module instanceof dev.femboyware.module.effects.AstralTrailsModule;
+	}
+
 	@SuppressWarnings({"unchecked", "rawtypes"})
 	private static void set(Module module, Map<String, Object> values) {
+		if (values == Preset.OFF) {
+			if (module.isEnabled()) module.setEnabled(false);
+			return;
+		}
 		for (Setting<?> setting : module.getSettings()) {
 			if (!values.containsKey(setting.getName())) continue;
 			Object value = values.get(setting.getName());
@@ -165,7 +194,7 @@ public abstract class ThemeModule extends FxModule {
 	private String signature() {
 		StringBuilder builder = new StringBuilder();
 		for (Setting<?> setting : getSettings()) {
-			if (setting != saved) builder.append(setting.getName()).append('=').append(setting.toJson()).append(';');
+			if (setting != saved && setting != soundsOn && setting != soundVolume) builder.append(setting.getName()).append('=').append(setting.toJson()).append(';');
 		}
 		return builder.toString();
 	}
@@ -197,6 +226,21 @@ public abstract class ThemeModule extends FxModule {
 		return theme.foliageAt(color, (int) Math.floor(x), (int) Math.floor(z));
 	}
 
+	/** Birch leaves' own colour, which doesn't come from the biome. */
+	public static final int BIRCH = -8345771;
+
+	/** A fixed leaf colour (birch's), for themes that change it (BirchColorMixin). */
+	public static int fixedLeafColor(int color) {
+		ThemeModule theme = active;
+		if (theme == null || !theme.isEnabled() || !theme.plants.get()) return color;
+		return theme.fixedLeaf(color);
+	}
+
+	/** This theme's version of a fixed leaf colour; most keep it. */
+	protected int fixedLeaf(int color) {
+		return color;
+	}
+
 	/** This theme's leaf colour at a spot; most keep the one they were given. */
 	protected int foliageAt(int color, int x, int z) {
 		return color;
@@ -210,6 +254,8 @@ public abstract class ThemeModule extends FxModule {
 
 	/** The modules a theme turns on, each with the settings it gives them. */
 	protected static final class Preset {
+		/** Marks a module the theme turns off rather than on. */
+		static final Map<String, Object> OFF = Map.of();
 		private final Map<Module, Map<String, Object>> entries = new LinkedHashMap<>();
 		private Module current;
 

@@ -15,6 +15,7 @@
 		"BiomeColorMixin",
 		"ThemeBlockModelMixin",
 		"FoliageColorMixin",
+		"BirchColorMixin",
 		"CreativeSearchAccessor",
 		"SpawnerRangeAccessor",
 		"DonutDialogScreenAccessor",

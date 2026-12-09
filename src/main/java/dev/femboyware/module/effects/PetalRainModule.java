@@ -36,6 +36,10 @@ public class PetalRainModule extends SkyFxModule {
 	private final Palette palette = palette(0xFFFFC2DD, 0xFFFF77C8);
 
 	private float[] seeds = new float[0];
+	/** The rain-blocking height of every column in the box, looked up together now and then rather than per flake per frame. */
+	private int[] heights = new int[0];
+	private int heightsX, heightsZ, heightsSize;
+	private long heightsAt;
 
 	public PetalRainModule() {
 		super("Petal Rain", "Petals, hearts, snow or sparkles drift down round you");
@@ -52,6 +56,27 @@ public class PetalRainModule extends SkyFxModule {
 		Random random = new Random(99);
 		seeds = new float[n * 7];
 		for (int i = 0; i < seeds.length; i++) seeds[i] = random.nextFloat();
+	}
+
+	/** Looks the column heights up afresh when you've moved a block or a quarter of a second has passed. */
+	private void refreshHeights(Vec3 cam, float box) {
+		int r = Mth.ceil(box) + 1, size = r * 2 + 1;
+		int ox = Mth.floor(cam.x) - r, oz = Mth.floor(cam.z) - r;
+		long now = System.currentTimeMillis();
+		if (size == heightsSize && ox == heightsX && oz == heightsZ && now - heightsAt < 250) return;
+		if (heights.length != size * size) heights = new int[size * size];
+		heightsSize = size;
+		heightsX = ox;
+		heightsZ = oz;
+		heightsAt = now;
+		for (int dz = 0; dz < size; dz++)
+			for (int dx = 0; dx < size; dx++) heights[dz * size + dx] = mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING, ox + dx, oz + dz);
+	}
+
+	private int heightAt(int x, int z) {
+		int dx = x - heightsX, dz = z - heightsZ;
+		if (dx < 0 || dz < 0 || dx >= heightsSize || dz >= heightsSize) return mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+		return heights[dz * heightsSize + dx];
 	}
 
 	@Override
@@ -74,6 +99,7 @@ public class PetalRainModule extends SkyFxModule {
 		PoseStack.Pose pose = event.matrices().last();
 		Quaternionf spin = new Quaternionf();
 		Vector3f corner = new Vector3f();
+		if (outdoorsOnly.get()) refreshHeights(cam, box);
 
 		for (int i = 0; i < n; i++) {
 			int o = i * 7;
@@ -93,7 +119,7 @@ public class PetalRainModule extends SkyFxModule {
 			if (alpha <= 0.01f) continue;
 			if (outdoorsOnly.get()) {
 				int x = Mth.floor(cam.x + rx), z = Mth.floor(cam.z + rz);
-				if (mc.level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) > cam.y + ry) continue;
+				if (heightAt(x, z) > cam.y + ry) continue;
 			}
 			int color = FxRender.fade(palette.at(seeds[o + 6]), alpha);
 			float half = (mode.is(Mode.SNOW) ? 0.06f : 0.12f) * s;

@@ -20,14 +20,15 @@ public class SnowGroundModule extends FxModule {
 	/** Each block's snow is split this many ways each side, so the drifts can roll. */
 	private static final int GRID = 3;
 
-	private final NumberSetting radius = add(new NumberSetting("Radius", "How far round you it snows", 24, 6, 48, 1));
+	private final NumberSetting radius = add(new NumberSetting("Radius", "How far round you it snows", 48, 6, 128, 1));
 	private final NumberSetting depth = add(new NumberSetting("Depth", "How deep the snow lies", 0.1, 0.02, 0.4, 0.01));
 	private final NumberSetting drifts = add(new NumberSetting("Drifts", "How much the depth rolls", 1.3, 0, 2, 0.05));
 	private final NumberSetting cover = add(new NumberSetting("Cover", "How completely it covers the ground", 1, 0.3, 1, 0.05));
 	private final BoolSetting glints = add(new BoolSetting("Glints", "Ice crystals catching the light", true));
 	private final BoolSetting falling = add(new BoolSetting("Snowfall", "Flakes falling round you", true));
 
-	private final GroundTops ground = new GroundTops();
+	/** The ground under trees too: a thinner dusting there, where the branches caught most of it. */
+	private final GroundTops ground = new GroundTops(true);
 
 	public SnowGroundModule() {
 		super("Snow Ground", "Snow lies in drifts on the ground around you", Category.SKY);
@@ -93,10 +94,11 @@ public class SnowGroundModule extends FxModule {
 		for (GroundTops.Top top : tops) {
 			if (cover.getFloat() < 1 && Noise.fbm(top.x() + 0.5, top.z() + 0.5, 4) > cover.getFloat()) continue;
 			double dist = Math.sqrt((top.x() + 0.5 - px) * (top.x() + 0.5 - px) + (top.z() + 0.5 - pz) * (top.z() + 0.5 - pz));
-			float edge = (float) Math.max(0, Math.min(1, (r - dist) / 4));
+			float edge = (float) Math.max(0, Math.min(1, (r - dist) / Math.max(4, r / 6.0)));
 			if (edge <= 0) continue;
 			int grid = dist < FINE_RADIUS ? GRID : 1;
 			float step = 1f / grid;
+			float under = top.underLeaves() ? 0.4f : 1f;
 			float[] n = top.neighbours();
 			// Where the ground steps down beside it, the snow slumps toward that edge
 			boolean dropN = !(n[0] >= top.y() - 0.01f), dropS = !(n[1] >= top.y() - 0.01f), dropW = !(n[2] >= top.y() - 0.01f), dropE = !(n[3] >= top.y() - 0.01f);
@@ -106,7 +108,7 @@ public class SnowGroundModule extends FxModule {
 					float d = height(wx, wz);
 					float slump = 1;
 					if (dropW && i == 0 || dropE && i == grid || dropN && j == 0 || dropS && j == grid) slump = 0.3f;
-					h[i][j] = d * slump;
+					h[i][j] = d * slump * under;
 					nx[i][j] = (height(wx + 0.15, wz) - height(wx - 0.15, wz)) * -22;
 					nz[i][j] = (height(wx, wz + 0.15) - height(wx, wz - 0.15)) * -22;
 					hol[i][j] = Math.max(0, 0.5f - d / depth.getFloat()) * 0.5f;
@@ -131,7 +133,7 @@ public class SnowGroundModule extends FxModule {
 				if (dropE) side(out, bx + 1, base + h[grid][k], za, bx + 1, base + h[grid][k + 1], zb, base, nx[grid][k], nz[grid][k], top.light(), edge);
 			}
 			// Where ice crystals can glint: a couple of spots on some blocks
-			for (int g = 0; g < 2; g++) {
+			for (int g = 0; g < 2 && dist < 28; g++) {
 				float hsh = Noise.hash(top.x() * 3 + g * 101, top.z() * 7);
 				if (hsh > 0.22f) continue;
 				float gx = top.x() + 0.1f + 0.8f * Noise.hash(top.z() + g, top.x()), gz = top.z() + 0.1f + 0.8f * Noise.hash(top.x() + 9, top.z() + g);

@@ -36,7 +36,9 @@ public final class ThemeBlocks {
 		/** Snow on the trees and the grass. */
 		WINTER,
 		/** Snow on the trees only. */
-		WINTER_TREES
+		WINTER_TREES,
+		/** Neon edges glowing on the leaves. */
+		SYNTHWAVE
 	}
 
 	/** What's done to the model a block is drawn with. */
@@ -48,7 +50,11 @@ public final class ThemeBlocks {
 		/** With snow lying on top and hanging a little way down the sides (leaves). */
 		SNOW_CAPPED,
 		/** With a top of snow (snowy grass). */
-		SNOW_TOPPED
+		SNOW_TOPPED,
+		/** A snowy Christmas tree in place of a cactus: one layer of branches per block. */
+		CHRISTMAS_TREE,
+		/** With glowing neon lines round the top edges (Synthwave's leaves). */
+		NEON_EDGED
 	}
 
 	/** A block's stand-in: the block whose model is drawn, and what's done to it. */
@@ -91,27 +97,56 @@ public final class ThemeBlocks {
 		return switch (look) {
 			case SAKURA -> sakura(state, block);
 			case WINTER, WINTER_TREES -> winter(state, block);
+			case SYNTHWAVE -> block instanceof LeavesBlock ? new Swap(state, Kind.NEON_EDGED) : NONE;
 			case NONE -> NONE;
 		};
 	}
 
+	/** Overworld woods, longest first so dark oak isn't taken for oak. */
+	private static final String[] WOODS = {"dark_oak", "pale_oak", "mangrove", "spruce", "jungle", "acacia", "birch", "oak"};
+
 	private static Swap sakura(BlockState state, Block block) {
 		if (block instanceof LeavesBlock) return block == Blocks.CHERRY_LEAVES ? NONE : new Swap(Blocks.CHERRY_LEAVES.defaultBlockState(), Kind.UNTINTED);
-		if (!state.is(BlockTags.LOGS)) return NONE;
+		// Every wooden block is its cherry version: logs, planks, stairs, slabs, fences, doors, trapdoors...
 		String path = BuiltInRegistries.BLOCK.getKey(block).getPath();
-		// Cherry already, or a nether fungus stem
-		if (path.contains("cherry") || path.endsWith("_stem") || path.endsWith("_hyphae")) return NONE;
-		boolean stripped = path.contains("stripped"), wood = path.endsWith("_wood");
-		Block to = stripped ? (wood ? Blocks.STRIPPED_CHERRY_WOOD : Blocks.STRIPPED_CHERRY_LOG) : (wood ? Blocks.CHERRY_WOOD : Blocks.CHERRY_LOG);
-		BlockState result = to.defaultBlockState();
-		if (state.hasProperty(RotatedPillarBlock.AXIS)) result = result.setValue(RotatedPillarBlock.AXIS, state.getValue(RotatedPillarBlock.AXIS));
-		return new Swap(result, Kind.AS_IS);
+		if (path.contains("cherry") || path.contains("sign")) return NONE;
+		for (String wood : WOODS) {
+			int at = path.indexOf(wood);
+			if (at < 0 || at > 0 && path.charAt(at - 1) != '_' || at + wood.length() < path.length() && path.charAt(at + wood.length()) != '_') continue;
+			var id = net.minecraft.resources.Identifier.withDefaultNamespace(path.substring(0, at) + "cherry" + path.substring(at + wood.length()));
+			if (!BuiltInRegistries.BLOCK.containsKey(id)) return NONE;
+			Block to = BuiltInRegistries.BLOCK.getValue(id);
+			if (to == Blocks.AIR) return NONE;
+			return new Swap(sameShape(state, to.defaultBlockState()), Kind.AS_IS);
+		}
+		return NONE;
+	}
+
+	/** A vanilla block by its name, for blocks whose field name differs between versions. */
+	private static BlockState named(String name) {
+		return BuiltInRegistries.BLOCK.getValue(net.minecraft.resources.Identifier.withDefaultNamespace(name)).defaultBlockState();
+	}
+
+	/** {@code to} turned, opened, stacked and shaped the same way as {@code from}. */
+	@SuppressWarnings({"unchecked", "rawtypes"})
+	private static BlockState sameShape(BlockState from, BlockState to) {
+		for (net.minecraft.world.level.block.state.properties.Property property : from.getProperties()) {
+			net.minecraft.world.level.block.state.properties.Property match = to.getBlock().getStateDefinition().getProperty(property.getName());
+			if (match == null) continue;
+			Comparable value = from.getValue(property);
+			if (match.getPossibleValues().contains(value)) to = to.setValue(match, value);
+		}
+		return to;
 	}
 
 	private static Swap winter(BlockState state, Block block) {
 		if (block instanceof LeavesBlock) return new Swap(state, Kind.SNOW_CAPPED);
 		// Grass, podzol and mycelium: snowy sides and a top of snow
-		if (state.hasProperty(BlockStateProperties.SNOWY) && look == Look.WINTER) return new Swap(Blocks.GRASS_BLOCK.defaultBlockState().setValue(BlockStateProperties.SNOWY, true), Kind.SNOW_TOPPED);
+		if (look != Look.WINTER) return NONE;
+		if (state.hasProperty(BlockStateProperties.SNOWY)) return new Swap(Blocks.GRASS_BLOCK.defaultBlockState().setValue(BlockStateProperties.SNOWY, true), Kind.SNOW_TOPPED);
+		// Deserts under snow: sand becomes snow, and every cactus a Christmas tree
+		if (block == Blocks.SAND || block == Blocks.RED_SAND || block == Blocks.SUSPICIOUS_SAND) return new Swap(Blocks.SNOW_BLOCK.defaultBlockState(), Kind.AS_IS);
+		if (block == Blocks.CACTUS) return new Swap(state, Kind.CHRISTMAS_TREE);
 		return NONE;
 	}
 
@@ -143,6 +178,17 @@ public final class ThemeBlocks {
 					Map<Direction, Object> snow = templates(lookup.apply(Blocks.SNOW_BLOCK.defaultBlockState()));
 					yield new Edited(base, (side, quads) -> side == Direction.UP && snow.containsKey(Direction.UP) ? List.of(snow.get(Direction.UP)) : new ArrayList<>(quads));
 				}
+				case CHRISTMAS_TREE -> {
+					Map<Direction, Object> snow = templates(lookup.apply(Blocks.SNOW_BLOCK.defaultBlockState()));
+					Map<Direction, Object> needles = templates(lookup.apply(Blocks.AZALEA_LEAVES.defaultBlockState()));
+					List<Object> tree = christmasTree(needles, snow);
+					yield new Edited(base, (side, quads) -> side == null ? tree : new ArrayList<>());
+				}
+				case NEON_EDGED -> {
+					Map<Direction, Object> magenta = templates(lookup.apply(named("magenta_concrete")));
+					Map<Direction, Object> cyan = templates(lookup.apply(named("cyan_concrete")));
+					yield new Edited(base, (side, quads) -> neonEdges(side, quads, magenta, cyan));
+				}
 			};
 		} finally {
 			MAKING.set(false);
@@ -164,14 +210,14 @@ public final class ThemeBlocks {
 		Object template = snow.get(side);
 		if (template == null) return out;
 		if (side == Direction.UP) {
-			out.add(face(template, side, 0, 1, 0, 1));
+			out.add(face(template, side, 0, 1, 0, 1, false));
 			return out;
 		}
 		// Three ragged columns hanging down from the top edge
 		int shift = side.ordinal() * 3;
 		for (int c = 0; c < 3; c++) {
 			float hang = HANG[(c + shift) % HANG.length] / 16f;
-			out.add(face(template, side, c / 3f, (c + 1) / 3f, 0, hang));
+			out.add(face(template, side, c / 3f, (c + 1) / 3f, 0, hang, false));
 		}
 		return out;
 	}
@@ -180,7 +226,7 @@ public final class ThemeBlocks {
 	 * Part of one face of the block, {@code s} across it and {@code t} down it (0 at the top), lifted
 	 * off the face a hair, drawn with the template quad's texture.
 	 */
-	private static Object face(Object template, Direction side, float s0, float s1, float t0, float t1) {
+	private static Object face(Object template, Direction side, float s0, float s1, float t0, float t1, boolean glow) {
 		// Each face: its top-left corner, the way across and the way down, matching vanilla's corner order
 		Vector3f origin, across, down;
 		switch (side) {
@@ -200,7 +246,80 @@ public final class ThemeBlocks {
 			corners[i] = new Vector3f(origin).add(new Vector3f(across).mul(st[i][0])).add(new Vector3f(down).mul(st[i][1])).add(lift);
 			uvs[i] = UVPair.pack(sprite.getU(st[i][0]), sprite.getV(st[i][1]));
 		}
-		return quad(template, corners, uvs);
+		return quad(template, side, corners, uvs, glow);
+	}
+
+	// ---------------------------------------------------------------- Synthwave's neon leaves
+
+	/** How wide the neon lines are. */
+	private static final float NEON = 1 / 16f;
+
+	/** Magenta round the top of each leaf block and cyan along the top of its sides, glowing in the dark. */
+	private static List<Object> neonEdges(Direction side, List<?> quads, Map<Direction, Object> magenta, Map<Direction, Object> cyan) {
+		List<Object> out = new ArrayList<>(quads);
+		if (side == null || side == Direction.DOWN) return out;
+		if (side == Direction.UP) {
+			Object t = magenta.get(Direction.UP);
+			if (t == null) return out;
+			out.add(face(t, side, 0, 1, 0, NEON, true));
+			out.add(face(t, side, 0, 1, 1 - NEON, 1, true));
+			out.add(face(t, side, 0, NEON, NEON, 1 - NEON, true));
+			out.add(face(t, side, 1 - NEON, 1, NEON, 1 - NEON, true));
+			return out;
+		}
+		Object t = cyan.get(side);
+		if (t != null) out.add(face(t, side, 0, 1, 0, NEON, true));
+		return out;
+	}
+
+	// ---------------------------------------------------------------- Winter's Christmas trees
+
+	/**
+	 * One layer of a Christmas tree, standing where a cactus block is: a square cone of needles
+	 * wider than the block at its foot and narrow at its top, which rises into the layer above so a
+	 * stack of them reads as one tree, with snow along the bottom edge of each layer. The lights and
+	 * the star are drawn by Winter itself.
+	 */
+	private static List<Object> christmasTree(Map<Direction, Object> needles, Map<Direction, Object> snow) {
+		List<Object> out = new ArrayList<>();
+		Object green = needles.get(Direction.UP), white = snow.get(Direction.UP);
+		if (green == null) return out;
+		float bottom = 0.78f, top = 0.22f, height = 1.3f, snowLine = 0.2f;
+		for (Direction side : Direction.Plane.HORIZONTAL) {
+			Object g = needles.getOrDefault(side, green), w = snow.getOrDefault(side, white);
+			out.add(slope(g, side, bottom, top, 0, height, 0));
+			// Snow resting on the layer's lower edge, standing a hair proud of the needles
+			if (w != null) out.add(slope(w, side, bottom, bottom + (top - bottom) * snowLine / height, 0, snowLine, 0.01f));
+		}
+		// The underside, so it isn't hollow from below
+		Vector3f[] under = {new Vector3f(0.5f - bottom, 0, 0.5f + bottom), new Vector3f(0.5f - bottom, 0, 0.5f - bottom),
+			new Vector3f(0.5f + bottom, 0, 0.5f - bottom), new Vector3f(0.5f + bottom, 0, 0.5f + bottom)};
+		out.add(quadAt(needles.getOrDefault(Direction.DOWN, green), Direction.DOWN, under, new float[][] {{0, 0}, {0, 1}, {1, 1}, {1, 0}}, false));
+		return out;
+	}
+
+	/** One sloping side of a layer: {@code foot} wide (from the middle) at {@code y0}, {@code tip} wide at {@code y1}. */
+	private static Object slope(Object template, Direction side, float foot, float tip, float y0, float y1, float lift) {
+		float nx = side.getStepX(), nz = side.getStepZ();
+		// Rightwards along the side as you face it from outside, matching vanilla's corner order
+		float rx = side == Direction.SOUTH ? 1 : side == Direction.NORTH ? -1 : 0;
+		float rz = side == Direction.WEST ? 1 : side == Direction.EAST ? -1 : 0;
+		float f = foot + lift, t = tip + lift;
+		Vector3f[] corners = {
+			new Vector3f(0.5f + nx * t - rx * t, y1, 0.5f + nz * t - rz * t),
+			new Vector3f(0.5f + nx * f - rx * f, y0, 0.5f + nz * f - rz * f),
+			new Vector3f(0.5f + nx * f + rx * f, y0, 0.5f + nz * f + rz * f),
+			new Vector3f(0.5f + nx * t + rx * t, y1, 0.5f + nz * t + rz * t)};
+		float inset = (1 - tip / foot) / 2;
+		return quadAt(template, side, corners, new float[][] {{inset, 0}, {0, 1}, {1, 1}, {1 - inset, 0}}, false);
+	}
+
+	/** A quad with these corners, textured with the template's texture at these spots (0 to 1 across it). */
+	private static Object quadAt(Object template, Direction side, Vector3f[] corners, float[][] st, boolean glow) {
+		TextureAtlasSprite sprite = sprite(template);
+		long[] uvs = new long[4];
+		for (int i = 0; i < 4; i++) uvs[i] = UVPair.pack(sprite.getU(st[i][0]), sprite.getV(st[i][1]));
+		return quad(template, side, corners, uvs, glow);
 	}
 
 	/** One quad per face of a model (the snow block's), to borrow its texture and material from. */
@@ -298,9 +417,10 @@ public final class ThemeBlocks {
 		return ((net.minecraft.client.resources.model.geometry.BakedQuad) quad).materialInfo().sprite();
 	}
 
-	private static Object quad(Object template, Vector3f[] p, long[] uv) {
+	private static Object quad(Object template, Direction side, Vector3f[] p, long[] uv, boolean glow) {
 		var t = (net.minecraft.client.resources.model.geometry.BakedQuad) template;
-		return new net.minecraft.client.resources.model.geometry.BakedQuad(p[0], p[1], p[2], p[3], uv[0], uv[1], uv[2], uv[3], t.direction(), t.materialInfo());
+		var m = t.materialInfo();
+		return new net.minecraft.client.resources.model.geometry.BakedQuad(p[0], p[1], p[2], p[3], uv[0], uv[1], uv[2], uv[3], side, glow ? info(m, m.tintIndex(), 15) : m);
 	}
 
 	private static Object untinted(Object object) {
@@ -308,7 +428,7 @@ public final class ThemeBlocks {
 		var m = quad.materialInfo();
 		if (m.tintIndex() < 0) return quad;
 		return new net.minecraft.client.resources.model.geometry.BakedQuad(quad.position0(), quad.position1(), quad.position2(), quad.position3(),
-			quad.packedUV0(), quad.packedUV1(), quad.packedUV2(), quad.packedUV3(), quad.direction(), info(m));
+			quad.packedUV0(), quad.packedUV1(), quad.packedUV2(), quad.packedUV3(), quad.direction(), info(m, -1, m.lightEmission()));
 	}
 	*///?} else {
 	private record Edited(net.minecraft.client.renderer.block.model.BlockStateModel model, Edit edit, Map<Object, Part> parts) implements net.minecraft.client.renderer.block.model.BlockStateModel {
@@ -373,9 +493,9 @@ public final class ThemeBlocks {
 		return ((net.minecraft.client.renderer.block.model.BakedQuad) quad).sprite();
 	}
 
-	private static Object quad(Object template, Vector3f[] p, long[] uv) {
+	private static Object quad(Object template, Direction side, Vector3f[] p, long[] uv, boolean glow) {
 		var t = (net.minecraft.client.renderer.block.model.BakedQuad) template;
-		return new net.minecraft.client.renderer.block.model.BakedQuad(p[0], p[1], p[2], p[3], uv[0], uv[1], uv[2], uv[3], -1, t.direction(), t.sprite(), t.shade(), t.lightEmission());
+		return new net.minecraft.client.renderer.block.model.BakedQuad(p[0], p[1], p[2], p[3], uv[0], uv[1], uv[2], uv[3], -1, side, t.sprite(), t.shade(), glow ? 15 : t.lightEmission());
 	}
 
 	private static Object untinted(Object object) {
@@ -387,12 +507,12 @@ public final class ThemeBlocks {
 	//?}
 
 	//? if >=26.3 {
-	/*private static net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo info(net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo m) {
-		return new net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo(m.sprite(), m.layer(), m.itemRenderType(), m.itemGlintRenderType(), m.itemGlintSpecialRenderType(), -1, m.shadeDirectionOverride(), m.lightEmission());
+	/*private static net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo info(net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo m, int tint, int emission) {
+		return new net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo(m.sprite(), m.layer(), m.itemRenderType(), m.itemGlintRenderType(), m.itemGlintSpecialRenderType(), tint, m.shadeDirectionOverride(), emission);
 	}
 	*///?} else if >=26.1 {
-	/*private static net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo info(net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo m) {
-		return new net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo(m.sprite(), m.layer(), m.itemRenderType(), -1, m.shade(), m.lightEmission());
+	/*private static net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo info(net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo m, int tint, int emission) {
+		return new net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo(m.sprite(), m.layer(), m.itemRenderType(), tint, m.shade(), emission);
 	}
 	*///?}
 }

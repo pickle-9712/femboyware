@@ -20,7 +20,9 @@ import java.util.Arrays;
  * drawn each frame.
  */
 public final class GroundLitter {
-	private final GroundTops ground = new GroundTops(true);
+	private final GroundTops ground;
+	/** Floating on water: each piece bobs and drifts a little about its spot. */
+	private final boolean drift;
 	private final Identifier texture;
 	private final int[] colours;
 	private final int radius;
@@ -35,8 +37,16 @@ public final class GroundLitter {
 	private int vertices;
 	private float[] positions = new float[0], uvs = new float[0];
 	private int[] vertexColours = new int[0];
+	private float[] phases = new float[0];
 
 	public GroundLitter(Identifier texture, int[] colours, int radius, float open, float underTrees, float size, float sizeRange) {
+		this(GroundTops.Mode.THROUGH_LEAVES, texture, colours, radius, open, underTrees, size, sizeRange);
+	}
+
+	/** On {@link GroundTops.Mode#WATER} the pieces float, drifting slowly about. */
+	public GroundLitter(GroundTops.Mode mode, Identifier texture, int[] colours, int radius, float open, float underTrees, float size, float sizeRange) {
+		this.ground = new GroundTops(mode);
+		this.drift = mode == GroundTops.Mode.WATER;
 		this.texture = texture;
 		this.colours = colours;
 		this.radius = radius;
@@ -62,8 +72,21 @@ public final class GroundLitter {
 		float ox = (float) (anchorX - cam.x), oy = (float) -cam.y, oz = (float) (anchorZ - cam.z);
 		float[] p = positions, t = uvs;
 		int[] c = vertexColours;
-		for (int v = 0; v < vertices; v++) {
-			FxRender.textured(consumer, pose, p[v * 3] + ox, p[v * 3 + 1] + oy, p[v * 3 + 2] + oz, t[v * 2], t[v * 2 + 1], c[v]);
+		if (!drift) {
+			for (int v = 0; v < vertices; v++) {
+				FxRender.textured(consumer, pose, p[v * 3] + ox, p[v * 3 + 1] + oy, p[v * 3 + 2] + oz, t[v * 2], t[v * 2 + 1], c[v]);
+			}
+			return;
+		}
+		// Floating: each piece wanders slowly round its spot and bobs on the ripples
+		double time = System.nanoTime() / 1e9;
+		for (int v = 0; v < vertices; v += 4) {
+			float phase = phases[v / 4];
+			float dx = (float) Math.sin(time * 0.23 + phase) * 0.22f, dz = (float) Math.cos(time * 0.19 + phase * 1.7) * 0.22f;
+			float dy = (float) Math.sin(time * 1.3 + phase * 3) * 0.006f;
+			for (int k = v; k < v + 4; k++) {
+				FxRender.textured(consumer, pose, p[k * 3] + ox + dx, p[k * 3 + 1] + oy + dy, p[k * 3 + 2] + oz + dz, t[k * 2], t[k * 2 + 1], c[k]);
+			}
 		}
 	}
 
@@ -123,5 +146,7 @@ public final class GroundLitter {
 		uvs = uv;
 		vertexColours = col;
 		vertices = n;
+		phases = new float[n / 4 + 1];
+		for (int i = 0; i < phases.length; i++) phases[i] = Noise.hash(i * 7 + 3, i * 13 + anchorX) * 40;
 	}
 }
