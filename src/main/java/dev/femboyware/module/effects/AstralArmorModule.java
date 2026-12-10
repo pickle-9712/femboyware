@@ -15,7 +15,7 @@ import org.joml.Matrix4f;
 import java.awt.Color;
 
 /**
- * Players' armour (and trims and elytra) is cut out of the world and filled with a moving void: deep
+ * Players' armour (and elytra) is cut out of the world and filled with a moving void: deep
  * space, an end portal, a spiral galaxy, neon wireframe, falling code or flat colour, in your colours.
  * Skins, held items and every other entity stay as they are. The void is fixed to the screen, not
  * the body, so the armour reads as a window into somewhere else as they move. Its shape is kept
@@ -97,9 +97,19 @@ public class AstralArmorModule extends FxModule {
 		return VoidRender.type(texture);
 	}
 
-	/** Worn equipment layers (armour, elytra, so their wings too) and the armour trim atlas. */
+	/** Worn equipment layers: armour, and elytra. */
 	private static boolean isArmor(String path) {
-		return path.contains("/equipment/") || path.contains("armor_trims");
+		return path.contains("/equipment/");
+	}
+
+	/**
+	 * Whether this model is an armour trim on a covered player: those aren't drawn at all, so the
+	 * void goes over them and the armour reads as one piece.
+	 */
+	public static boolean hides(RenderType type) {
+		if (!scoped || type == null) return false;
+		Identifier texture = VoidRender.textureOf(type);
+		return texture != null && texture.getPath().contains("armor_trims");
 	}
 
 	/**
