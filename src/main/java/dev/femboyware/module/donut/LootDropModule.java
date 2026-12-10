@@ -92,6 +92,7 @@ public class LootDropModule extends Module {
 	private final BoolSetting grim = addGrim(() -> page.is(Page.GRAB));
 
 	private final BoolSetting spawnerMine = add(new BoolSetting("Spawner Mine", "Mine spawners in reach with your silk touch pickaxe, through walls (only while there's room in your inventory for them)", true)).visibleWhen(() -> page.is(Page.SPAWNERS));
+	private final BoolSetting crouchMine = add(new BoolSetting("Crouch Mine", "Crouch while mining a spawner: on DonutSMP that breaks the whole stack at once", true)).visibleWhen(() -> page.is(Page.SPAWNERS));
 	private final NumberSetting mineRange = add(new NumberSetting("Mine Range", "How far to mine spawners from, to the edge of the block (vanilla takes up to 5.5)", 4.5, 1, 5.5, 0.1)).visibleWhen(() -> page.is(Page.SPAWNERS));
 
 	private final BoolSetting openContainers = add(new BoolSetting("Loot Containers", "Open chests, barrels and shulkers in reach through walls and empty them, best items first", true)).visibleWhen(() -> page.is(Page.CHESTS));
@@ -130,6 +131,9 @@ public class LootDropModule extends Module {
 	private int mineStart;
 	private int finishedAt = -1;
 	private int heldSince;
+	/** Whether we're holding crouch for a spawner, and since when the server has had it. */
+	private boolean crouching;
+	private int crouchSince;
 	private int slotBefore = -1;
 	/** Spawners the server wouldn't let us break (claims, protection): left alone. */
 	private final Set<BlockPos> unbreakable = new HashSet<>();
@@ -167,6 +171,8 @@ public class LootDropModule extends Module {
 		mineFails.clear();
 		if (minePos != null && finishedAt < 0 && mc.getConnection() != null) sendAction(ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK);
 		if (slotBefore >= 0 && mc.player != null) InventoryUtil.select(slotBefore);
+		if (mc.player != null) releaseCrouch();
+		crouching = false;
 		minePos = null;
 		finishedAt = -1;
 		slotBefore = -1;
@@ -235,6 +241,7 @@ public class LootDropModule extends Module {
 				heldSince = mc.player.tickCount;
 			}
 			if (mc.player.tickCount - heldSince < 2) return;
+			if (crouchMine.get() && !holdCrouch()) return;
 			float perTick = mc.level.getBlockState(minePos).getDestroyProgress(mc.player, mc.level, minePos);
 			if (perTick * (mc.player.tickCount - mineStart + 1) < 1.25f) return;
 			// Done with room to spare: finish it, and keep holding the pickaxe till it's gone
@@ -271,12 +278,35 @@ public class LootDropModule extends Module {
 		minePos = target;
 		mineSide = side;
 		mineStart = mc.player.tickCount;
+		if (crouchMine.get()) holdCrouch();
 		sendAction(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK);
 		mc.player.swing(InteractionHand.MAIN_HAND);
 	}
 
+	/**
+	 * Keeps crouch held for the spawner; true once the server has surely had it for a tick or two
+	 * (the client sends it with its movement input at the end of the tick).
+	 */
+	private boolean holdCrouch() {
+		if (!crouching) {
+			crouching = true;
+			crouchSince = mc.player.tickCount;
+		}
+		mc.options.keyShift.setDown(true);
+		if (!mc.player.isShiftKeyDown()) crouchSince = mc.player.tickCount;
+		return mc.player.tickCount - crouchSince >= 2;
+	}
+
+	/** Lets go of crouch, unless you're holding it yourself. */
+	private void releaseCrouch() {
+		if (!crouching) return;
+		crouching = false;
+		dev.femboyware.util.KeyUtil.sync(mc.options.keyShift);
+	}
+
 	/** Gives up on the spawner being mined and puts back the slot held before. */
 	private void stopMining() {
+		releaseCrouch();
 		if (slotBefore >= 0) InventoryUtil.select(slotBefore);
 		slotBefore = -1;
 		minePos = null;
@@ -286,7 +316,11 @@ public class LootDropModule extends Module {
 	private void awaitBreak() {
 		boolean gone = minePos == null || !mc.level.getBlockState(minePos).is(Blocks.SPAWNER);
 		int waited = mc.player.tickCount - finishedAt;
-		if (!gone && waited < 40) return;
+		if (!gone && waited < 40) {
+			if (crouching) mc.options.keyShift.setDown(true);
+			return;
+		}
+		releaseCrouch();
 		if (!gone && minePos != null && mineFails.merge(minePos, 1, Integer::sum) >= 2) {
 			// The server didn't take it twice (a claim, or protection): leave this one alone
 			unbreakable.add(minePos);
