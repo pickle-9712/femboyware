@@ -16,7 +16,7 @@ import net.minecraft.resources.Identifier;
  * exactly, and the armour's own seams can glow faintly through as lines. Your screen only.
  */
 public class AstralArmorModule extends FxModule {
-	private final AstralLook look = new AstralLook("armor", this::add, 0xFF8A2BFF, 0xFF20D8FF, true);
+	private final AstralLook look = new AstralLook("armor", this::add, 0xFF8A2BFF, 0xFF20D8FF, false);
 
 	private final BoolSetting players = add(new BoolSetting("Players", "Other players' armour", true));
 	private final BoolSetting self = add(new BoolSetting("Yourself", "Your own armour, in third person and the inventory", true));

@@ -177,8 +177,16 @@ void main() {
     float t = TextureMat[3].w * TextureMat[1].a;
     float starAmount = TextureMat[3].x;
 
-    // Fixed to the screen, so the body reads as a hole into somewhere else
-    vec2 uv = (gl_FragCoord.xy - 0.5 * ScreenSize) / max(ScreenSize.y, 1.0) / max(TextureMat[3].y, 0.05);
+    float detail = TextureMat[2].a;
+    vec2 uv;
+    if (detail < 0.0) {
+        // The sky (Astral Sky): each spot in it has its own place in the pattern, given as its texture
+        // coordinate, so it stays where it is in the sky as you look round
+        uv = texCoord0 * 1.2 / max(TextureMat[3].y, 0.05);
+    } else {
+        // Fixed to the screen, so the body reads as a hole into somewhere else
+        uv = (gl_FragCoord.xy - 0.5 * ScreenSize) / max(ScreenSize.y, 1.0) / max(TextureMat[3].y, 0.05);
+    }
 
     vec3 color;
     if (style == 1) {
@@ -194,7 +202,6 @@ void main() {
     } else {
         color = styleVoid(uv, t, a, b, starAmount);
     }
-    float detail = TextureMat[2].a;
     if (detail > 0.0) {
         color += TextureMat[2].rgb * features(texCoord0, skin) * detail;
     }

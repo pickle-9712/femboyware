@@ -13,8 +13,8 @@ import org.joml.Vector3f;
  */
 public class AstralSkyModule extends SkyFxModule {
 	private static final Identifier WHITE = texture("astral_white");
-	private static final int RINGS = 12, SEGMENTS = 32;
-	private final AstralLook look = new AstralLook("sky", this::add, 0xFF8A2BFF, 0xFF20D8FF, false);
+	private static final int RINGS = 24, SEGMENTS = 64;
+	private final AstralLook look = new AstralLook("sky", this::add, 0xFF8A2BFF, 0xFF20D8FF, true);
 
 	public AstralSkyModule() {
 		super("Astral Sky", "The sky becomes the Astral void, in its own colours");
@@ -35,19 +35,23 @@ public class AstralSkyModule extends SkyFxModule {
 			double e1 = 90 - i * 180.0 / RINGS, e2 = 90 - (i + 1) * 180.0 / RINGS;
 			for (int j = 0; j < SEGMENTS; j++) {
 				double a1 = j * 360.0 / SEGMENTS, a2 = (j + 1) * 360.0 / SEGMENTS;
-				Vector3f p1 = direction(a1, clamp(e1)).mul(distance), p2 = direction(a2, clamp(e1)).mul(distance);
-				Vector3f p3 = direction(a2, clamp(e2)).mul(distance), p4 = direction(a1, clamp(e2)).mul(distance);
-				vertex(out, pose, p1);
-				vertex(out, pose, p2);
-				vertex(out, pose, p3);
-				vertex(out, pose, p4);
+				vertex(out, pose, direction(a1, clamp(e1)), distance);
+				vertex(out, pose, direction(a2, clamp(e1)), distance);
+				vertex(out, pose, direction(a2, clamp(e2)), distance);
+				vertex(out, pose, direction(a1, clamp(e2)), distance);
 			}
 		}
 	}
 
-	private static void vertex(VertexConsumer out, PoseStack.Pose pose, Vector3f p) {
+	private static void vertex(VertexConsumer out, PoseStack.Pose pose, Vector3f direction, float distance) {
+		// Where this spot of sky is in the pattern: the sky seen from straight below the top, so it's one
+		// piece all the way round (no join), true to shape, and the same spot whichever way you look.
+		// Far below the horizon it stops spreading out, rather than running off to infinity.
+		float spread = 1 / Math.max(1 + direction.y, 0.15f);
+		float u = direction.x * spread, v = direction.z * spread;
+		Vector3f p = new Vector3f(direction).mul(distance);
 		// The shader ignores the texture's colours: a plain white one keeps it whole
-		out.addVertex(pose, p.x, p.y, p.z).setColor(0xFFFFFFFF).setUv(0.5f, 0.5f).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(pose, 0, 1, 0);
+		out.addVertex(pose, p.x, p.y, p.z).setColor(0xFFFFFFFF).setUv(u, v).setOverlay(OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(pose, 0, 1, 0);
 	}
 
 	private static double clamp(double elevation) {

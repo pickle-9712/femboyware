@@ -35,14 +35,18 @@ public final class AstralLook {
 	private final NumberSetting speed;
 	private final NumberSetting brightness;
 	private final TextureTransform transform;
+	private final boolean sky;
 
 	/**
 	 * Adds the look's settings to a module (through {@code adder}) in their usual order. {@code id}
-	 * tells its render types apart from the other looks'; {@code details} is false for things with no
-	 * features of their own to glow through (the sky).
+	 * tells its render types apart from the other looks'. A {@code sky} look has no features of its own
+	 * to glow through, and its pattern is placed by the texture coordinates it's drawn with, so it stays
+	 * put in the sky; any other is fixed to the screen.
 	 */
-	public AstralLook(String id, Consumer<Setting<?>> adder, int mainColor, int secondColor, boolean details) {
+	public AstralLook(String id, Consumer<Setting<?>> adder, int mainColor, int secondColor, boolean sky) {
 		this.adder = adder;
+		this.sky = sky;
+		boolean details = !sky;
 		style = add(new EnumSetting<>("Style", "Void: deep space. Portal: end portal layers. Galaxy: a spiral galaxy. Neon: black with glowing lines. Digital: falling code. Solid: flat colour", Style.VOID));
 		color = add(new ColorSetting("Color", "The void's main colour", mainColor));
 		second = add(new ColorSetting("Second Color", "The colour it swirls into", secondColor));
@@ -83,7 +87,8 @@ public final class AstralLook {
 		return new Matrix4f(
 			r(a), g(a), bl(a), style.get().ordinal(),
 			r(b), g(b), bl(b), speed.getFloat(),
-			r(d), g(d), bl(d), detail.getFloat(),
+			// Detail below zero tells the shader it's the sky
+			r(d), g(d), bl(d), sky ? -1 : detail.getFloat(),
 			stars.getFloat(), scale.getFloat(), brightness.getFloat(), time);
 	}
 

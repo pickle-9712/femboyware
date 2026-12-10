@@ -12,7 +12,7 @@ public class AstralItemsModule extends FxModule {
 	private final BoolSetting players = add(new BoolSetting("Players", "What other players are holding", true));
 	private final BoolSetting self = add(new BoolSetting("Yourself", "What you're holding, in first and third person", true));
 	private final BoolSetting dropped = add(new BoolSetting("Dropped Items", "Items lying on the ground", true));
-	private final AstralLook look = new AstralLook("items", this::add, 0xFF8A2BFF, 0xFF20D8FF, true);
+	private final AstralLook look = new AstralLook("items", this::add, 0xFF8A2BFF, 0xFF20D8FF, false);
 
 	private static AstralItemsModule instance;
 
