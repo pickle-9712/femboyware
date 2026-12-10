@@ -172,6 +172,12 @@ public class LaptopScreen extends PhoneScreen {
 		if (app == App.SPOTIFY) Spotify.acquire(this);
 		else Spotify.release(this);
 		tickDownloads();
+		// New mail comes in while the laptop's in use, with a notification
+		Mailbox.Mail arrived = Mailbox.arrive(phone.selfName());
+		if (arrived != null) {
+			say(arrived.from + ": " + arrived.subject);
+			LarpSounds.play(LarpSounds.PHONE_TAP, 1.1f, 0.5f);
+		}
 		context.enableScissor(0, 0, DW, DH);
 		drawDesktop(context);
 		mirrorShown = false;
@@ -273,6 +279,14 @@ public class LaptopScreen extends PhoneScreen {
 			boolean hot = live && progress < 0 && mx >= x && mx < x + size && my >= y - 4 && my < y + size + 6;
 			if (hot) y -= 5;
 			appIcon(context, a, x, y, size);
+			int unread = a == App.MAIL ? Mailbox.unread() : 0;
+			if (unread > 0) {
+				// The unread count, in red on the icon's corner
+				String count = unread > 99 ? "99+" : Integer.toString(unread);
+				int bw = Math.max(13, font.width(count) + 7);
+				Glass.rounded(context, x + size - bw + 4, y - 4, x + size + 4, y + 9, 7, 0xFFFF3B30);
+				context.drawString(font, count, x + size + 4 - bw / 2 - font.width(count) / 2, y - 1, TEXT, false);
+			}
 			if (progress >= 0) {
 				Glass.rounded(context, x, y, x + size, y + size, 7, 0xA0000000);
 				progressRing(context, x + size / 2f, y + size / 2f, 8, progress, 0x60FFFFFF, TEXT);
@@ -444,6 +458,8 @@ public class LaptopScreen extends PhoneScreen {
 			}
 			case CAMERA -> pane(context, cx1, cy1, cx2 - cx1, cy2 - cy1, 30, 0xFF000000, mx, my, (x, y) -> drawCamera(context, x, y));
 			case TV -> pane(context, cx1, cy1, cx2 - cx1, cy2 - cy1, 30, 0xFF000000, mx, my, (x, y) -> drawTv(context, x, y));
+			case MAIL -> layoutMail(context, mx, my);
+			case CALENDAR -> layoutCalendar(context, mx, my);
 			default -> {
 			}
 		}
@@ -1093,6 +1109,261 @@ public class LaptopScreen extends PhoneScreen {
 		pane(context, cx1 + side + 1, cy1, cx2 - cx1 - side - 1, h, 30, 0xFF101011, mx, my, (x, y) -> drawShopify(context, x, y));
 	}
 
+	// ---------------------------------------------------------------- Mail
+
+	private Mailbox.Mail mailOpen;
+	private int mailFolder, mailScroll, mailMaxScroll, mailListX;
+
+	/** Mail: the folders down the side, the list of mail, and the one you've opened. */
+	private void layoutMail(GuiGraphics context, float mx, float my) {
+		int side = 150, list = 250, h = cy2 - cy1;
+		List<Mailbox.Mail> all = Mailbox.inbox(phone.selfName());
+		List<Mailbox.Mail> shown = new ArrayList<>();
+		for (Mailbox.Mail mail : all) if (mailFolder == 0 || mail.starred) shown.add(mail);
+		pane(context, cx1, cy1, side, h, 0, 0xFF252528, mx, my, (x, y) -> {
+			boolean hot = x >= 10 && x < SCREEN_W - 10 && y >= 10 && y < 32;
+			Glass.rounded(context, 10, 10, SCREEN_W - 10, 32, 8, hot ? 0xFF3D9BFF : BLUE);
+			drawCentered(context, font, "✎  New Message", SCREEN_W / 2f, 21.5f, 1f, TEXT);
+			hits.add(new Hit(10, 10, SCREEN_W - 20, 22, () -> say("Your assistant handles the replies")));
+			String[] items = {"Inbox", "Starred", "Sent", "Drafts", "Archive", "Junk"};
+			String[] glyphs = {"✉", "★", "➤", "✎", "▤", "⚠"};
+			int ry = 44, unread = Mailbox.unread();
+			for (int i = 0; i < items.length; i++) {
+				int which = i;
+				String label = items[i] + (i == 0 && unread > 0 ? "  " + unread : "");
+				ry = navItem(context, glyphs[i], label, 8, ry, SCREEN_W - 16, mailFolder == i, 0xFF3A3A40, 0xFF303034, i < 2 ? TEXT : MUTED, x, y,
+					i < 2 ? () -> {
+						mailFolder = which;
+						mailScroll = 0;
+					} : null);
+			}
+		});
+		divider(context, cx1 + side, 0xFF000000);
+		mailListX = cx1 + side + 1;
+		pane(context, mailListX, cy1, list, h, 0, 0xFF1E1E20, mx, my, (x, y) -> drawMailList(context, x, y, shown));
+		divider(context, mailListX + list, 0xFF000000);
+		int rx = mailListX + list + 1;
+		pane(context, rx, cy1, cx2 - rx, h, 0, 0xFF19191B, mx, my, (x, y) -> drawMailReader(context, x, y));
+	}
+
+	private void drawMailList(GuiGraphics context, float mx, float my, List<Mailbox.Mail> shown) {
+		int row = 56, top = 34;
+		mailMaxScroll = Math.max(0, top + shown.size() * row - SCREEN_H);
+		mailScroll = Mth.clamp(mailScroll, 0, mailMaxScroll);
+		for (int i = 0; i < shown.size(); i++) {
+			Mailbox.Mail mail = shown.get(i);
+			int y = top + i * row - mailScroll;
+			if (y + row < top || y > SCREEN_H) continue;
+			boolean open = mail == mailOpen, hot = mx >= 0 && mx < SCREEN_W && my >= Math.max(y, top) && my < y + row;
+			if (open || hot) Glass.rounded(context, 6, y + 2, SCREEN_W - 6, y + row - 2, 8, open ? 0xFF0A62D0 : 0xFF2A2A2E);
+			if (!mail.read) Glass.rounded(context, 9, y + 10, 15, y + 16, 3, open ? TEXT : BLUE);
+			String time = mailTime(mail.time);
+			context.drawString(font, time, SCREEN_W - 12 - font.width(time), y + 8, open ? 0xFFDDE8FF : MUTED, false);
+			context.drawString(font, font.plainSubstrByWidth(mail.from, SCREEN_W - 40 - font.width(time)), 20, y + 8, TEXT, false);
+			context.drawString(font, font.plainSubstrByWidth(mail.subject, SCREEN_W - 32), 20, y + 21, open ? TEXT : 0xFFDADADE, false);
+			context.drawString(font, font.plainSubstrByWidth(mail.preview(), SCREEN_W - 32), 20, y + 34, open ? 0xFFC7D9F5 : FAINT, false);
+			if (mail.starred) context.drawString(font, "★", SCREEN_W - 20, y + 34, 0xFFFFCC00, false);
+			if (!open) context.fill(20, y + row - 1, SCREEN_W - 8, y + row, 0xFF2C2C2E);
+			hits.add(new Hit(0, Math.max(y, top), SCREEN_W, y + row - Math.max(y, top), () -> {
+				mailOpen = mail;
+				mail.read = true;
+			}));
+		}
+		// The folder's name over the list
+		context.fill(0, 0, SCREEN_W, top, 0xFF1E1E20);
+		scaled(context, mailFolder == 0 ? "Inbox" : "Starred", 12, 9, 1.4f, TEXT);
+		String count = shown.size() + " messages";
+		context.drawString(font, count, SCREEN_W - 12 - font.width(count), 13, MUTED, false);
+		if (shown.isEmpty()) drawCentered(context, font, "No Mail", SCREEN_W / 2f, SCREEN_H / 2f, 1f, MUTED);
+	}
+
+	private void drawMailReader(GuiGraphics context, float mx, float my) {
+		Mailbox.Mail mail = mailOpen;
+		if (mail == null || !Mailbox.inbox(phone.selfName()).contains(mail)) {
+			mailOpen = null;
+			drawCentered(context, font, "No Message Selected", SCREEN_W / 2f, SCREEN_H / 2f, 1.2f, FAINT);
+			return;
+		}
+		// What you can do with it, along the top
+		String[] actions = {"↩ Reply", "➦ Forward", mail.starred ? "★ Starred" : "☆ Star", "▤ Archive"};
+		Runnable[] does = {
+			() -> say("Replied to " + mail.from),
+			() -> say("Forwarded to your assistant"),
+			() -> mail.starred = !mail.starred,
+			() -> {
+				Mailbox.archive(mail);
+				mailOpen = null;
+				say("Archived");
+			}};
+		int bx = 12;
+		for (int i = 0; i < actions.length; i++) {
+			int w = font.width(actions[i]) + 14;
+			boolean hot = mx >= bx && mx < bx + w && my >= 8 && my < 26;
+			Glass.rounded(context, bx, 8, bx + w, 26, 7, hot ? 0xFF3A3A40 : 0xFF2A2A2E);
+			context.drawString(font, actions[i], bx + 7, 13, i == 2 && mail.starred ? 0xFFFFCC00 : TEXT, false);
+			hits.add(new Hit(bx, 8, w, 18, does[i]));
+			bx += w + 6;
+		}
+		context.fill(0, 34, SCREEN_W, 35, 0xFF2C2C2E);
+		// Who it's from, and when
+		int y = 46;
+		Glass.rounded(context, 14, y, 46, y + 32, 16, mail.color);
+		drawCentered(context, font, mail.from.substring(0, 1), 30, y + 16.5f, 1.6f, TEXT);
+		context.drawString(font, mail.from, 56, y + 3, TEXT, false);
+		String when = new SimpleDateFormat("MMM d, yyyy 'at' h:mm a", Locale.US).format(new Date(mail.time));
+		context.drawString(font, when, SCREEN_W - 14 - font.width(when), y + 3, MUTED, false);
+		// The address beside the name, cut short before the date
+		int ax = 56 + font.width(mail.from) + 6;
+		context.drawString(font, font.plainSubstrByWidth("<" + mail.address + ">", Math.max(0, SCREEN_W - 26 - font.width(when) - ax)), ax, y + 3, MUTED, false);
+		context.drawString(font, "To: " + phone.selfName(), 56, y + 17, MUTED, false);
+		y += 44;
+		// The subject, wrapped, then the letter
+		for (var line : font.split(net.minecraft.network.chat.Component.literal(mail.subject), (int) ((SCREEN_W - 28) / 1.35f))) {
+			context.pose().pushMatrix();
+			context.pose().translate(14, y);
+			context.pose().scale(1.35f, 1.35f);
+			context.drawString(font, line, 0, 0, TEXT, false);
+			context.pose().popMatrix();
+			y += 14;
+		}
+		y += 10;
+		for (String paragraph : mail.body.split("\n", -1)) {
+			if (paragraph.isEmpty()) {
+				y += 6;
+				continue;
+			}
+			for (var line : font.split(net.minecraft.network.chat.Component.literal(paragraph), SCREEN_W - 28)) {
+				context.drawString(font, line, 14, y, 0xFFE2E2E6, false);
+				y += 11;
+			}
+		}
+	}
+
+	/** When a mail came, the way an inbox says it: the time today, the day this week, else the date. */
+	private static String mailTime(long time) {
+		long age = System.currentTimeMillis() - time;
+		Date date = new Date(time);
+		if (age < 60_000) return "Now";
+		if (new SimpleDateFormat("yyyyMMdd", Locale.US).format(date).equals(new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date()))) return new SimpleDateFormat("h:mm a", Locale.US).format(date);
+		if (age < 6 * 86_400_000L) return new SimpleDateFormat("EEEE", Locale.US).format(date);
+		return new SimpleDateFormat("M/d/yy", Locale.US).format(date);
+	}
+
+	// ---------------------------------------------------------------- Calendar
+
+	private java.time.LocalDate calDay;
+	private java.time.YearMonth calMonth;
+
+	/** Calendar: the month down the side to pick a day, and that day's plans on a timeline. */
+	private void layoutCalendar(GuiGraphics context, float mx, float my) {
+		if (calDay == null) {
+			calDay = Mailbox.today();
+			calMonth = java.time.YearMonth.from(calDay);
+		}
+		int side = 230, h = cy2 - cy1;
+		pane(context, cx1, cy1, side, h, 0, 0xFF252528, mx, my, (x, y) -> drawMonth(context, x, y));
+		divider(context, cx1 + side, 0xFF000000);
+		pane(context, cx1 + side + 1, cy1, cx2 - cx1 - side - 1, h, 0, 0xFF1E1E20, mx, my, (x, y) -> drawDay(context, x, y));
+	}
+
+	private void drawMonth(GuiGraphics context, float mx, float my) {
+		java.time.LocalDate today = Mailbox.today();
+		String title = calMonth.getMonth().getDisplayName(java.time.format.TextStyle.FULL, Locale.US) + " " + calMonth.getYear();
+		scaled(context, title, 12, 12, 1.3f, TEXT);
+		String[] arrows = {"‹", "›"};
+		for (int i = 0; i < 2; i++) {
+			int ax = SCREEN_W - 44 + i * 20;
+			boolean hot = mx >= ax && mx < ax + 16 && my >= 9 && my < 25;
+			Glass.rounded(context, ax, 9, ax + 16, 25, 5, hot ? 0xFF3A3A40 : 0xFF2E2E32);
+			drawCentered(context, font, arrows[i], ax + 8, 17.5f, 1f, TEXT);
+			int step = i == 0 ? -1 : 1;
+			hits.add(new Hit(ax, 9, 16, 16, () -> calMonth = calMonth.plusMonths(step)));
+		}
+		int cell = (SCREEN_W - 20) / 7, gx = 10, gy = 44;
+		String[] days = {"S", "M", "T", "W", "T", "F", "S"};
+		for (int i = 0; i < 7; i++) drawCentered(context, font, days[i], gx + i * cell + cell / 2f, gy, 0.9f, MUTED);
+		java.time.LocalDate first = calMonth.atDay(1);
+		int lead = first.getDayOfWeek().getValue() % 7;
+		for (int d = 1; d <= calMonth.lengthOfMonth(); d++) {
+			int index = lead + d - 1, col = index % 7, rowY = gy + 14 + (index / 7) * (cell - 2);
+			int cxm = gx + col * cell + cell / 2;
+			java.time.LocalDate date = calMonth.atDay(d);
+			boolean isToday = date.equals(today), picked = date.equals(calDay);
+			boolean hot = mx >= cxm - cell / 2 && mx < cxm + cell / 2 && my >= rowY && my < rowY + cell - 4;
+			int r = Math.min(11, cell / 2 - 1);
+			if (isToday) Glass.rounded(context, cxm - r, rowY, cxm + r, rowY + r * 2, r, 0xFFFF3B30);
+			else if (picked) Glass.rounded(context, cxm - r, rowY, cxm + r, rowY + r * 2, r, 0xFF4A4A50);
+			else if (hot) Glass.rounded(context, cxm - r, rowY, cxm + r, rowY + r * 2, r, 0xFF333338);
+			drawCentered(context, font, Integer.toString(d), cxm, rowY + r + 0.5f, 1f, isToday || picked ? TEXT : col == 0 || col == 6 ? MUTED : 0xFFE2E2E6);
+			hits.add(new Hit(cxm - cell / 2, rowY, cell, cell - 4, () -> calDay = date));
+		}
+		// Up next today, under the month
+		int y = gy + 14 + 6 * (cell - 2) + 10;
+		context.fill(10, y, SCREEN_W - 10, y + 1, 0xFF38383C);
+		y += 10;
+		context.drawString(font, "Up next", 12, y, MUTED, false);
+		y += 14;
+		java.time.LocalTime now = java.time.LocalTime.now();
+		int minutes = now.getHour() * 60 + now.getMinute();
+		Mailbox.Event next = null;
+		for (Mailbox.Event e : Mailbox.day(today)) {
+			if (e.startMinutes() + e.lengthMinutes() > minutes) {
+				next = e;
+				break;
+			}
+		}
+		if (next == null) context.drawString(font, "Nothing else today", 12, y, 0xFFE2E2E6, false);
+		else {
+			Glass.rounded(context, 10, y - 4, SCREEN_W - 10, y + 34, 8, 0xFF2E2E32);
+			context.fill(10, y - 4, 13, y + 34, next.color());
+			context.drawString(font, font.plainSubstrByWidth(next.title(), SCREEN_W - 34), 20, y + 2, TEXT, false);
+			context.drawString(font, font.plainSubstrByWidth(next.when() + "  ·  " + next.where(), SCREEN_W - 34), 20, y + 17, MUTED, false);
+		}
+	}
+
+	private void drawDay(GuiGraphics context, float mx, float my) {
+		java.time.LocalDate today = Mailbox.today();
+		String weekday = calDay.getDayOfWeek().getDisplayName(java.time.format.TextStyle.FULL, Locale.US);
+		scaled(context, weekday, 16, 12, 1.6f, calDay.equals(today) ? 0xFFFF453A : TEXT);
+		String date = calDay.format(java.time.format.DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US));
+		context.drawString(font, date, 16, 34, MUTED, false);
+		boolean hot = mx >= SCREEN_W - 70 && mx < SCREEN_W - 14 && my >= 12 && my < 30;
+		Glass.rounded(context, SCREEN_W - 70, 12, SCREEN_W - 14, 30, 7, hot ? 0xFF3A3A40 : 0xFF2E2E32);
+		drawCentered(context, font, "Today", SCREEN_W - 42, 21.5f, 1f, TEXT);
+		hits.add(new Hit(SCREEN_W - 70, 12, 56, 18, () -> {
+			calDay = today;
+			calMonth = java.time.YearMonth.from(today);
+		}));
+		// The hours from 7 AM to midnight, the day's plans laid on them
+		int first = 7, last = 24, top = 52, left = 54;
+		float hour = (SCREEN_H - top - 8) / (float) (last - first);
+		for (int h = first; h <= last; h++) {
+			int y = top + Math.round((h - first) * hour);
+			String label = h == 24 ? "12 AM" : (h % 12 == 0 ? 12 : h % 12) + (h < 12 ? " AM" : " PM");
+			context.drawString(font, label, left - 8 - font.width(label), y - 4, FAINT, false);
+			context.fill(left, y, SCREEN_W - 12, y + 1, 0xFF2C2C2E);
+		}
+		for (Mailbox.Event e : Mailbox.day(calDay)) {
+			float from = Math.max(first, e.startMinutes() / 60f), to = Math.min(last, (e.startMinutes() + e.lengthMinutes()) / 60f);
+			if (to <= from) continue;
+			int y1 = top + Math.round((from - first) * hour) + 1, y2 = top + Math.round((to - first) * hour) - 1;
+			Glass.rounded(context, left + 4, y1, SCREEN_W - 16, y2, 5, dev.femboyware.util.FxRender.mix(0xFF1E1E20, e.color(), 0.45f));
+			context.fill(left + 4, y1, left + 7, y2, e.color());
+			context.drawString(font, font.plainSubstrByWidth(e.title(), SCREEN_W - left - 40), left + 12, y1 + 3, TEXT, false);
+			if (y2 - y1 > 24) context.drawString(font, font.plainSubstrByWidth(e.when() + "  ·  " + e.where(), SCREEN_W - left - 40), left + 12, y1 + 15, 0xFFD8D8DE, false);
+		}
+		// Now, as a red line across today
+		if (calDay.equals(today)) {
+			java.time.LocalTime now = java.time.LocalTime.now();
+			float at = now.getHour() + now.getMinute() / 60f;
+			if (at >= first && at <= last) {
+				int y = top + Math.round((at - first) * hour);
+				context.fill(left, y, SCREEN_W - 12, y + 2, 0xFFFF3B30);
+				Glass.rounded(context, left - 4, y - 3, left + 3, y + 4, 3, 0xFFFF3B30);
+			}
+		}
+	}
+
 	// ---------------------------------------------------------------- App Store
 
 	private void layoutStore(GuiGraphics context, float mx, float my) {
@@ -1199,6 +1470,12 @@ public class LaptopScreen extends PhoneScreen {
 				return true;
 			}
 		}
+		if (app == App.MAIL) {
+			// The list of mail scrolls
+			double x = display(mouseX, mouseY)[0];
+			if (x >= mailListX && x < mailListX + 250) mailScroll = Mth.clamp(mailScroll - (int) (vertical * 24), 0, mailMaxScroll);
+			return true;
+		}
 		if (app == App.SPOTIFY) {
 			// Each column scrolls on its own; over Now Playing it's the volume
 			double x = display(mouseX, mouseY)[0];
@@ -1238,6 +1515,7 @@ public class LaptopScreen extends PhoneScreen {
 			else if (app == App.STORE && asDetail != null) asDetail = null;
 			else if (app == App.SPOTIFY && spList != null) spList = null;
 			else if (app == App.VOICE && gvCalling != null) gvCalling = null;
+			else if (app == App.MAIL && mailOpen != null) mailOpen = null;
 			else home();
 			return true;
 		}
