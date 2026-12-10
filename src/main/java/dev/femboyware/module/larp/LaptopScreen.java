@@ -45,11 +45,67 @@ public class LaptopScreen extends PhoneScreen {
 	/** Where Spotify's columns meet, for scrolling the one under the mouse. */
 	private int spSplit1, spSplit2;
 	private final Set<String> following = new HashSet<>();
+	/**
+	 * The laptop you've put down in the world (see {@link LaptopProp}): its display is drawn onto its
+	 * lid instead of your screen, and while you're using it your cursor is traced onto the lid.
+	 */
+	final boolean inWorld;
 
 	public LaptopScreen(PhoneModule phone) {
+		this(phone, false);
+	}
+
+	LaptopScreen(PhoneModule phone, boolean inWorld) {
 		super(phone);
 		desktop = true;
 		corner = 0;
+		this.inWorld = inWorld;
+		if (inWorld) {
+			// Drawn every frame before it's ever opened: no sliding in
+			opened = System.currentTimeMillis() - 1000;
+		}
+	}
+
+	/** Draws the display alone, filling {@code guiW} by {@code guiH}, for the placed laptop's texture; the mouse in display units. */
+	void paintWorld(GuiGraphics context, int guiW, int guiH, double mx, double my) {
+		context.pose().pushMatrix();
+		context.pose().scale(guiW / (float) DW, guiH / (float) DH);
+		UiScale.begin(Math.max(UiScale.MIN_CLEAN_DENSITY, Math.round(minecraft.getWindow().getWidth() / (float) DW)));
+		try {
+			renderScaled(context, DW, DH, (float) mx, (float) my);
+		} finally {
+			UiScale.end();
+			context.pose().popMatrix();
+		}
+	}
+
+	/** Where the mouse is on the display, in display units, from GUI coordinates. */
+	private double[] display(double mouseX, double mouseY) {
+		if (inWorld) return LaptopWorld.toDisplay(mouseX, mouseY);
+		float scale = scale();
+		return new double[]{mouseX / scale - lapX, mouseY / scale - lapY};
+	}
+
+	@Override
+	public void render(GuiGraphics context, int mouseX, int mouseY, float deltaTicks) {
+		if (!inWorld) {
+			//? if >=26.1 {
+			/*super.extractRenderState(context, mouseX, mouseY, deltaTicks);
+			*///?} else {
+			super.render(context, mouseX, mouseY, deltaTicks);
+			//?}
+			return;
+		}
+		// Sitting at the placed laptop: it's drawn on its lid, so here there's only the way to get up
+		String hint = "Using your laptop  ·  Esc or click off it to get up";
+		int w = font.width(hint) + 16;
+		context.fill((width - w) / 2, height - 52, (width + w) / 2, height - 38, 0x90000000);
+		context.drawString(font, hint, (width - font.width(hint)) / 2, height - 49, 0xE0FFFFFF, false);
+	}
+
+	@Override
+	public void renderBackground(GuiGraphics context, int mouseX, int mouseY, float deltaTicks) {
+		if (!inWorld) super.renderBackground(context, mouseX, mouseY, deltaTicks);
 	}
 
 	@Override
@@ -81,17 +137,23 @@ public class LaptopScreen extends PhoneScreen {
 		long now = System.currentTimeMillis();
 		float dt = lastFrame == 0 ? 0 : Math.min(0.05f, (now - lastFrame) / 1000f);
 		lastFrame = now;
-		float appear = ease(Mth.clamp((now - opened) / 350f, 0, 1));
-		lapX = (canvasW - DW) / 2;
-		lapY = (canvasH - TOTAL_H) / 2 + LID + Math.round((1 - appear) * 50);
-		// Clicks off the laptop put it away; clicks on its body do nothing
-		hits.add(new Hit(-lapX, -lapY, canvasW, canvasH, this::onClose));
-		hits.add(new Hit(-LID - LIP, -LID, TOTAL_W, TOTAL_H, () -> { }));
+		if (inWorld) {
+			// Just the display: the lid in the world is the laptop
+			lapX = 0;
+			lapY = 0;
+		} else {
+			float appear = ease(Mth.clamp((now - opened) / 350f, 0, 1));
+			lapX = (canvasW - DW) / 2;
+			lapY = (canvasH - TOTAL_H) / 2 + LID + Math.round((1 - appear) * 50);
+			// Clicks off the laptop put it away; clicks on its body do nothing
+			hits.add(new Hit(-lapX, -lapY, canvasW, canvasH, this::onClose));
+			hits.add(new Hit(-LID - LIP, -LID, TOTAL_W, TOTAL_H, () -> { }));
+		}
 		float mx = canvasMx - lapX, my = canvasMy - lapY;
 
 		context.pose().pushMatrix();
 		context.pose().translate(lapX, lapY);
-		drawBody(context);
+		if (!inWorld) drawBody(context);
 		// The real Spotify is only read while its window is open
 		if (app == App.SPOTIFY) Spotify.acquire(this);
 		else Spotify.release(this);
@@ -836,13 +898,18 @@ public class LaptopScreen extends PhoneScreen {
 	@Override
 	public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
 		if (click.button() != GLFW.GLFW_MOUSE_BUTTON_LEFT) return false;
-		float scale = scale();
-		double x = click.x() / scale - lapX, y = click.y() / scale - lapY;
+		double[] at = display(click.x(), click.y());
+		double x = at[0], y = at[1];
+		// At the placed laptop, clicking anywhere off its screen gets you up
+		if (inWorld && (x < 0 || y < 0 || x >= DW || y >= DH)) {
+			onClose();
+			return true;
+		}
 		for (int i = hits.size() - 1; i >= 0; i--) {
 			Hit hit = hits.get(i);
 			if (hit.w() > 0 && hit.contains(x, y)) {
 				// A click for anything on the screen; putting the laptop away is silent
-				if (i >= 2) LarpSounds.play(LarpSounds.PHONE_TAP, 0.75f, 0.35f);
+				if (inWorld || i >= 2) LarpSounds.play(LarpSounds.PHONE_TAP, 0.75f, 0.35f);
 				hit.action().run();
 				return true;
 			}
@@ -854,7 +921,7 @@ public class LaptopScreen extends PhoneScreen {
 	public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
 		if (app == App.SPOTIFY) {
 			// Each column scrolls on its own; over Now Playing it's the volume
-			double x = mouseX / scale() - lapX;
+			double x = display(mouseX, mouseY)[0];
 			int step = (int) (vertical * 24);
 			if (x < spSplit1) spScroll = Mth.clamp(spScroll - step, 0, spMaxScroll);
 			else if (x < spSplit2) spListScroll = Mth.clamp(spListScroll - step, 0, spListMaxScroll);

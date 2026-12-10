@@ -681,6 +681,13 @@ public class LedgerModule extends Module {
 		String action = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "open";
 		switch (action) {
 			case "open" -> mc.schedule(this::open);
+			// .ledger place: the Support Desk emote's desk in front of you, with your laptop on it, working
+			case "place", "desk", "setup" -> mc.schedule(() -> {
+				PhoneModule phone = dev.femboyware.FemboyWare.getModules().get(PhoneModule.class);
+				if (!phone.isEnabled()) phone.setEnabled(true);
+				ChatUtil.info(LaptopProp.placeDesk());
+			});
+			case "pickup", "unplace" -> mc.schedule(() -> ChatUtil.info(LaptopProp.remove() ? "Packed up the desk and laptop" : "Your desk isn't out"));
 			case "timing", "time", "every" -> {
 				if (args.length < 3) {
 					double low = Math.min(minInterval.get(), maxInterval.get()), high = Math.max(minInterval.get(), maxInterval.get());

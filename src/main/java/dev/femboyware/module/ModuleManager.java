@@ -676,6 +676,8 @@ public class ModuleManager {
 		dev.femboyware.util.playerbypass.PlayerBypassLightTracker.onTick();
 		// The phone and Ledger items open on right-click whether or not their modules are on
 		dev.femboyware.module.larp.LarpItems.tick();
+		// Right-clicking the laptop you've put down opens it
+		dev.femboyware.module.larp.LaptopProp.tick();
 		// Sipping champagne, before the game reads the click
 		dev.femboyware.module.larp.JetLounge.tick();
 		// Your mansion, cars and the rest, kept for each world across logging out and restarts
