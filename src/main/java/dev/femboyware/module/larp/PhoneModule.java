@@ -131,6 +131,17 @@ public class PhoneModule extends Module {
 	private final KeySetting openKey = add(new KeySetting("Open Key", "Opens the phone. Or use " + CommandManager.PREFIX + "phone", GLFW.GLFW_KEY_M));
 	private final NumberSetting laptopSize = add(new NumberSetting("Laptop Size", "How big the laptop you put down with " + CommandManager.PREFIX + "laptop place is: 1 is a real laptop, 3 is about a block wide", 3, 1, 6, 0.25));
 	private final KeySetting laptopKey = add(new KeySetting("Laptop Key", "Opens the laptop: the PC versions of the phone's apps, all but Roblox. Or use " + CommandManager.PREFIX + "laptop", GLFW.GLFW_KEY_K));
+	private final dev.femboyware.setting.BoolSetting realDiscord = add(new dev.femboyware.setting.BoolSetting("Real Discord", "The laptop's Discord is your real Discord, through Brave (sign in once in the Brave it opens), instead of the pretend one", true));
+
+	private final dev.femboyware.setting.BoolSetting mainBrave = add(new dev.femboyware.setting.BoolSetting("Main Brave", "The laptop shows your everyday Brave, signed in to everything (tick Allow remote debugging once at brave://inspect/#remote-debugging). Off: a separate Brave with its own profile", true));
+
+	public boolean realDiscord() {
+		return realDiscord.get();
+	}
+
+	public boolean mainBrave() {
+		return mainBrave.get();
+	}
 	private final BoolSetting dms = add(new BoolSetting("Fake DMs", "Texts come in now and then, with a banner", true));
 	private final NumberSetting popupTime = add(new NumberSetting("Pop-up Time", "How long texts, transfers and Forbes alerts stay on screen, in seconds", 4.5, 2, 15, 0.5));
 	private final NumberSetting minInterval = add(new NumberSetting("Min Interval", "Shortest wait between texts, in seconds", 25, 3, 300, 1)).visibleWhen(dms::get);

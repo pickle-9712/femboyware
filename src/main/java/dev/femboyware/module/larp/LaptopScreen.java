@@ -45,6 +45,19 @@ public class LaptopScreen extends PhoneScreen {
 	/** Where Spotify's columns meet, for scrolling the one under the mouse. */
 	private int spSplit1, spSplit2;
 	private final Set<String> following = new HashSet<>();
+	/** Where Brave's picture is drawn this frame (none when it isn't), and the click it's taking. */
+	private int mirX, mirY, mirW, mirH;
+	private boolean mirrorShown;
+	private Hit mirrorHit;
+	private double clickX, clickY;
+	private int clickButton;
+	private boolean clickDoubled;
+	/** The mouse button held on the page (-1 for none), and the last spot sent, so moves go only when it moves. */
+	private int mirrorHeld = -1;
+	private float lastMoveX = -1, lastMoveY = -1;
+	/** The address bar, while you type in it. */
+	private boolean addressFocused;
+	private String address = "";
 	/**
 	 * The laptop you've put down in the world (see {@link LaptopProp}): its display is drawn onto its
 	 * lid instead of your screen, and while you're using it your cursor is traced onto the lid.
@@ -160,6 +173,8 @@ public class LaptopScreen extends PhoneScreen {
 		tickDownloads();
 		context.enableScissor(0, 0, DW, DH);
 		drawDesktop(context);
+		mirrorShown = false;
+		mirrorHit = null;
 		if (app != null) drawWindow(context, mx, my);
 		drawMenuBar(context);
 		drawDock(context, mx, my, dt);
@@ -295,12 +310,18 @@ public class LaptopScreen extends PhoneScreen {
 			case TV -> "TV Remote";
 			case BANK -> "Private Banking";
 			case VOICE -> "Google Voice";
+			case BRAVE -> "Brave";
 			default -> a.label;
 		};
 	}
 
 	/** The address bar of the apps that are websites on a computer; null for the ones that are apps. */
 	private String url(App a) {
+		if (mirrored(a)) {
+			BrowserMirror.Tab tab = BrowserMirror.current();
+			String live = tab != null ? tab.url().replaceFirst("^https?://", "") : a == App.DISCORD ? "discord.com/app" : "search.brave.com";
+			return live.isEmpty() ? " " : live;
+		}
 		return switch (a) {
 			case X -> "x.com/home";
 			case PUMP -> "pump.fun/board";
@@ -323,6 +344,7 @@ public class LaptopScreen extends PhoneScreen {
 			case PUMP -> PF_BG;
 			case VOICE -> GV_BG;
 			case SHOPIFY -> 0xFF101011;
+			case BRAVE -> 0xFF1E1F22;
 			default -> 0xFF1C1C1E;
 		};
 	}
@@ -357,14 +379,33 @@ public class LaptopScreen extends PhoneScreen {
 		int mid = (wx1 + wx2) / 2;
 		if (url != null) {
 			// A browser: back and forward, and the address bar
-			context.drawString(font, "‹   ›", wx1 + 76, ly - 4, 0xFF8E8E93, false);
-			int pw = Math.min(340, (wx2 - wx1) / 2);
-			Glass.rounded(context, mid - pw / 2, wy1 + 5, mid + pw / 2, wy1 + TITLE - 5, 7, 0xFF1A1A1D);
-			String shown = font.plainSubstrByWidth(url, pw - 30);
-			int tx = mid - font.width(shown) / 2 + 5;
-			padlock(context, tx - 10, ly - 4, 0xFF8E8E93);
-			context.drawString(font, shown, tx, ly - 4, 0xFFD0D0D6, false);
-			context.drawString(font, "↻", wx2 - 22, ly - 4, 0xFF8E8E93, false);
+			boolean live = mirrored(app);
+			context.drawString(font, "‹   ›", wx1 + 76, ly - 4, live ? 0xFFD0D0D6 : 0xFF8E8E93, false);
+			int pw = Math.min(live ? 420 : 340, (wx2 - wx1) / 2);
+			Glass.rounded(context, mid - pw / 2, wy1 + 5, mid + pw / 2, wy1 + TITLE - 5, 7, addressFocused ? 0xFF2C2C33 : 0xFF1A1A1D);
+			if (addressFocused) {
+				// What you're typing, its end showing, with a caret
+				String typed = address;
+				while (font.width(typed) > pw - 24 && !typed.isEmpty()) typed = typed.substring(1);
+				int tx = mid - pw / 2 + 12;
+				context.drawString(font, typed, tx, ly - 4, 0xFFFFFFFF, false);
+				if (System.currentTimeMillis() / 500 % 2 == 0) context.fill(tx + font.width(typed) + 1, ly - 5, tx + font.width(typed) + 2, ly + 5, 0xFFFFFFFF);
+			} else {
+				String shown = font.plainSubstrByWidth(url, pw - 30);
+				int tx = mid - font.width(shown) / 2 + 5;
+				padlock(context, tx - 10, ly - 4, 0xFF8E8E93);
+				context.drawString(font, shown, tx, ly - 4, 0xFFD0D0D6, false);
+			}
+			context.drawString(font, "↻", wx2 - 22, ly - 4, live ? 0xFFD0D0D6 : 0xFF8E8E93, false);
+			if (live) {
+				hits.add(new Hit(wx1 + 72, wy1 + 4, 14, TITLE - 8, BrowserMirror::back));
+				hits.add(new Hit(wx1 + 88, wy1 + 4, 14, TITLE - 8, BrowserMirror::forward));
+				hits.add(new Hit(wx2 - 27, wy1 + 4, 16, TITLE - 8, BrowserMirror::reload));
+				hits.add(new Hit(mid - pw / 2, wy1 + 5, pw, TITLE - 10, () -> {
+					addressFocused = true;
+					address = url.isBlank() ? "" : url;
+				}));
+			}
 		} else {
 			String title = windowName(app);
 			context.drawString(font, title, mid - font.width(title) / 2, ly - 4, 0xFFD8D8DC, false);
@@ -379,7 +420,15 @@ public class LaptopScreen extends PhoneScreen {
 		switch (app) {
 			case MESSAGES -> layoutChats(context, mx, my, false);
 			case TELEGRAM -> layoutChats(context, mx, my, true);
-			case DISCORD -> layoutDiscord(context, mx, my);
+			case DISCORD -> {
+				if (phone.realDiscord()) browser(context, cx1, cy1, cx2 - cx1, cy2 - cy1, mx, my, "discord.com", "https://discord.com/app");
+				else layoutDiscord(context, mx, my);
+			}
+			case BRAVE -> {
+				int strip = 22;
+				tabStrip(context, cx1, cy1, cx2 - cx1, strip, mx, my);
+				browser(context, cx1, cy1 + strip, cx2 - cx1, cy2 - cy1 - strip, mx, my, null, null);
+			}
 			case X -> layoutX(context, mx, my);
 			case SPOTIFY -> layoutSpotify(context, mx, my);
 			case BANK -> layoutBank(context, mx, my);
@@ -398,6 +447,193 @@ public class LaptopScreen extends PhoneScreen {
 			}
 		}
 		context.disableScissor();
+	}
+
+	// ---------------------------------------------------------------- Brave, mirrored
+
+	/** Whether this app's window shows your real Brave: Brave itself, and Discord when Real Discord is on. */
+	private boolean mirrored(App a) {
+		return a == App.BRAVE || a == App.DISCORD && phone.realDiscord();
+	}
+
+	/** Brave's tabs: each one's title, the one showing lit, a close on the one you're over, and + for a new one. */
+	private void tabStrip(GuiGraphics context, int x, int y, int w, int h, float mx, float my) {
+		context.fill(x, y, x + w, y + h, 0xFF141416);
+		List<BrowserMirror.Tab> tabs = BrowserMirror.tabs();
+		String showing = BrowserMirror.attached();
+		int n = Math.max(1, tabs.size());
+		int tw = Math.min(170, (w - 34) / n);
+		for (int i = 0; i < tabs.size(); i++) {
+			BrowserMirror.Tab tab = tabs.get(i);
+			int tx = x + 6 + i * tw;
+			boolean on = tab.id().equals(showing), over = mx >= tx && mx < tx + tw - 2 && my >= y && my < y + h;
+			Glass.rounded(context, tx, y + 3, tx + tw - 2, y + h + 6, 6, on ? 0xFF1E1F22 : over ? 0xFF222226 : 0xFF19191C);
+			String title = tab.title().isBlank() ? tab.url() : tab.title();
+			context.drawString(font, font.plainSubstrByWidth(title, tw - (over ? 26 : 14)), tx + 7, y + 8, on ? 0xFFFFFFFF : 0xFFA0A0A8, false);
+			String id = tab.id();
+			hits.add(new Hit(tx, y + 3, tw - 2, h - 3, () -> {
+				BrowserMirror.select(id);
+				addressFocused = false;
+			}));
+			if (over) {
+				context.drawString(font, "×", tx + tw - 13, y + 7, 0xFFD0D0D6, false);
+				hits.add(new Hit(tx + tw - 16, y + 4, 12, h - 6, () -> BrowserMirror.close(id)));
+			}
+		}
+		int px = x + 6 + tabs.size() * tw + 4;
+		context.drawString(font, "+", px + 3, y + 7, 0xFFD0D0D6, false);
+		hits.add(new Hit(px, y + 3, 14, h - 4, BrowserMirror::newTab));
+	}
+
+	/**
+	 * Your real Brave in {@code x, y, w, h}: {@code host}'s tab (opened at {@code open} if it isn't)
+	 * or the tab you picked. Until Brave's there it says why, with a button to start it.
+	 */
+	private void browser(GuiGraphics context, int x, int y, int w, int h, float mx, float my, String host, String open) {
+		context.fill(x, y, x + w, y + h, 0xFF1E1F22);
+		// The page is laid out a bit bigger than the window, so it reads like a real laptop screen
+		BrowserMirror.main = phone.mainBrave();
+		BrowserMirror.want(host, open, Math.round(w * 1.6f), Math.round(h * 1.6f));
+		if (BrowserMirror.ready()) {
+			context.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, BrowserMirror.TEXTURE, x, y, 0, 0, w, h, BrowserMirror.width(), BrowserMirror.height(), BrowserMirror.width(), BrowserMirror.height());
+			mirX = x;
+			mirY = y;
+			mirW = w;
+			mirH = h;
+			mirrorShown = true;
+			mirrorHit = new Hit(x, y, w, h, this::pressMirror);
+			hits.add(mirrorHit);
+			// The pointer, so the page sees it hover (and drag, while a button's held)
+			boolean inside = mx >= x && mx < x + w && my >= y && my < y + h;
+			if ((inside || mirrorHeld >= 0) && (mx != lastMoveX || my != lastMoveY)) {
+				lastMoveX = mx;
+				lastMoveY = my;
+				double u = Mth.clamp((mx - x) / w, 0, 1), v = Mth.clamp((my - y) / h, 0, 1);
+				BrowserMirror.mouse("mouseMoved", u, v, mirrorHeld < 0 ? "none" : button(mirrorHeld), mirrorHeld < 0 ? 0 : buttons(mirrorHeld), 0);
+			}
+			return;
+		}
+		String title, line, label = null;
+		Runnable action = null;
+		String site = open != null ? open : "https://search.brave.com/";
+		switch (BrowserMirror.state()) {
+			case NOT_INSTALLED -> {
+				title = "Brave isn't installed";
+				line = "Install Brave from brave.com, then come back";
+			}
+			case MAIN_CLOSED -> {
+				title = "Open Brave";
+				line = "Your Brave isn't running";
+				label = "Open Brave";
+				action = () -> BrowserMirror.openMain(site);
+			}
+			case MAIN_NOT_ALLOWED -> {
+				title = "Let the laptop use your Brave";
+				line = "In Brave, tick \"Allow remote debugging\" on the page this opens. You only do it once";
+				label = "Open the setting";
+				action = () -> BrowserMirror.openMain("brave://inspect/#remote-debugging");
+			}
+			case CLOSED -> {
+				title = host != null ? "Open Discord in Brave" : "Open Brave";
+				line = "Starts a separate Brave the laptop can show. Sign in there once";
+				label = "Open Brave";
+				action = () -> BrowserMirror.launch(site);
+			}
+			case LAUNCHING -> {
+				title = "Starting Brave…";
+				line = "This shows it once it's up";
+			}
+			case CONNECTING -> {
+				title = BrowserMirror.main ? "Click Allow in Brave" : "Connecting to Brave…";
+				line = BrowserMirror.main ? "Brave asks if the laptop can use it: allow it in Brave's window" : "Just a moment";
+			}
+			default -> {
+				title = "Loading…";
+				line = host != null ? "Opening " + host : "Loading the page";
+			}
+		}
+		int cx = x + w / 2, cy = y + h / 2;
+		context.drawString(font, title, cx - font.width(title) / 2, cy - 22, 0xFFFFFFFF, false);
+		String fit = font.plainSubstrByWidth(line, w - 40);
+		context.drawString(font, fit, cx - font.width(fit) / 2, cy - 8, 0xFF9A9AA2, false);
+		if (label != null) {
+			int bw = font.width(label) + 28;
+			boolean over = mx >= cx - bw / 2 && mx < cx + bw / 2 && my >= cy + 8 && my < cy + 30;
+			Glass.rounded(context, cx - bw / 2, cy + 8, cx + bw / 2, cy + 30, 11, over ? 0xFFFF7448 : 0xFFFB542B);
+			context.drawString(font, label, cx - font.width(label) / 2, cy + 15, 0xFFFFFFFF, false);
+			hits.add(new Hit(cx - bw / 2, cy + 8, bw, 22, action));
+		}
+	}
+
+	/** A click on the page: pressed where it landed, with the button it was. */
+	private void pressMirror() {
+		addressFocused = false;
+		mirrorHeld = clickButton;
+		double u = Mth.clamp((clickX - mirX) / mirW, 0, 1), v = Mth.clamp((clickY - mirY) / mirH, 0, 1);
+		BrowserMirror.mouse("mousePressed", u, v, button(clickButton), buttons(clickButton), clickDoubled ? 2 : 1);
+	}
+
+	private static String button(int glfw) {
+		return glfw == GLFW.GLFW_MOUSE_BUTTON_RIGHT ? "right" : glfw == GLFW.GLFW_MOUSE_BUTTON_MIDDLE ? "middle" : "left";
+	}
+
+	private static int buttons(int glfw) {
+		return glfw == GLFW.GLFW_MOUSE_BUTTON_RIGHT ? 2 : glfw == GLFW.GLFW_MOUSE_BUTTON_MIDDLE ? 4 : 1;
+	}
+
+	/** Keys for the page: the ones that aren't text (text comes through charTyped), and the usual shortcuts. */
+	private boolean mirrorKey(KeyEvent input) {
+		int k = input.key();
+		int mods = (input.hasControlDown() ? 2 : 0) | (input.hasShiftDown() ? 8 : 0);
+		if (input.hasControlDown()) {
+			if (k == GLFW.GLFW_KEY_L) {
+				addressFocused = true;
+				address = "";
+				return true;
+			}
+			if (k == GLFW.GLFW_KEY_R) BrowserMirror.reload();
+			else if (k == GLFW.GLFW_KEY_T && app == App.BRAVE) BrowserMirror.newTab();
+			else if (k == GLFW.GLFW_KEY_W && app == App.BRAVE && BrowserMirror.attached() != null) BrowserMirror.close(BrowserMirror.attached());
+			else if (k == GLFW.GLFW_KEY_A) BrowserMirror.key("a", "KeyA", 65, mods, null, "selectAll");
+			else if (k == GLFW.GLFW_KEY_C) BrowserMirror.key("c", "KeyC", 67, mods, null, "copy");
+			else if (k == GLFW.GLFW_KEY_X) BrowserMirror.key("x", "KeyX", 88, mods, null, "cut");
+			else if (k == GLFW.GLFW_KEY_V) BrowserMirror.key("v", "KeyV", 86, mods, null, "paste");
+			else if (k == GLFW.GLFW_KEY_Z) BrowserMirror.key("z", "KeyZ", 90, mods, null, input.hasShiftDown() ? "redo" : "undo");
+			else if (k == GLFW.GLFW_KEY_Y) BrowserMirror.key("y", "KeyY", 89, mods, null, "redo");
+			else return false;
+			return true;
+		}
+		if (k == GLFW.GLFW_KEY_ENTER || k == GLFW.GLFW_KEY_KP_ENTER) BrowserMirror.key("Enter", "Enter", 13, mods, "\r", null);
+		else if (k == GLFW.GLFW_KEY_BACKSPACE) BrowserMirror.key("Backspace", "Backspace", 8, mods, null, null);
+		else if (k == GLFW.GLFW_KEY_DELETE) BrowserMirror.key("Delete", "Delete", 46, mods, null, null);
+		else if (k == GLFW.GLFW_KEY_TAB) BrowserMirror.key("Tab", "Tab", 9, mods, null, null);
+		else if (k == GLFW.GLFW_KEY_LEFT) BrowserMirror.key("ArrowLeft", "ArrowLeft", 37, mods, null, null);
+		else if (k == GLFW.GLFW_KEY_UP) BrowserMirror.key("ArrowUp", "ArrowUp", 38, mods, null, null);
+		else if (k == GLFW.GLFW_KEY_RIGHT) BrowserMirror.key("ArrowRight", "ArrowRight", 39, mods, null, null);
+		else if (k == GLFW.GLFW_KEY_DOWN) BrowserMirror.key("ArrowDown", "ArrowDown", 40, mods, null, null);
+		else if (k == GLFW.GLFW_KEY_HOME) BrowserMirror.key("Home", "Home", 36, mods, null, null);
+		else if (k == GLFW.GLFW_KEY_END) BrowserMirror.key("End", "End", 35, mods, null, null);
+		else if (k == GLFW.GLFW_KEY_PAGE_UP) BrowserMirror.key("PageUp", "PageUp", 33, mods, null, null);
+		else if (k == GLFW.GLFW_KEY_PAGE_DOWN) BrowserMirror.key("PageDown", "PageDown", 34, mods, null, null);
+		else return false;
+		return true;
+	}
+
+	/** Typing in the address bar: Enter goes there (or searches), Backspace and paste edit it. */
+	private boolean addressKey(KeyEvent input) {
+		int k = input.key();
+		if (k == GLFW.GLFW_KEY_ENTER || k == GLFW.GLFW_KEY_KP_ENTER) {
+			BrowserMirror.go(address);
+			addressFocused = false;
+		} else if (k == GLFW.GLFW_KEY_BACKSPACE) {
+			if (input.hasControlDown()) address = "";
+			else if (!address.isEmpty()) address = address.substring(0, address.length() - 1);
+		} else if (k == GLFW.GLFW_KEY_V && input.hasControlDown()) {
+			address += minecraft.keyboardHandler.getClipboard().replaceAll("[\r\n\t]+", " ");
+		} else if (k == GLFW.GLFW_KEY_A && input.hasControlDown()) {
+			address = "";
+		} else return false;
+		return true;
 	}
 
 	private static void padlock(GuiGraphics context, int x, int y, int color) {
@@ -897,9 +1133,22 @@ public class LaptopScreen extends PhoneScreen {
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
-		if (click.button() != GLFW.GLFW_MOUSE_BUTTON_LEFT) return false;
 		double[] at = display(click.x(), click.y());
 		double x = at[0], y = at[1];
+		clickX = x;
+		clickY = y;
+		clickButton = click.button();
+		clickDoubled = doubled;
+		if (click.button() != GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+			// Right and middle clicks only mean something on Brave's page
+			if (mirrorHit != null && hits.contains(mirrorHit) && mirrorHit.contains(x, y)) {
+				for (int i = hits.size() - 1; i >= 0 && hits.get(i) != mirrorHit; i--) if (hits.get(i).w() > 0 && hits.get(i).contains(x, y)) return true;
+				pressMirror();
+				return true;
+			}
+			return false;
+		}
+		if (addressFocused) addressFocused = false;
 		// At the placed laptop, clicking anywhere off its screen gets you up
 		if (inWorld && (x < 0 || y < 0 || x >= DW || y >= DH)) {
 			onClose();
@@ -909,7 +1158,7 @@ public class LaptopScreen extends PhoneScreen {
 			Hit hit = hits.get(i);
 			if (hit.w() > 0 && hit.contains(x, y)) {
 				// A click for anything on the screen; putting the laptop away is silent
-				if (inWorld || i >= 2) LarpSounds.play(LarpSounds.PHONE_TAP, 0.75f, 0.35f);
+				if ((inWorld || i >= 2) && hit != mirrorHit) LarpSounds.play(LarpSounds.PHONE_TAP, 0.75f, 0.35f);
 				hit.action().run();
 				return true;
 			}
@@ -918,7 +1167,37 @@ public class LaptopScreen extends PhoneScreen {
 	}
 
 	@Override
+	public boolean mouseReleased(MouseButtonEvent click) {
+		if (mirrorHeld >= 0) {
+			double[] at = display(click.x(), click.y());
+			double u = mirW > 0 ? Mth.clamp((at[0] - mirX) / mirW, 0, 1) : 0, v = mirH > 0 ? Mth.clamp((at[1] - mirY) / mirH, 0, 1) : 0;
+			BrowserMirror.mouse("mouseReleased", u, v, button(mirrorHeld), 0, clickDoubled ? 2 : 1);
+			mirrorHeld = -1;
+		}
+		return super.mouseReleased(click);
+	}
+
+	@Override
+	public boolean charTyped(net.minecraft.client.input.CharacterEvent input) {
+		if (app != null && mirrored(app)) {
+			if (!input.isAllowedChatCharacter()) return true;
+			if (addressFocused) {
+				if (address.length() < 2000) address += input.codepointAsString();
+			} else if (mirrorShown) BrowserMirror.type(input.codepointAsString());
+			return true;
+		}
+		return super.charTyped(input);
+	}
+
+	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
+		if (app != null && mirrored(app) && mirrorShown) {
+			double[] at = display(mouseX, mouseY);
+			if (at[0] >= mirX && at[0] < mirX + mirW && at[1] >= mirY && at[1] < mirY + mirH) {
+				BrowserMirror.wheel((at[0] - mirX) / mirW, (at[1] - mirY) / mirH, vertical);
+				return true;
+			}
+		}
 		if (app == App.SPOTIFY) {
 			// Each column scrolls on its own; over Now Playing it's the volume
 			double x = display(mouseX, mouseY)[0];
@@ -937,6 +1216,14 @@ public class LaptopScreen extends PhoneScreen {
 	@Override
 	public boolean keyPressed(KeyEvent input) {
 		// Escape backs out one step at a time, then closes the window, then the laptop
+		if (app != null && mirrored(app)) {
+			if (input.key() == GLFW.GLFW_KEY_ESCAPE && addressFocused) {
+				addressFocused = false;
+				return true;
+			}
+			if (addressFocused ? addressKey(input) : mirrorShown && mirrorKey(input)) return true;
+			if (input.key() != GLFW.GLFW_KEY_ESCAPE) return true;
+		}
 		if (input.key() == GLFW.GLFW_KEY_ESCAPE && app != null) {
 			if (cbSheet >= 0) cbSheet = -1;
 			else if (wiring) wiring = false;

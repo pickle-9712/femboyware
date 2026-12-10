@@ -33,7 +33,7 @@ import org.lwjgl.glfw.GLFW;
  */
 public class PhoneScreen extends Screen {
 	public enum App {
-		MESSAGES("Messages"), TELEGRAM("Telegram"), DISCORD("Discord"), X("X"), BANK("Bank"), COINBASE("Coinbase"), VOICE("Voice"), PUMP("pump.fun"), ROBLOX("Roblox"), LEDGER("Ledger"), SPOTIFY("Spotify"), CAMERA("Camera"), SHOPIFY("Shopify"), VALET("Valet"), TV("TV"), STORE("App Store");
+		MESSAGES("Messages"), TELEGRAM("Telegram"), DISCORD("Discord"), X("X"), BANK("Bank"), COINBASE("Coinbase"), VOICE("Voice"), PUMP("pump.fun"), ROBLOX("Roblox"), LEDGER("Ledger"), SPOTIFY("Spotify"), CAMERA("Camera"), SHOPIFY("Shopify"), VALET("Valet"), TV("TV"), BRAVE("Brave"), STORE("App Store");
 
 		final String label;
 
@@ -289,7 +289,7 @@ public class PhoneScreen extends Screen {
 		scaled(context, clock, (SCREEN_W - (int) (font.width(clock) * 3.2f)) / 2, 54, 3.2f, TEXT);
 
 		List<App> apps = new ArrayList<>();
-		for (App a : App.values()) if (phone.installed(a) || DOWNLOADS.containsKey(a)) apps.add(a);
+		for (App a : App.values()) if (a != App.BRAVE && (phone.installed(a) || DOWNLOADS.containsKey(a))) apps.add(a);
 		int size = 40, gapX = (SCREEN_W - 4 * size) / 5, top = 128;
 		for (int i = 0; i < apps.size(); i++) {
 			App a = apps.get(i);
@@ -468,6 +468,21 @@ public class PhoneScreen extends Screen {
 				context.fill(x + (int) (19 * u), y + (int) (16 * u), x + (int) (31 * u), y + (int) (18 * u), 0xFFC9A14A);
 				context.fill(x + (int) (26 * u), y + (int) (18 * u), x + (int) (28 * u), y + (int) (22 * u), 0xFFC9A14A);
 				context.fill(x + (int) (29 * u), y + (int) (18 * u), x + (int) (31 * u), y + (int) (21 * u), 0xFFC9A14A);
+			}
+			case BRAVE -> {
+				// An orange tile with a white shield: square shoulders tapering to a point
+				roundedGradient(context, x, y, x + size, y + size, r, 0xFFFF6A3D, 0xFFE0301E);
+				int top = y + (int) (8 * u), bottom = y + (int) (33 * u), mid = x + size / 2;
+				for (int row = top; row < bottom; row++) {
+					float t = (row - top) / (float) (bottom - top);
+					float half = (t < 0.45f ? 12 : 12 * (1 - (t - 0.45f) / 0.55f)) * u;
+					if (row < top + 2 * u) half -= 2 * u * (1 - (row - top) / (2 * u));
+					context.fill(Math.round(mid - half), row, Math.round(mid + half), row + 1, 0xFFFFFFFF);
+				}
+				// Its eyes and nose, cut out in orange
+				context.fill(mid - (int) (6 * u), top + (int) (9 * u), mid - (int) (3 * u), top + (int) (11 * u), 0xFFF0452A);
+				context.fill(mid + (int) (3 * u), top + (int) (9 * u), mid + (int) (6 * u), top + (int) (11 * u), 0xFFF0452A);
+				context.fill(mid - (int) (2 * u), top + (int) (14 * u), mid + (int) (2 * u), top + (int) (17 * u), 0xFFF0452A);
 			}
 			case STORE -> {
 				roundedGradient(context, x, y, x + size, y + size, r, 0xFF19C9FB, 0xFF1B6EEA);
@@ -2679,6 +2694,7 @@ public class PhoneScreen extends Screen {
 			case SHOPIFY -> new StoreInfo("Shopify Inc.", "Business", "Run your store", "Watch the sales roll in from your store, order by order.", 4.7f, "410K", 0xFF95BF47);
 			case VALET -> new StoreInfo("Valet", "Lifestyle", "Your car, brought round", "Call your cars round to wherever you are, with a valet at the wheel.", 4.9f, "57K", 0xFFC9A14A);
 			case TV -> new StoreInfo("femboyware", "Entertainment", "The remote in your pocket", "Turn the TV on, put TikTok on it, or mirror your screen.", 4.6f, "93K", 0xFFE0559A);
+			case BRAVE -> new StoreInfo("Brave Software", "Utilities", "Your real browser", "Your own Brave, mirrored onto the laptop.", 4.7f, "1.1M", 0xFFFB542B);
 			case STORE -> new StoreInfo("Apple", "Utilities", "Get apps", "Find apps, install them and delete the ones you don't use.", 4.7f, "4.4M", 0xFF1B6EEA);
 		};
 	}
@@ -2686,13 +2702,14 @@ public class PhoneScreen extends Screen {
 	/** The apps the App Store lists: all of them, but on the laptop not Roblox, which stays on the phone. */
 	List<App> storeApps() {
 		List<App> apps = new ArrayList<>();
-		for (App a : App.values()) if (!desktop || a != App.ROBLOX) apps.add(a);
+		// Brave is the laptop's own browser, not something to get from the store
+		for (App a : App.values()) if ((!desktop || a != App.ROBLOX) && a != App.BRAVE) apps.add(a);
 		return apps;
 	}
 
 	/** Messages, the camera and the App Store come with the phone and stay. */
 	static boolean builtIn(App a) {
-		return a == App.MESSAGES || a == App.CAMERA || a == App.STORE;
+		return a == App.MESSAGES || a == App.CAMERA || a == App.STORE || a == App.BRAVE;
 	}
 
 	static float downloadProgress(App a) {
