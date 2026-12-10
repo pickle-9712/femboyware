@@ -4,29 +4,32 @@ import dev.femboyware.FemboyWare;
 import dev.femboyware.event.Render3DEvent;
 import dev.femboyware.module.Category;
 import dev.femboyware.module.Module;
+import dev.femboyware.module.utility.AutoToolModule;
 import dev.femboyware.setting.BoolSetting;
 import dev.femboyware.setting.ColorSetting;
 import dev.femboyware.setting.EnumSetting;
 import dev.femboyware.setting.NumberSetting;
 import dev.femboyware.util.ChatUtil;
-import dev.femboyware.util.Grim;
 import dev.femboyware.util.InventoryUtil;
+import dev.femboyware.util.KeyUtil;
 import dev.femboyware.util.LocalMenu;
 import dev.femboyware.util.Mc;
 import dev.femboyware.util.RenderUtil;
 import dev.femboyware.util.Rotation;
-import dev.femboyware.util.Timer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Random;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
@@ -43,6 +46,7 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
@@ -56,100 +60,144 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Clears a lootdrop as fast as the server takes it. Takes the gear off armor stands and knocks
- * items out of item frames through walls (the server checks reach, not sight, for entity clicks),
- * opens and empties chests, barrels and shulkers best items first, and throws junk when you're
- * full. Spawners get a beacon beam coloured by mob, and every bit of loot left gets a box, a label
- * and a tracer to the nearest one.
+ * Clears a lootdrop the way a quick player would. One thing at a time, the most valuable first:
+ * it turns to what it wants (armor stand gear, an item frame, a spawner, a chest), acts only once
+ * the server has your look on it, and never past vanilla reach. Something in the way gets mined
+ * first, with swings every tick like holding the mouse down; spawners are mined with your silk
+ * touch pickaxe while crouching (DonutSMP then breaks the whole stack). Chests are emptied best
+ * items first at a human pace. Spawners and dropped valuables get beacon beams, and what's left
+ * gets boxes and a tracer.
  */
 public class LootDropModule extends Module {
 	public enum Page { GRAB, SPAWNERS, CHESTS, VISUALS }
+
+	private enum Kind { STAND, FRAME, SPAWNER, CONTAINER }
 
 	/** Height of a spawner or loot beam, in blocks. */
 	private static final int BEAM_HEIGHT = 160;
 	/** How long a grab waits for the server before it may be tried again. */
 	private static final long RETRY_MILLIS = 900;
-	/** Grabs on one slot before it's given up on (a locked stand or a fixed frame never gives). */
+	/** Tries on one thing before it's given up on (a locked stand or a fixed frame never gives). */
 	private static final int MAX_TRIES = 3;
 	/** How long a just-opened container gets to show up. */
 	private static final long OPEN_WAIT_MILLIS = 1500;
+	/** Rotation priority: above idle look modules, below combat. */
+	private static final int ROTATION_PRIORITY = 80;
+	/** Chests can't be seen into: ranked like decent loot. */
+	private static final int CONTAINER_VALUE = 55;
+	/** Ticks between one block breaking and the next starting, as the game waits. */
+	private static final int BREAK_COOLDOWN_TICKS = 6;
 	private static final EquipmentSlot[] STAND_SLOTS = {
 		EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET, EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND};
 
 	private final EnumSetting<Page> page = add(new EnumSetting<>("Page", "Settings page", Page.GRAB));
-	private final BoolSetting armorStands = add(new BoolSetting("Armor Stand Grab", "Take the armour and held items off armor stands, through walls", true)).visibleWhen(() -> page.is(Page.GRAB));
-	private final BoolSetting itemFrames = add(new BoolSetting("Item Frame Grab", "Knock the items out of item frames, through walls (the frame stays up)", true)).visibleWhen(() -> page.is(Page.GRAB));
-	private final NumberSetting range = add(new NumberSetting("Grab Range", "How far to grab from, to the edge of the stand or frame (servers take about 3, vanilla up to 6)", 4.5, 1, 6, 0.1)).visibleWhen(() -> page.is(Page.GRAB));
-	private final NumberSetting perTick = add(new NumberSetting("Per Tick", "Most grabs in one tick", 3, 1, 9, 1)).visibleWhen(() -> page.is(Page.GRAB));
-	private final NumberSetting delay = add(new NumberSetting("Grab Delay", "Milliseconds between rounds of grabs", 50, 0, 500, 10)).visibleWhen(() -> page.is(Page.GRAB));
-	private final BoolSetting bestFirst = add(new BoolSetting("Best First", "Grab elytras, the dragon head, netherite armour and mob heads before the rest", true)).visibleWhen(() -> page.is(Page.GRAB));
-	private final BoolSetting makeRoom = add(new BoolSetting("Make Room", "A stand only hands gear to an empty hand: shift your hotbar's worst item into your inventory when there's no empty slot", true)).visibleWhen(() -> page.is(Page.GRAB));
-	private final BoolSetting rotate = add(new BoolSetting("Rotate", "Look at what you grab (sends a look packet first)", false)).visibleWhen(() -> page.is(Page.GRAB));
+	private final BoolSetting armorStands = add(new BoolSetting("Armor Stand Grab", "Take the armour and held items off armor stands", true)).visibleWhen(() -> page.is(Page.GRAB));
+	private final BoolSetting itemFrames = add(new BoolSetting("Item Frame Grab", "Knock the items out of item frames (the frame stays up)", true)).visibleWhen(() -> page.is(Page.GRAB));
+	private final BoolSetting throughWalls = add(new BoolSetting("Through Walls", "Grab stands and frames through blocks, like swimming over a cage (DonutSMP takes it)", true)).visibleWhen(() -> page.is(Page.GRAB));
+	private final BoolSetting digToLoot = add(new BoolSetting("Dig To Loot", "Mine the blocks between you and loot you can't grab yet, with your best tool", true)).visibleWhen(() -> page.is(Page.GRAB));
+	private final NumberSetting range = add(new NumberSetting("Grab Range", "How far to grab stands and frames from, to their edge (the server takes up to 6)", 5, 1, 5.9, 0.1)).visibleWhen(() -> page.is(Page.GRAB));
+	private final NumberSetting perTick = add(new NumberSetting("Per Tick", "Grabs in one tick: the first is looked at in the movement packet before it, each one after with a look packet of its own", 1, 1, 5, 1)).visibleWhen(() -> page.is(Page.GRAB));
+	private final NumberSetting grabDelay = add(new NumberSetting("Grab Delay", "Milliseconds between grabs (0: one every tick)", 0, 0, 500, 10)).visibleWhen(() -> page.is(Page.GRAB));
+	private final NumberSetting turnSpeed = add(new NumberSetting("Turn Speed", "Most degrees to turn each tick when looking at a spawner, block or chest", 30, 10, 90, 1)).visibleWhen(() -> page.is(Page.GRAB));
+	private final NumberSetting actionDelay = add(new NumberSetting("Action Delay", "Milliseconds between mining, opening and the like, roughly (each one varies a little)", 180, 50, 1000, 10)).visibleWhen(() -> page.is(Page.GRAB));
+	private final BoolSetting bestFirst = add(new BoolSetting("Best First", "Go for elytras, the dragon head, netherite and the like before the rest", true)).visibleWhen(() -> page.is(Page.GRAB));
+	private final BoolSetting makeRoom = add(new BoolSetting("Make Room", "A stand only hands gear to an empty hand: move your hotbar's worst item up into your inventory when there's no empty slot", true)).visibleWhen(() -> page.is(Page.GRAB));
 	private final BoolSetting log = add(new BoolSetting("Log Grabs", "Say in chat what you took", false)).visibleWhen(() -> page.is(Page.GRAB));
-	private final BoolSetting grim = addGrim(() -> page.is(Page.GRAB));
 
-	private final BoolSetting spawnerMine = add(new BoolSetting("Spawner Mine", "Mine spawners in reach with your silk touch pickaxe, through walls (only while there's room in your inventory for them)", true)).visibleWhen(() -> page.is(Page.SPAWNERS));
+	private final BoolSetting spawnerMine = add(new BoolSetting("Spawner Mine", "Mine spawners you can reach with your silk touch pickaxe (only while there's room in your inventory for them)", true)).visibleWhen(() -> page.is(Page.SPAWNERS));
 	private final BoolSetting crouchMine = add(new BoolSetting("Crouch Mine", "Crouch while mining a spawner: on DonutSMP that breaks the whole stack at once", true)).visibleWhen(() -> page.is(Page.SPAWNERS));
-	private final NumberSetting mineRange = add(new NumberSetting("Mine Range", "How far to mine spawners from, to the edge of the block (vanilla takes up to 5.5)", 4.5, 1, 5.5, 0.1)).visibleWhen(() -> page.is(Page.SPAWNERS));
-
-	private final BoolSetting openContainers = add(new BoolSetting("Loot Containers", "Open chests, barrels and shulkers in reach through walls and empty them, best items first", true)).visibleWhen(() -> page.is(Page.CHESTS));
-	private final NumberSetting chestRange = add(new NumberSetting("Chest Range", "How far to open containers from", 4.5, 1, 6, 0.1)).visibleWhen(() -> page.is(Page.CHESTS));
-	private final NumberSetting lootDelay = add(new NumberSetting("Loot Delay", "Milliseconds between items taken from a container", 40, 0, 300, 10)).visibleWhen(() -> page.is(Page.CHESTS));
-	private final BoolSetting dropJunk = add(new BoolSetting("Drop Junk", "When you're full and there's loot left, throw out cobblestone, dirt, rotten flesh and the like", true)).visibleWhen(() -> page.is(Page.CHESTS));
-
+	private final NumberSetting mineRange = add(new NumberSetting("Mine Range", "How far to mine from (vanilla reach is 4.5)", 4.5, 1, 4.5, 0.1)).visibleWhen(() -> page.is(Page.SPAWNERS));
 	private final BoolSetting spawnerBeams = add(new BoolSetting("Spawner Beams", "A beacon beam over every spawner, coloured by its mob, with its name", true)).visibleWhen(() -> page.is(Page.SPAWNERS));
 	private final NumberSetting beamRange = add(new NumberSetting("Beam Range", "Furthest spawner to beam, in blocks", 96, 16, 256, 8)).visibleWhen(() -> page.is(Page.SPAWNERS));
+
+	private final BoolSetting openContainers = add(new BoolSetting("Loot Containers", "Open the chests, barrels and shulkers you're looking at and empty them, best items first", true)).visibleWhen(() -> page.is(Page.CHESTS));
+	private final NumberSetting chestRange = add(new NumberSetting("Chest Range", "How far to open containers from (vanilla reach is 4.5)", 4.5, 1, 4.5, 0.1)).visibleWhen(() -> page.is(Page.CHESTS));
+	private final NumberSetting clickDelay = add(new NumberSetting("Click Delay", "Milliseconds between items taken from a container, roughly (each one varies)", 160, 50, 500, 10)).visibleWhen(() -> page.is(Page.CHESTS));
+	private final BoolSetting dropJunk = add(new BoolSetting("Drop Junk", "When you're full and there's loot left, throw out cobblestone, dirt, rotten flesh and the like (only while you stand still)", true)).visibleWhen(() -> page.is(Page.CHESTS));
+
 	private final BoolSetting valuableBeams = add(new BoolSetting("Valuable Beams", "Beacon beams over dropped elytras, dragon heads, netherite, spawners and other big loot, coloured by the item", true)).visibleWhen(() -> page.is(Page.VISUALS));
 	private final BoolSetting lootEsp = add(new BoolSetting("Loot Esp", "Boxes and labels on loaded armor stands, full item frames and containers you haven't looted", true)).visibleWhen(() -> page.is(Page.VISUALS));
 	private final BoolSetting tracer = add(new BoolSetting("Nearest Tracer", "A line to the nearest loot", true)).visibleWhen(() -> page.is(Page.VISUALS));
 	private final ColorSetting lootColor = add(new ColorSetting("Loot Color", "Colour of loot boxes and the tracer", 0xFFFFC23D)).visibleWhen(() -> page.is(Page.VISUALS));
 	private final ColorSetting lootedColor = add(new ColorSetting("Looted Color", "Colour of containers you've emptied", 0x60808080)).visibleWhen(() -> page.is(Page.VISUALS));
 
-	private record Grab(Entity entity, EquipmentSlot slot, ItemStack stack, Vec3 hit, int value) {}
+	/** Something worth getting: a slot on a stand, a frame, a spawner or a container. */
+	private record Target(Kind kind, Entity entity, EquipmentSlot slot, BlockPos pos, ItemStack stack, int value) {
+		Object key() {
+			return entity != null ? (long) entity.getId() << 8 | (slot == null ? 255 : slot.ordinal()) : pos;
+		}
+	}
+
+	/** How to get a target: the point to look at, and the block to mine first if one is in the way. */
+	private record Plan(Target target, Vec3 aim, BlockPos blocker) {}
+
+	/** A block being mined: a spawner, or a block in the way of loot. */
+	private static final class Break {
+		final BlockPos pos;
+		final Direction side;
+		final Vec3 aim;
+		final boolean spawner;
+		final int tool;
+		final int start;
+		final int value;
+		int heldSince;
+		int offTarget;
+		int finishedAt = -1;
+
+		Break(BlockPos pos, Direction side, Vec3 aim, boolean spawner, int tool, int start, int value) {
+			this.value = value;
+			this.pos = pos;
+			this.side = side;
+			this.aim = aim;
+			this.spawner = spawner;
+			this.tool = tool;
+			this.start = start;
+		}
+	}
 
 	private record Container(BlockPos pos, boolean looted) {}
 
 	private record Beam(BlockPos pos, String label, int color) {}
 
-	private final Timer grabTimer = new Timer();
-	private final Timer lootTimer = new Timer();
-	/** Entity id and slot ordinal of a grab sent, to when it went. */
-	private final Map<Long, Long> pending = new HashMap<>();
-	private final Map<Long, Integer> tries = new HashMap<>();
+	private final Random random = new Random();
+	private final Map<Object, Long> pending = new HashMap<>();
+	private final Map<Object, Integer> tries = new HashMap<>();
 	/** Hotbar slots a grab is filling, to when; the client doesn't see the item land until the server says. */
 	private final Map<Integer, Long> filling = new HashMap<>();
 	private final Set<BlockPos> looted = new HashSet<>();
+	/** Blocks the server wouldn't let us break (claims, protection): left alone. */
+	private final Set<BlockPos> unbreakable = new HashSet<>();
+	private final Map<BlockPos, Integer> breakFails = new HashMap<>();
+
+	private long nextActionAt;
+	private long nextGrabAt;
+	private long nextClickAt;
+	private Target current;
+	private Break breaking;
 	private BlockPos opening;
 	private long openedAt;
-	private int grabbed;
-	/** The spawner being mined, the tick it was started, and once finished, the slot to go back to. */
-	private BlockPos minePos;
-	private Direction mineSide;
-	private int mineStart;
-	private int finishedAt = -1;
-	private int heldSince;
-	/** Whether we're holding crouch for a spawner, and since when the server has had it. */
 	private boolean crouching;
 	private int crouchSince;
-	private int slotBefore = -1;
-	/** Spawners the server wouldn't let us break (claims, protection): left alone. */
-	private final Set<BlockPos> unbreakable = new HashSet<>();
-	private final Map<BlockPos, Integer> mineFails = new HashMap<>();
+	/** The slot you held before the module first changed it, put back once it's idle. */
+	private int originalSlot = -1;
+	private int idleTicks;
+	private int grabbed;
 
-	private List<Grab> grabs = List.of();
+	private List<Target> targets = List.of();
 	private List<Container> containers = List.of();
 	private List<Beam> beams = List.of();
 
 	public LootDropModule() {
-		super("Loot Drop", "Grabs lootdrop loot through walls: armor stands, item frames, chests, with spawner beams", Category.AUTO);
+		super("Loot Drop", "Clears lootdrops: armor stands, item frames, spawners and chests, best first, the way a player would", Category.AUTO);
 	}
 
 	@Override
 	public String getInfo() {
-		int left = grabs.size();
+		int left = targets.size();
 		for (Container container : containers) {
 			if (!container.looted) left++;
 		}
@@ -159,25 +207,27 @@ public class LootDropModule extends Module {
 	@Override
 	protected void onEnable() {
 		grabbed = 0;
+		idleTicks = 0;
 	}
 
 	@Override
 	protected void onDisable() {
+		if (breaking != null && breaking.finishedAt < 0 && mc.getConnection() != null) sendAction(breaking, ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK);
+		breaking = null;
+		if (mc.player != null) {
+			releaseCrouch();
+			restoreSlot();
+		}
+		crouching = false;
 		pending.clear();
 		tries.clear();
 		filling.clear();
 		looted.clear();
 		unbreakable.clear();
-		mineFails.clear();
-		if (minePos != null && finishedAt < 0 && mc.getConnection() != null) sendAction(ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK);
-		if (slotBefore >= 0 && mc.player != null) InventoryUtil.select(slotBefore);
-		if (mc.player != null) releaseCrouch();
-		crouching = false;
-		minePos = null;
-		finishedAt = -1;
-		slotBefore = -1;
+		breakFails.clear();
+		current = null;
 		opening = null;
-		grabs = List.of();
+		targets = List.of();
 		containers = List.of();
 		beams = List.of();
 	}
@@ -188,8 +238,8 @@ public class LootDropModule extends Module {
 		long now = System.currentTimeMillis();
 		pending.values().removeIf(time -> now - time > RETRY_MILLIS);
 		filling.entrySet().removeIf(entry -> now - entry.getValue() > RETRY_MILLIS || !mc.player.getInventory().getItem(entry.getKey()).isEmpty());
-		scanEntities();
 		scanBlocks();
+		scanEntities();
 
 		AbstractContainerMenu menu = mc.player.containerMenu;
 		if (menu != mc.player.inventoryMenu) {
@@ -198,95 +248,500 @@ public class LootDropModule extends Module {
 		}
 		if (Mc.screen() != null) return;
 		if (opening != null && now - openedAt > OPEN_WAIT_MILLIS) opening = null;
-		if (dropJunk.get()) dropJunk();
-		// While a spawner's break is landing the silk pickaxe stays in hand: nothing may switch slots
-		if (finishedAt >= 0) {
-			awaitBreak();
+
+		// Stands and frames first, quickly, each one looked at before it's clicked
+		if (quickGrab()) {
+			idleTicks = 0;
 			return;
 		}
-		boolean grabbedAny = false;
-		if (grabTimer.passed(delay.get()) && grab()) {
-			grabTimer.reset();
-			grabbedAny = true;
+		// A block being mined has the module to itself: nothing else happens till it's done
+		if (breaking != null) {
+			idleTicks = 0;
+			continueBreak();
+			return;
 		}
-		if (spawnerMine.get() || minePos != null) mineSpawner();
-		if (!grabbedAny && finishedAt < 0 && openContainers.get() && opening == null) openNearest();
+		if (now < nextActionAt || opening != null) return;
+		if (dropJunk.get() && dropJunk()) return;
+
+		Plan plan = choose();
+		if (plan == null) {
+			current = null;
+			if (++idleTicks == 40) restoreSlot();
+			return;
+		}
+		idleTicks = 0;
+		current = plan.target;
+		lookAt(plan.aim);
+		act(plan);
 	}
 
-	// ---------------------------------------------------------------- spawners
+	// ---------------------------------------------------------------- choosing
+
+	/** The most valuable thing that can be got from here, and how. */
+	private Plan choose() {
+		boolean hand = handAvailable();
+		boolean pick = spawnerMine.get() && silkPickaxe() >= 0 && roomForSpawner();
+		boolean room = mc.player.getInventory().getFreeSlot() >= 0;
+		List<Target> candidates = new ArrayList<>();
+		for (Target target : targets) {
+			if (target.kind == Kind.STAND && (!armorStands.get() || !hand)) continue;
+			if (target.kind == Kind.FRAME && !itemFrames.get()) continue;
+			if (target.kind == Kind.SPAWNER && !pick) continue;
+			if (pending.containsKey(target.key()) || tries.getOrDefault(target.key(), 0) >= MAX_TRIES) continue;
+			candidates.add(target);
+		}
+		if (openContainers.get() && room) {
+			for (Container container : containers) {
+				if (!container.looted) candidates.add(new Target(Kind.CONTAINER, null, null, container.pos, ItemStack.EMPTY, CONTAINER_VALUE));
+			}
+		}
+		Comparator<Target> nearest = Comparator.comparingDouble(target -> center(target).distanceToSqr(mc.player.getEyePosition()));
+		// The one being worked on stays first among equals, so the look doesn't flick between two
+		Comparator<Target> sticky = Comparator.comparingInt(target -> current != null && target.key().equals(current.key()) ? 0 : 1);
+		candidates.sort(bestFirst.get()
+			? Comparator.<Target>comparingInt(target -> -target.value).thenComparing(sticky).thenComparing(nearest)
+			: sticky.thenComparing(nearest));
+		for (Target target : candidates) {
+			Plan plan = plan(target);
+			if (plan != null) return plan;
+		}
+		return null;
+	}
+
+	private static Vec3 center(Target target) {
+		return target.entity != null ? target.entity.getBoundingBox().getCenter() : Vec3.atCenterOf(target.pos);
+	}
+
+	/** Where to look to get {@code target}, and what to mine first; null if it can't be got from here. */
+	private Plan plan(Target target) {
+		Vec3 eyes = mc.player.getEyePosition();
+		Vec3 aim;
+		if (target.entity instanceof ArmorStand stand) {
+			aim = standAim(stand, target.slot, eyes);
+			if (aim == null || eyes.distanceTo(aim) > entityReach()) return null;
+		} else if (target.entity != null) {
+			AABB box = target.entity.getBoundingBox();
+			aim = nearestPoint(box.deflate(0.02), eyes);
+			if (eyes.distanceTo(aim) > entityReach()) return null;
+		} else {
+			double reach = target.kind == Kind.CONTAINER ? chestReach() : mineReach();
+			if (distanceTo(new AABB(target.pos), eyes) > reach) return null;
+			aim = nearestPoint(new AABB(target.pos).deflate(0.1), eyes);
+			// A chest with a block on it won't open: that block goes first
+			if (target.kind == Kind.CONTAINER && mc.level.getBlockState(target.pos).getBlock() instanceof ChestBlock
+				&& mc.level.getBlockState(target.pos.above()).isRedstoneConductor(mc.level, target.pos.above())) {
+				return blockerPlan(target, target.pos.above(), null);
+			}
+		}
+		// Stands and frames that can be grabbed are Quick Grab's; the queue only digs to the rest
+		if (target.entity != null && throughWalls.get()) return null;
+		BlockHitResult hit = mc.level.clip(new ClipContext(eyes, aim, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
+		if (hit.getType() != HitResult.Type.BLOCK || target.pos != null && hit.getBlockPos().equals(target.pos)) return target.entity != null ? null : new Plan(target, aim, null);
+		return blockerPlan(target, hit.getBlockPos(), hit.getLocation());
+	}
 
 	/**
-	 * Mines one spawner at a time with packets, which the server takes through walls. The server
-	 * counts the break from the start packet and checks the held tool only when the finish packet
-	 * comes, so the pickaxe is only needed at the start and the finish, and grabs carry on in
-	 * between. The finish goes only once the break is surely done: a finish that comes too early
-	 * makes the server finish the break by itself later, with whatever is in hand by then, which
-	 * would lose the spawner.
+	 * A plan to mine {@code blocker} on the way to {@code target}, if it may be mined. It's looked at
+	 * where the line of sight meets it ({@code at}, or its nearest point), nudged in; if another block
+	 * is in front of that, that one goes first.
 	 */
-	private void mineSpawner() {
-		if (minePos != null) {
-			if (!mc.level.getBlockState(minePos).is(Blocks.SPAWNER)) {
-				stopMining();
-				return;
-			}
-			int pick = silkPickaxe();
-			if (pick < 0 || pick >= Inventory.SELECTION_SIZE || spawnerDistance(minePos) > mineReach()) {
-				sendAction(ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK);
-				stopMining();
-				return;
-			}
-			// The pickaxe stays in hand the whole way: its Efficiency only counts once it's been held a tick
-			if (mc.player.getInventory().getSelectedSlot() != pick) {
-				InventoryUtil.select(pick);
-				heldSince = mc.player.tickCount;
-			}
-			if (mc.player.tickCount - heldSince < 2) return;
-			if (crouchMine.get() && !holdCrouch()) return;
-			float perTick = mc.level.getBlockState(minePos).getDestroyProgress(mc.player, mc.level, minePos);
-			if (perTick * (mc.player.tickCount - mineStart + 1) < 1.25f) return;
-			// Done with room to spare: finish it, and keep holding the pickaxe till it's gone
-			sendAction(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK);
-			mc.player.swing(InteractionHand.MAIN_HAND);
-			finishedAt = mc.player.tickCount;
-			return;
+	private Plan blockerPlan(Target target, BlockPos blocker, Vec3 at) {
+		Vec3 eyes = mc.player.getEyePosition();
+		for (int i = 0; i < 4; i++) {
+			if (!digToLoot.get() || !mineable(blocker)) return null;
+			Vec3 point = at != null ? at : nearestPoint(new AABB(blocker).deflate(0.1), eyes);
+			Vec3 aim = point.add(point.subtract(eyes).normalize().scale(0.05));
+			BlockHitResult hit = mc.level.clip(new ClipContext(eyes, aim, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
+			if (hit.getType() != HitResult.Type.BLOCK || hit.getBlockPos().equals(blocker)) return new Plan(target, aim, blocker);
+			blocker = hit.getBlockPos();
+			at = hit.getLocation();
 		}
-		if (!spawnerMine.get() || !roomForSpawner()) return;
-		BlockPos target = nearestSpawner();
-		if (target == null) return;
-		int pick = silkPickaxe();
-		if (pick < 0) return;
-		if (pick >= Inventory.SELECTION_SIZE) {
-			// In the inventory: bring it down to the hotbar first, over the hotbar's least valuable item
-			int hotbar = worstHotbar();
-			if (hotbar >= 0 && mc.player.containerMenu == mc.player.inventoryMenu) InventoryUtil.swapWithHotbar(pick, hotbar);
-			return;
+		return null;
+	}
+
+	/** Whether a block in the way may be mined: breakable, in vanilla reach, not loot, and not letting lava in. */
+	private boolean mineable(BlockPos pos) {
+		BlockState state = mc.level.getBlockState(pos);
+		if (state.isAir() || unbreakable.contains(pos) || state.getDestroySpeed(mc.level, pos) < 0) return false;
+		if (state.is(Blocks.SPAWNER) || mc.level.getBlockEntity(pos) != null && isLootContainer(mc.level.getBlockEntity(pos))) return false;
+		if (pos.equals(mc.player.blockPosition().below())) return false;
+		if (distanceTo(new AABB(pos), mc.player.getEyePosition()) > mineReach()) return false;
+		for (Direction direction : Direction.values()) {
+			if (mc.level.getFluidState(pos.relative(direction)).is(FluidTags.LAVA)) return false;
+		}
+		return true;
+	}
+
+	/**
+	 * The point to click a stand at for one slot: on the side facing you, at the height the stand
+	 * reads that slot (feet low, then legs, chest, head; a hand below all of them; small stands
+	 * differ, and the stand divides by its size first). From right above, only the head is
+	 * reachable, through the top.
+	 */
+	private static Vec3 standAim(ArmorStand stand, EquipmentSlot slot, Vec3 eyes) {
+		boolean small = stand.isSmall();
+		double size = stand.getScale() * stand.getAgeScale();
+		double y = switch (slot) {
+			case FEET -> small ? 0.2 : 0.3;
+			case LEGS -> small ? 1.0 : 0.7;
+			case CHEST -> small ? 1.5 : 1.2;
+			case HEAD -> small ? 1.95 : 1.8;
+			default -> 0.02;
+		};
+		AABB box = stand.getBoundingBox();
+		boolean above = eyes.x > box.minX && eyes.x < box.maxX && eyes.z > box.minZ && eyes.z < box.maxZ;
+		if (above) return slot == EquipmentSlot.HEAD && eyes.y > box.maxY ? new Vec3(box.getCenter().x, box.maxY, box.getCenter().z) : null;
+		double x = Math.clamp(eyes.x, box.minX + 0.04, box.maxX - 0.04);
+		double z = Math.clamp(eyes.z, box.minZ + 0.04, box.maxZ - 0.04);
+		if (eyes.x <= box.minX) x = box.minX;
+		else if (eyes.x >= box.maxX) x = box.maxX;
+		if (eyes.z <= box.minZ) z = box.minZ;
+		else if (eyes.z >= box.maxZ) z = box.maxZ;
+		return new Vec3(x, stand.getY() + y * size, z);
+	}
+
+	/** The slot a click at {@code localY} above a stand's feet takes, as the stand works it out. */
+	private static EquipmentSlot slotAt(ArmorStand stand, double localY) {
+		boolean small = stand.isSmall();
+		double y = localY / (stand.getScale() * stand.getAgeScale());
+		if (y >= 0.1 && y < 0.1 + (small ? 0.8 : 0.45) && has(stand, EquipmentSlot.FEET)) return EquipmentSlot.FEET;
+		if (y >= 0.9 + (small ? 0.3 : 0) && y < 0.9 + (small ? 1.0 : 0.7) && has(stand, EquipmentSlot.CHEST)) return EquipmentSlot.CHEST;
+		if (y >= 0.4 && y < 0.4 + (small ? 1.0 : 0.8) && has(stand, EquipmentSlot.LEGS)) return EquipmentSlot.LEGS;
+		if (y >= 1.6 && has(stand, EquipmentSlot.HEAD)) return EquipmentSlot.HEAD;
+		if (!has(stand, EquipmentSlot.MAINHAND) && has(stand, EquipmentSlot.OFFHAND)) return EquipmentSlot.OFFHAND;
+		return EquipmentSlot.MAINHAND;
+	}
+
+	private static boolean has(ArmorStand stand, EquipmentSlot slot) {
+		return !stand.getItemBySlot(slot).isEmpty();
+	}
+
+	// ---------------------------------------------------------------- quick grab
+
+	/**
+	 * Grabs from stands and frames as you pass, most valuable first. The server is always shown the
+	 * look first: the grab's look goes out in the movement packet the tick before the click (and each
+	 * extra grab in a tick sends its own look packet just before its click), and the click lands on
+	 * that line of sight at the height of the slot it takes, so from above a chest slot elytra comes
+	 * off as surely as from the side. Gives way to nothing but a spawner break that's landing; a
+	 * spawner being mined is let go for anything worth more, and picked up again after.
+	 */
+	private boolean quickGrab() {
+		if (System.currentTimeMillis() < nextGrabAt) return false;
+		List<Target> ready = quickTargets();
+		if (ready.isEmpty()) return false;
+		Break b = breaking;
+		if (b != null) {
+			if (b.finishedAt >= 0 || ready.get(0).value <= b.value) return false;
+			abortBreak();
+			nextActionAt = 0;
 		}
 		Vec3 eyes = mc.player.getEyePosition();
-		Direction side = Direction.getApproximateNearest(eyes.subtract(Vec3.atCenterOf(target)));
-		if (grim.get()) {
-			// Grim wants to see the face it's mined from: wait for the server look to meet it
-			BlockHitResult hit = Grim.placement(new BlockHitResult(Vec3.atCenterOf(target).add(Vec3.atLowerCornerOf(side.getUnitVec3i()).scale(0.5)), side, target, false));
-			if (hit == null) return;
-			side = hit.getDirection();
-		} else if (rotate.get()) {
-			FemboyWare.getRotations().sendPacketRotation(Rotation.between(eyes, Vec3.atCenterOf(target)));
+		int sent = 0;
+		for (int i = 0; i < ready.size() && sent < perTick.getInt(); i++) {
+			Target target = ready.get(i);
+			Vec3 aim = quickAim(target);
+			Rotation want = Rotation.between(eyes, aim);
+			if (sent == 0) {
+				// The first one this tick: only once the server already has the look, from the last movement packet
+				if (FemboyWare.getRotations().getServerRotation().distanceTo(want) > 2f) {
+					FemboyWare.getRotations().request(want, ROTATION_PRIORITY + 5, 180f, false);
+					return true;
+				}
+			} else {
+				FemboyWare.getRotations().sendPacketRotation(want);
+			}
+			if (!quickClick(target, aim)) {
+				if (sent == 0) {
+					FemboyWare.getRotations().request(want, ROTATION_PRIORITY + 5, 180f, false);
+					return true;
+				}
+				break;
+			}
+			sent++;
 		}
-		// Hold the pickaxe from the start (a break that's instant on the server is still silk touched) to the end
-		slotBefore = mc.player.getInventory().getSelectedSlot();
-		if (slotBefore != pick) InventoryUtil.select(pick);
-		heldSince = slotBefore == pick ? mc.player.tickCount - 2 : mc.player.tickCount;
-		minePos = target;
-		mineSide = side;
-		mineStart = mc.player.tickCount;
-		if (crouchMine.get()) holdCrouch();
-		sendAction(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK);
+		// Turn to the next one in this tick's movement packet, so it can go next tick
+		List<Target> left = quickTargets();
+		if (!left.isEmpty()) FemboyWare.getRotations().request(Rotation.between(eyes, quickAim(left.get(0))), ROTATION_PRIORITY + 5, 180f, false);
+		if (grabDelay.get() > 0) nextGrabAt = System.currentTimeMillis() + (long) (grabDelay.get() * (0.8 + random.nextDouble() * 0.4));
+		return true;
+	}
+
+	/** Stands and frames that can be grabbed from where you are, best first. */
+	private List<Target> quickTargets() {
+		Vec3 eyes = mc.player.getEyePosition();
+		boolean hand = emptyHotbar() >= 0 || makeRoom.get() && InventoryUtil.findMain(ItemStack::isEmpty) >= 0 && worstHotbar() >= 0;
+		List<Target> ready = new ArrayList<>();
+		for (Target target : targets) {
+			if (target.entity == null) continue;
+			if (target.kind == Kind.STAND ? !armorStands.get() || !hand : !itemFrames.get()) continue;
+			if (pending.containsKey(target.key()) || tries.getOrDefault(target.key(), 0) >= MAX_TRIES) continue;
+			if (distanceTo(target.entity.getBoundingBox(), eyes) > Math.min(range.get(), 5.9)) continue;
+			Vec3 aim = quickAim(target);
+			if (!throughWalls.get()) {
+				BlockHitResult hit = mc.level.clip(new ClipContext(eyes, aim, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
+				if (hit.getType() == HitResult.Type.BLOCK) continue;
+			}
+			ready.add(target);
+		}
+		Comparator<Target> nearest = Comparator.comparingDouble(target -> target.entity.distanceToSqr(mc.player));
+		ready.sort(bestFirst.get() ? Comparator.<Target>comparingInt(target -> -target.value).thenComparing(nearest) : nearest);
+		return ready;
+	}
+
+	/** Where to look for a quick grab: a stand's slot height on its middle, a frame's middle. */
+	private static Vec3 quickAim(Target target) {
+		if (target.entity instanceof ArmorStand stand) return standSlotPoint(stand, target.slot);
+		return target.entity.getBoundingBox().getCenter();
+	}
+
+	/** A stand's middle at the height it reads {@code slot} at. */
+	private static Vec3 standSlotPoint(ArmorStand stand, EquipmentSlot slot) {
+		boolean small = stand.isSmall();
+		double y = switch (slot) {
+			case FEET -> small ? 0.2 : 0.3;
+			case LEGS -> small ? 1.0 : 0.7;
+			case CHEST -> small ? 1.5 : 1.2;
+			case HEAD -> small ? 1.95 : 1.8;
+			default -> 0.02;
+		};
+		return stand.position().add(0, y * stand.getScale() * stand.getAgeScale(), 0);
+	}
+
+	/** Clicks one stand slot or frame where the server's look meets it; false if the look isn't on it yet. */
+	private boolean quickClick(Target target, Vec3 aim) {
+		Vec3 eyes = mc.player.getEyePosition();
+		Vec3 look = serverLook();
+		// The point on the line of sight nearest the aim: where the click lands
+		Vec3 click = eyes.add(look.scale(aim.subtract(eyes).dot(look)));
+		if (click.distanceTo(aim) > 0.08) return false;
+		if (target.entity instanceof ArmorStand stand) {
+			if (slotAt(stand, click.y - stand.getY()) != target.slot) return false;
+			int hand = emptyHotbar();
+			if (hand < 0 && makeRoom.get() && makeRoom()) hand = emptyHotbar();
+			if (hand < 0) return false;
+			if (mc.player.getInventory().getSelectedSlot() != hand) selectSlot(hand);
+			EntityHitResult hit = new EntityHitResult(stand, click);
+			//? if >=26.1 {
+			/*mc.gameMode.interact(mc.player, stand, hit, InteractionHand.MAIN_HAND);
+			*///?} else {
+			mc.gameMode.interactAt(mc.player, stand, hit, InteractionHand.MAIN_HAND);
+			//?}
+			// No swing: a vanilla client leaves that to the server for an armor stand
+			filling.put(hand, System.currentTimeMillis());
+			noteGrab(target, "an armor stand");
+		} else {
+			mc.gameMode.attack(mc.player, target.entity);
+			mc.player.swing(InteractionHand.MAIN_HAND);
+			noteGrab(target, "an item frame");
+		}
+		return true;
+	}
+
+	private void noteGrab(Target target, String from) {
+		pending.put(target.key(), System.currentTimeMillis());
+		tries.merge(target.key(), 1, Integer::sum);
+		grabbed++;
+		if (log.get()) ChatUtil.info("Took " + target.stack.getHoverName().getString() + (target.stack.getCount() > 1 ? " x" + target.stack.getCount() : "") + " from " + from);
+	}
+
+	// ---------------------------------------------------------------- acting
+
+	private void lookAt(Vec3 point) {
+		float speed = (float) (turnSpeed.get() * (0.85 + random.nextDouble() * 0.3));
+		FemboyWare.getRotations().request(Rotation.between(mc.player.getEyePosition(), point), ROTATION_PRIORITY, speed, false);
+	}
+
+	private Vec3 serverLook() {
+		return FemboyWare.getRotations().getServerRotation().toVector();
+	}
+
+	/** The block the server's look lands on within {@code reach}. */
+	private BlockHitResult lookBlock(double reach) {
+		Vec3 eyes = mc.player.getEyePosition();
+		return mc.level.clip(new ClipContext(eyes, eyes.add(serverLook().scale(reach)), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
+	}
+
+	/** Where the server's look meets {@code entity}, if it does within reach and (unless Through Walls) before any block. */
+	private Vec3 lookEntity(Entity entity) {
+		Vec3 eyes = mc.player.getEyePosition();
+		Optional<Vec3> hit = entity.getBoundingBox().clip(eyes, eyes.add(serverLook().scale(entityReach())));
+		if (hit.isEmpty()) return null;
+		if (!throughWalls.get()) {
+			BlockHitResult block = lookBlock(entityReach());
+			if (block.getType() == HitResult.Type.BLOCK && block.getLocation().distanceToSqr(eyes) < hit.get().distanceToSqr(eyes)) return null;
+		}
+		return hit.get();
+	}
+
+	/** Acts on the plan if the server already has our look on it; otherwise the turn carries on next tick. */
+	private void act(Plan plan) {
+		Target target = plan.target;
+		if (plan.blocker != null) {
+			BlockHitResult hit = lookBlock(mineReach());
+			if (hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(plan.blocker)) {
+				startBreak(plan.blocker, hit, false);
+			}
+			return;
+		}
+		switch (target.kind) {
+			case STAND -> {
+				ArmorStand stand = (ArmorStand) target.entity;
+				Vec3 hit = lookEntity(stand);
+				if (hit == null) return;
+				EquipmentSlot slot = slotAt(stand, hit.y - stand.getY());
+				ItemStack stack = stand.getItemBySlot(slot);
+				if (stack.isEmpty() || skipped(stack) || slot.getType() == EquipmentSlot.Type.HAND && !stand.showArms()) return;
+				int hand = emptyHotbar();
+				if (hand < 0) {
+					if (makeRoom.get() && canClickInventory() && makeRoom()) delay(actionDelay.get());
+					return;
+				}
+				if (mc.player.getInventory().getSelectedSlot() != hand) selectSlot(hand);
+				EntityHitResult click = new EntityHitResult(stand, hit);
+				//? if >=26.1 {
+				/*mc.gameMode.interact(mc.player, stand, click, InteractionHand.MAIN_HAND);
+				*///?} else {
+				mc.gameMode.interactAt(mc.player, stand, click, InteractionHand.MAIN_HAND);
+				//?}
+				// No swing: a vanilla client leaves that to the server for an armor stand
+				filling.put(hand, System.currentTimeMillis());
+				took(target, stack, "an armor stand");
+			}
+			case FRAME -> {
+				if (lookEntity(target.entity) == null) return;
+				mc.gameMode.attack(mc.player, target.entity);
+				mc.player.swing(InteractionHand.MAIN_HAND);
+				took(target, target.stack, "an item frame");
+			}
+			case SPAWNER -> {
+				int pick = silkPickaxe();
+				if (pick >= Inventory.SELECTION_SIZE) {
+					// In the inventory: bring it down to the hotbar first, while you stand still
+					int hotbar = worstHotbar();
+					if (hotbar >= 0 && canClickInventory()) {
+						InventoryUtil.swapWithHotbar(pick, hotbar);
+						delay(actionDelay.get());
+					}
+					return;
+				}
+				BlockHitResult hit = lookBlock(mineReach());
+				if (hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(target.pos)) startBreak(target.pos, hit, true);
+			}
+			case CONTAINER -> {
+				BlockHitResult hit = lookBlock(chestReach());
+				if (hit.getType() != HitResult.Type.BLOCK || !hit.getBlockPos().equals(target.pos) || mc.player.isShiftKeyDown()) return;
+				markLooted(target.pos);
+				mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, hit);
+				mc.player.swing(InteractionHand.MAIN_HAND);
+				opening = target.pos;
+				openedAt = System.currentTimeMillis();
+				nextClickAt = openedAt + 250 + random.nextInt(200);
+				delay(actionDelay.get());
+			}
+		}
+	}
+
+	private void took(Target target, ItemStack stack, String from) {
+		pending.put(target.key(), System.currentTimeMillis());
+		tries.merge(target.key(), 1, Integer::sum);
+		grabbed++;
+		if (log.get()) ChatUtil.info("Took " + stack.getHoverName().getString() + (stack.getCount() > 1 ? " x" + stack.getCount() : "") + " from " + from);
+		delay(actionDelay.get());
+	}
+
+	/** Waits roughly {@code millis}, give or take a fifth, before the next action. */
+	private void delay(double millis) {
+		nextActionAt = System.currentTimeMillis() + (long) (millis * (0.8 + random.nextDouble() * 0.4));
+	}
+
+	// ---------------------------------------------------------------- mining
+
+	/** Starts mining {@code pos} from the face the look lands on, holding the right tool. */
+	private void startBreak(BlockPos pos, BlockHitResult hit, boolean spawner) {
+		BlockState state = mc.level.getBlockState(pos);
+		int tool = spawner ? silkPickaxe() : FemboyWare.getModules().get(AutoToolModule.class).bestSlot(state);
+		if (tool < 0 || tool >= Inventory.SELECTION_SIZE) tool = mc.player.getInventory().getSelectedSlot();
+		boolean switched = mc.player.getInventory().getSelectedSlot() != tool;
+		if (switched) selectSlot(tool);
+		breaking = new Break(pos, hit.getDirection(), hit.getLocation(), spawner, tool, mc.player.tickCount, current == null ? 0 : current.value);
+		breaking.heldSince = switched ? mc.player.tickCount : mc.player.tickCount - 2;
+		if (spawner && crouchMine.get()) holdCrouch();
+		sendAction(breaking, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK);
 		mc.player.swing(InteractionHand.MAIN_HAND);
 	}
 
 	/**
-	 * Keeps crouch held for the spawner; true once the server has surely had it for a tick or two
-	 * (the client sends it with its movement input at the end of the tick).
+	 * Carries on mining: looking at the block, swinging every tick, the tool in hand. The finish
+	 * goes only once the break is surely done (with room to spare for a spawner): a finish that
+	 * comes too early makes the server finish the break itself later, with whatever is in hand by
+	 * then, and a spawner broken without silk touch is lost.
 	 */
+	private void continueBreak() {
+		Break b = breaking;
+		lookAt(b.aim);
+		boolean there = b.spawner ? mc.level.getBlockState(b.pos).is(Blocks.SPAWNER) : !mc.level.getBlockState(b.pos).isAir();
+		if (b.finishedAt >= 0) {
+			if (crouching) mc.options.keyShift.setDown(true);
+			if (there && mc.player.tickCount - b.finishedAt < 40) return;
+			if (there && breakFails.merge(b.pos, 1, Integer::sum) >= 2) unbreakable.add(b.pos);
+			if (!there && b.spawner) grabbed++;
+			endBreak(BREAK_COOLDOWN_TICKS);
+			return;
+		}
+		if (!there) {
+			// Gone already: broken at the first hit, or by someone else
+			endBreak(BREAK_COOLDOWN_TICKS);
+			return;
+		}
+		if (distanceTo(new AABB(b.pos), mc.player.getEyePosition()) > mineReach() || mc.player.getInventory().getSelectedSlot() != b.tool && !restoreTool(b)) {
+			abortBreak();
+			return;
+		}
+		// Looking away for long breaks the dig, as letting go of the mouse would
+		BlockHitResult hit = lookBlock(mineReach());
+		if (hit.getType() != HitResult.Type.BLOCK || !hit.getBlockPos().equals(b.pos)) {
+			if (++b.offTarget > 5) {
+				abortBreak();
+				return;
+			}
+		} else {
+			b.offTarget = 0;
+		}
+		mc.player.swing(InteractionHand.MAIN_HAND);
+		if (mc.player.tickCount - b.heldSince < 2) return;
+		if (b.spawner && crouchMine.get() && !holdCrouch()) return;
+		float perTick = mc.level.getBlockState(b.pos).getDestroyProgress(mc.player, mc.level, b.pos);
+		if (perTick * (mc.player.tickCount - b.start + 1) < (b.spawner ? 1.25f : 1.0f)) return;
+		sendAction(b, ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK);
+		b.finishedAt = mc.player.tickCount;
+	}
+
+	/** Puts the tool back in hand if something else took the slot; false if it can't. */
+	private boolean restoreTool(Break b) {
+		ItemStack stack = mc.player.getInventory().getItem(b.tool);
+		if (b.spawner && (!stack.is(ItemTags.PICKAXES) || InventoryUtil.getEnchantmentLevel(stack, Enchantments.SILK_TOUCH) == 0)) return false;
+		selectSlot(b.tool);
+		b.heldSince = mc.player.tickCount;
+		return true;
+	}
+
+	private void abortBreak() {
+		sendAction(breaking, ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK);
+		endBreak(2);
+	}
+
+	private void endBreak(int cooldownTicks) {
+		releaseCrouch();
+		breaking = null;
+		nextActionAt = System.currentTimeMillis() + cooldownTicks * 50L + random.nextInt(80);
+	}
+
+	private void sendAction(Break b, ServerboundPlayerActionPacket.Action action) {
+		mc.getConnection().send(new ServerboundPlayerActionPacket(action, b.pos, b.side));
+	}
+
+	/** Keeps crouch held for a spawner; true once the server has surely had it for a tick or two. */
 	private boolean holdCrouch() {
 		if (!crouching) {
 			crouching = true;
@@ -301,35 +756,7 @@ public class LootDropModule extends Module {
 	private void releaseCrouch() {
 		if (!crouching) return;
 		crouching = false;
-		dev.femboyware.util.KeyUtil.sync(mc.options.keyShift);
-	}
-
-	/** Gives up on the spawner being mined and puts back the slot held before. */
-	private void stopMining() {
-		releaseCrouch();
-		if (slotBefore >= 0) InventoryUtil.select(slotBefore);
-		slotBefore = -1;
-		minePos = null;
-	}
-
-	/** Holds the pickaxe until the finished spawner is gone, then puts the old slot back. */
-	private void awaitBreak() {
-		boolean gone = minePos == null || !mc.level.getBlockState(minePos).is(Blocks.SPAWNER);
-		int waited = mc.player.tickCount - finishedAt;
-		if (!gone && waited < 40) {
-			if (crouching) mc.options.keyShift.setDown(true);
-			return;
-		}
-		releaseCrouch();
-		if (!gone && minePos != null && mineFails.merge(minePos, 1, Integer::sum) >= 2) {
-			// The server didn't take it twice (a claim, or protection): leave this one alone
-			unbreakable.add(minePos);
-		}
-		if (slotBefore >= 0) InventoryUtil.select(slotBefore);
-		if (gone) grabbed++;
-		slotBefore = -1;
-		finishedAt = -1;
-		minePos = null;
+		KeyUtil.sync(mc.options.keyShift);
 	}
 
 	/** DonutSMP puts a mined spawner straight into your inventory: only mine with somewhere for it to go. */
@@ -340,29 +767,6 @@ public class LootDropModule extends Module {
 			if (stack.isEmpty() || stack.is(Items.SPAWNER) && stack.getCount() < stack.getMaxStackSize()) return true;
 		}
 		return false;
-	}
-
-		private BlockPos nearestSpawner() {
-		BlockPos best = null;
-		double bestDistance = Double.MAX_VALUE;
-		double reach = mineReach();
-		for (Beam beam : beams) {
-			if (unbreakable.contains(beam.pos) || !mc.level.getBlockState(beam.pos).is(Blocks.SPAWNER)) continue;
-			double distance = spawnerDistance(beam.pos);
-			if (distance <= reach && distance < bestDistance) {
-				best = beam.pos;
-				bestDistance = distance;
-			}
-		}
-		return best;
-	}
-
-	private double mineReach() {
-		return grim.get() ? Math.min(mineRange.get(), mc.player.blockInteractionRange()) : mineRange.get();
-	}
-
-	private double spawnerDistance(BlockPos pos) {
-		return distanceTo(new AABB(pos), mc.player.getEyePosition());
 	}
 
 	/** The fastest silk touch pickaxe in the inventory (hotbar first), or -1. */
@@ -383,34 +787,162 @@ public class LootDropModule extends Module {
 		return best;
 	}
 
-
-	private void sendAction(ServerboundPlayerActionPacket.Action action) {
-		mc.getConnection().send(new ServerboundPlayerActionPacket(action, minePos, mineSide));
+	private double entityReach() {
+		return Math.min(range.get(), mc.player.entityInteractionRange());
 	}
 
-	// ---------------------------------------------------------------- finding loot
+	private double mineReach() {
+		return Math.min(mineRange.get(), mc.player.blockInteractionRange());
+	}
+
+	private double chestReach() {
+		return Math.min(chestRange.get(), mc.player.blockInteractionRange());
+	}
+
+	// ---------------------------------------------------------------- inventory
+
+	/** Changes the held slot, remembering the one you had so it can be put back. */
+	private void selectSlot(int slot) {
+		if (originalSlot < 0) originalSlot = mc.player.getInventory().getSelectedSlot();
+		InventoryUtil.select(slot);
+	}
+
+	private void restoreSlot() {
+		if (originalSlot >= 0 && originalSlot != mc.player.getInventory().getSelectedSlot()) InventoryUtil.select(originalSlot);
+		originalSlot = -1;
+	}
+
+	/**
+	 * Whether inventory clicks look like a player's: a vanilla client can't click its inventory
+	 * while walking (opening it lets go of the keys), so only when standing still.
+	 */
+	private boolean canClickInventory() {
+		if (mc.player.containerMenu != mc.player.inventoryMenu || mc.player.isSprinting() || mc.player.isUsingItem()) return false;
+		if (mc.options.keyUp.isDown() || mc.options.keyDown.isDown() || mc.options.keyLeft.isDown() || mc.options.keyRight.isDown() || mc.options.keyJump.isDown()) return false;
+		return mc.player.getDeltaMovement().horizontalDistanceSqr() < 0.0025;
+	}
+
+	/** Whether a stand can be handed an empty hand: one's free, or Make Room can free one now. */
+	private boolean handAvailable() {
+		if (emptyHotbar() >= 0) return true;
+		return makeRoom.get() && canClickInventory() && InventoryUtil.findMain(ItemStack::isEmpty) >= 0 && worstHotbar() >= 0;
+	}
+
+	/** An empty hotbar slot no grab is already filling, preferring the one held. */
+	private int emptyHotbar() {
+		Inventory inventory = mc.player.getInventory();
+		int selected = inventory.getSelectedSlot();
+		if (inventory.getItem(selected).isEmpty() && !filling.containsKey(selected)) return selected;
+		for (int slot = 0; slot < Inventory.SELECTION_SIZE; slot++) {
+			if (inventory.getItem(slot).isEmpty() && !filling.containsKey(slot)) return slot;
+		}
+		return -1;
+	}
+
+	/**
+	 * Moves the hotbar's least valuable item up into an empty inventory slot. Swapped across with a
+	 * hotbar-key click rather than shift-clicked, which would put on armour instead.
+	 */
+	private boolean makeRoom() {
+		int free = InventoryUtil.findMain(ItemStack::isEmpty);
+		int worst = worstHotbar();
+		if (free < 0 || worst < 0 || filling.containsKey(worst)) return false;
+		InventoryUtil.swapWithHotbar(free, worst);
+		return true;
+	}
+
+	/** The hotbar slot holding the least valuable item (an empty one first), never the silk pickaxe. */
+	private int worstHotbar() {
+		Inventory inventory = mc.player.getInventory();
+		int worst = -1, worstValue = Integer.MAX_VALUE;
+		for (int slot = 0; slot < Inventory.SELECTION_SIZE; slot++) {
+			if (filling.containsKey(slot)) continue;
+			ItemStack stack = inventory.getItem(slot);
+			if (stack.is(ItemTags.PICKAXES) && InventoryUtil.getEnchantmentLevel(stack, Enchantments.SILK_TOUCH) > 0) continue;
+			int value = value(stack);
+			if (value < worstValue) {
+				worst = slot;
+				worstValue = value;
+			}
+		}
+		return worst;
+	}
+
+	/** Throws out one stack of junk when the inventory is full and there's still loot near; true if it did. */
+	private boolean dropJunk() {
+		if (mc.player.getInventory().getFreeSlot() >= 0 || targets.isEmpty() && containers.stream().allMatch(Container::looted)) return false;
+		if (!canClickInventory()) return false;
+		int junk = InventoryUtil.findInventory(LootDropModule::isJunk);
+		if (junk < 0) return false;
+		InventoryUtil.click(InventoryUtil.screenSlot(junk), 1, ClickType.THROW);
+		delay(actionDelay.get());
+		return true;
+	}
+
+	// ---------------------------------------------------------------- containers
+
+	/** Marks a container done, and the other half of a double chest with it. */
+	private void markLooted(BlockPos pos) {
+		looted.add(pos);
+		BlockState state = mc.level.getBlockState(pos);
+		if (state.getBlock() instanceof ChestBlock && state.getValue(ChestBlock.TYPE) != ChestType.SINGLE) {
+			looted.add(pos.relative(ChestBlock.getConnectedDirection(state)));
+		}
+	}
+
+	/** Empties a container this module opened, best items first at a human pace, then closes it. */
+	private void lootOpen(AbstractContainerMenu menu) {
+		if (opening == null || menu instanceof LocalMenu || !(menu instanceof ChestMenu || menu instanceof ShulkerBoxMenu)) return;
+		long now = System.currentTimeMillis();
+		if (now < nextClickAt) return;
+		int containerSlots = menu.slots.size() - 36;
+		Slot best = null;
+		int bestValue = Integer.MIN_VALUE;
+		for (int i = 0; i < containerSlots; i++) {
+			Slot slot = menu.slots.get(i);
+			if (!slot.hasItem() || skipped(slot.getItem())) continue;
+			int value = value(slot.getItem());
+			if (best == null || value > bestValue) {
+				best = slot;
+				bestValue = value;
+			}
+		}
+		boolean full = mc.player.getInventory().getFreeSlot() < 0;
+		if (best == null || full) {
+			mc.player.closeContainer();
+			opening = null;
+			delay(actionDelay.get());
+			return;
+		}
+		mc.gameMode.handleInventoryMouseClick(menu.containerId, best.index, 0, ClickType.QUICK_MOVE, mc.player);
+		// A person's clicks are uneven: mostly near the delay, now and then a longer pause
+		double wait = clickDelay.get() * (0.75 + random.nextDouble() * 0.5) + (random.nextInt(8) == 0 ? 120 + random.nextInt(180) : 0);
+		nextClickAt = now + (long) wait;
+	}
+
+	// ---------------------------------------------------------------- scanning
 
 	private void scanEntities() {
-		List<Grab> found = new ArrayList<>();
+		List<Target> found = new ArrayList<>();
 		for (Entity entity : mc.level.entitiesForRendering()) {
 			if (entity instanceof ArmorStand stand && !stand.isMarker()) {
 				for (EquipmentSlot slot : STAND_SLOTS) {
 					ItemStack stack = stand.getItemBySlot(slot);
 					if (stack.isEmpty() || skipped(stack)) continue;
-					// Hands can only be taken from a stand that shows its arms
+					// Hands can only be taken from a stand that shows its arms, and the off hand once the main is empty
 					if (slot.getType() == EquipmentSlot.Type.HAND && !stand.showArms()) continue;
-					if (slot == EquipmentSlot.OFFHAND && !stand.getItemBySlot(EquipmentSlot.MAINHAND).isEmpty()) {
-						// The off hand is only reachable once the main hand is empty; list it so it shows, but after
-						found.add(new Grab(stand, slot, stack, null, value(stack) - 1000));
-						continue;
-					}
-					found.add(new Grab(stand, slot, stack, standHit(stand, slot), value(stack)));
+					if (slot == EquipmentSlot.OFFHAND && has(stand, EquipmentSlot.MAINHAND)) continue;
+					found.add(new Target(Kind.STAND, stand, slot, null, stack, value(stack)));
 				}
 			} else if (entity instanceof ItemFrame frame && !frame.getItem().isEmpty() && !skipped(frame.getItem())) {
-				found.add(new Grab(frame, null, frame.getItem(), frame.getBoundingBox().getCenter(), value(frame.getItem())));
+				found.add(new Target(Kind.FRAME, frame, null, null, frame.getItem(), value(frame.getItem())));
 			}
 		}
-		grabs = found;
+		int spawnerValue = value(new ItemStack(Items.SPAWNER));
+		for (Beam beam : beams) {
+			if (!unbreakable.contains(beam.pos)) found.add(new Target(Kind.SPAWNER, null, null, beam.pos, ItemStack.EMPTY, spawnerValue));
+		}
+		targets = found;
 	}
 
 	private void scanBlocks() {
@@ -445,210 +977,6 @@ public class LootDropModule extends Module {
 
 	private static boolean isLootContainer(BlockEntity be) {
 		return be instanceof ChestBlockEntity || be instanceof BarrelBlockEntity || be instanceof ShulkerBoxBlockEntity;
-	}
-
-	/**
-	 * Where to click a stand for one slot, worked back from the heights the stand reads a click at
-	 * (feet low, then legs, chest and head; a hand below all of them). Small stands read them
-	 * differently, and the stand divides by its size first.
-	 */
-	private static Vec3 standHit(ArmorStand stand, EquipmentSlot slot) {
-		boolean small = stand.isSmall();
-		double y = switch (slot) {
-			case FEET -> small ? 0.2 : 0.3;
-			case LEGS -> small ? 1.0 : 0.7;
-			case CHEST -> small ? 1.5 : 1.2;
-			case HEAD -> small ? 1.95 : 1.8;
-			default -> 0.02;
-		};
-		return stand.position().add(0, y * stand.getScale() * stand.getAgeScale(), 0);
-	}
-
-	// ---------------------------------------------------------------- grabbing
-
-	/** Sends this tick's grabs; true if any went. */
-	private boolean grab() {
-		Vec3 eyes = mc.player.getEyePosition();
-		double reach = grim.get() ? Grim.reach(range.get()) : range.get();
-		List<Grab> ready = new ArrayList<>();
-		for (Grab grab : grabs) {
-			if (grab.hit == null) continue;
-			boolean stand = grab.entity instanceof ArmorStand;
-			if (stand ? !armorStands.get() : !itemFrames.get()) continue;
-			long key = key(grab);
-			if (pending.containsKey(key) || tries.getOrDefault(key, 0) >= MAX_TRIES) continue;
-			if (distanceTo(grab.entity.getBoundingBox(), eyes) > reach) continue;
-			ready.add(grab);
-		}
-		if (ready.isEmpty()) return false;
-		Comparator<Grab> nearest = Comparator.comparingDouble(grab -> grab.entity.distanceToSqr(mc.player));
-		ready.sort(bestFirst.get() ? Comparator.<Grab>comparingInt(grab -> -grab.value).thenComparing(nearest) : nearest);
-
-		int previous = mc.player.getInventory().getSelectedSlot();
-		int limit = grim.get() ? 1 : perTick.getInt();
-		int sent = 0;
-		for (Grab grab : ready) {
-			if (sent >= limit) break;
-			if (grim.get() || rotate.get()) {
-				Rotation look = Rotation.between(eyes, grab.hit);
-				if (grim.get()) {
-					// Grim wants the look in a movement packet before the click: turn now, grab next tick
-					if (FemboyWare.getRotations().getServerRotation().distanceTo(look) > 15f) {
-						Grim.turnTo(grab.hit);
-						break;
-					}
-				} else {
-					FemboyWare.getRotations().sendPacketRotation(look);
-				}
-			}
-			if (grab.entity instanceof ArmorStand stand) {
-				int hand = emptyHotbar();
-				// The swap click reaches the server before the grab, so the freed slot can take it this tick
-				if (hand < 0 && makeRoom.get() && makeRoom()) hand = emptyHotbar();
-				if (hand < 0) break;
-				if (mc.player.getInventory().getSelectedSlot() != hand) InventoryUtil.select(hand);
-				EntityHitResult hit = new EntityHitResult(stand, grab.hit);
-				//? if >=26.1 {
-				/*mc.gameMode.interact(mc.player, stand, hit, InteractionHand.MAIN_HAND);
-				*///?} else {
-				mc.gameMode.interactAt(mc.player, stand, hit, InteractionHand.MAIN_HAND);
-				//?}
-				filling.put(hand, System.currentTimeMillis());
-			} else {
-				mc.gameMode.attack(mc.player, grab.entity);
-			}
-			mc.player.swing(InteractionHand.MAIN_HAND);
-			long key = key(grab);
-			pending.put(key, System.currentTimeMillis());
-			tries.merge(key, 1, Integer::sum);
-			grabbed++;
-			if (log.get()) ChatUtil.info("Took " + grab.stack.getHoverName().getString() + (grab.stack.getCount() > 1 ? " x" + grab.stack.getCount() : "")
-				+ " from " + (grab.entity instanceof ArmorStand ? "an armor stand" : "an item frame"));
-			sent++;
-		}
-		if (mc.player.getInventory().getSelectedSlot() != previous) InventoryUtil.select(previous);
-		return sent > 0;
-	}
-
-	private static long key(Grab grab) {
-		return ((long) grab.entity.getId() << 8) | (grab.slot == null ? 255 : grab.slot.ordinal());
-	}
-
-	/** An empty hotbar slot no grab is already filling, preferring the one held. */
-	private int emptyHotbar() {
-		Inventory inventory = mc.player.getInventory();
-		int selected = inventory.getSelectedSlot();
-		if (inventory.getItem(selected).isEmpty() && !filling.containsKey(selected)) return selected;
-		for (int slot = 0; slot < Inventory.SELECTION_SIZE; slot++) {
-			if (inventory.getItem(slot).isEmpty() && !filling.containsKey(slot)) return slot;
-		}
-		return -1;
-	}
-
-	/**
-	 * Moves the hotbar's least valuable item up into an empty inventory slot, if there is one. Swapped
-	 * across with a hotbar-key click rather than shift-clicked, which would put on armour instead.
-	 */
-	private boolean makeRoom() {
-		int free = InventoryUtil.findMain(ItemStack::isEmpty);
-		int worst = worstHotbar();
-		if (free < 0 || worst < 0 || filling.containsKey(worst)) return false;
-		InventoryUtil.swapWithHotbar(free, worst);
-		return true;
-	}
-
-	/** The hotbar slot holding the least valuable item (an empty one first), skipping slots a grab is filling. */
-	private int worstHotbar() {
-		Inventory inventory = mc.player.getInventory();
-		int worst = -1, worstValue = Integer.MAX_VALUE;
-		for (int slot = 0; slot < Inventory.SELECTION_SIZE; slot++) {
-			if (filling.containsKey(slot)) continue;
-			ItemStack stack = inventory.getItem(slot);
-			// Never shuffle the pickaxe away
-			if (stack.is(ItemTags.PICKAXES) && InventoryUtil.getEnchantmentLevel(stack, Enchantments.SILK_TOUCH) > 0) continue;
-			int value = value(stack);
-			if (value < worstValue) {
-				worst = slot;
-				worstValue = value;
-			}
-		}
-		return worst;
-	}
-
-	// ---------------------------------------------------------------- containers
-
-	private void openNearest() {
-		Vec3 eyes = mc.player.getEyePosition();
-		double reach = grim.get() ? Math.min(chestRange.get(), mc.player.blockInteractionRange()) : chestRange.get();
-		Container best = null;
-		double bestDistance = Double.MAX_VALUE;
-		for (Container container : containers) {
-			if (container.looted) continue;
-			double distance = distanceTo(new AABB(container.pos), eyes);
-			if (distance <= reach && distance < bestDistance) {
-				best = container;
-				bestDistance = distance;
-			}
-		}
-		if (best == null || mc.player.isShiftKeyDown()) return;
-		BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(best.pos).add(0, 0.5, 0), Direction.UP, best.pos, false);
-		if (grim.get()) {
-			// Grim wants a click it can see; this waits until the server look meets the container
-			hit = Grim.placement(hit);
-			if (hit == null) return;
-		} else if (rotate.get()) {
-			FemboyWare.getRotations().sendPacketRotation(Rotation.between(eyes, hit.getLocation()));
-		}
-		markLooted(best.pos);
-		mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, hit);
-		mc.player.swing(InteractionHand.MAIN_HAND);
-		opening = best.pos;
-		openedAt = System.currentTimeMillis();
-	}
-
-	/** Marks a container done, and the other half of a double chest with it. */
-	private void markLooted(BlockPos pos) {
-		looted.add(pos);
-		BlockState state = mc.level.getBlockState(pos);
-		if (state.getBlock() instanceof ChestBlock && state.getValue(ChestBlock.TYPE) != ChestType.SINGLE) {
-			looted.add(pos.relative(ChestBlock.getConnectedDirection(state)));
-		}
-	}
-
-	/** Empties a container this module opened, best items first, then closes it. */
-	private void lootOpen(AbstractContainerMenu menu) {
-		if (opening == null || menu instanceof LocalMenu || !(menu instanceof ChestMenu || menu instanceof ShulkerBoxMenu)) return;
-		if (!lootTimer.passed(lootDelay.get())) return;
-		int containerSlots = menu.slots.size() - 36;
-		Slot best = null;
-		int bestValue = Integer.MIN_VALUE;
-		for (int i = 0; i < containerSlots; i++) {
-			Slot slot = menu.slots.get(i);
-			if (!slot.hasItem() || skipped(slot.getItem())) continue;
-			int value = value(slot.getItem());
-			if (best == null || value > bestValue) {
-				best = slot;
-				bestValue = value;
-			}
-		}
-		boolean full = mc.player.getInventory().getFreeSlot() < 0;
-		if (best == null || full) {
-			mc.player.closeContainer();
-			opening = null;
-			return;
-		}
-		mc.gameMode.handleInventoryMouseClick(menu.containerId, best.index, 0, ClickType.QUICK_MOVE, mc.player);
-		lootTimer.reset();
-	}
-
-	/** Throws out one stack of junk when the inventory is full and there's still loot in reach. */
-	private void dropJunk() {
-		if (mc.player.getInventory().getFreeSlot() >= 0 || (grabs.isEmpty() && containers.stream().allMatch(Container::looted))) return;
-		if (!lootTimer.passed(Math.max(lootDelay.get(), 100))) return;
-		int junk = InventoryUtil.findInventory(LootDropModule::isJunk);
-		if (junk < 0) return;
-		InventoryUtil.click(InventoryUtil.screenSlot(junk), 1, ClickType.THROW);
-		lootTimer.reset();
 	}
 
 	// ---------------------------------------------------------------- value
@@ -734,10 +1062,12 @@ public class LootDropModule extends Module {
 	}
 
 	private static double distanceTo(AABB box, Vec3 point) {
-		double dx = Math.max(Math.max(box.minX - point.x, point.x - box.maxX), 0);
-		double dy = Math.max(Math.max(box.minY - point.y, point.y - box.maxY), 0);
-		double dz = Math.max(Math.max(box.minZ - point.z, point.z - box.maxZ), 0);
-		return Math.sqrt(dx * dx + dy * dy + dz * dz);
+		return point.distanceTo(nearestPoint(box, point));
+	}
+
+	/** The point of {@code box} closest to {@code point}. */
+	private static Vec3 nearestPoint(AABB box, Vec3 point) {
+		return new Vec3(Math.clamp(point.x, box.minX, box.maxX), Math.clamp(point.y, box.minY, box.maxY), Math.clamp(point.z, box.minZ, box.maxZ));
 	}
 
 	// ---------------------------------------------------------------- drawing
@@ -771,16 +1101,18 @@ public class LootDropModule extends Module {
 		double nearestSq = Double.MAX_VALUE;
 		int color = lootColor.get();
 		if (lootEsp.get() || tracer.get()) {
-			Map<Entity, List<Grab>> byEntity = new HashMap<>();
-			for (Grab grab : grabs) byEntity.computeIfAbsent(grab.entity, e -> new ArrayList<>()).add(grab);
-			for (Map.Entry<Entity, List<Grab>> entry : byEntity.entrySet()) {
+			Map<Entity, List<Target>> byEntity = new HashMap<>();
+			for (Target target : targets) {
+				if (target.entity != null) byEntity.computeIfAbsent(target.entity, e -> new ArrayList<>()).add(target);
+			}
+			for (Map.Entry<Entity, List<Target>> entry : byEntity.entrySet()) {
 				Entity entity = entry.getKey();
 				Vec3 offset = entity.getPosition(tickDelta).subtract(entity.position());
 				AABB box = entity.getBoundingBox().move(offset);
 				if (lootEsp.get()) {
 					RenderUtil.drawBox(event, box, (color & 0x00FFFFFF) | 0x30000000, color, 1.5f, true);
-					List<Grab> items = entry.getValue();
-					items.sort(Comparator.comparingInt(grab -> -grab.value));
+					List<Target> items = entry.getValue();
+					items.sort(Comparator.comparingInt(target -> -target.value));
 					String label = items.get(0).stack.getHoverName().getString() + (items.size() > 1 ? " +" + (items.size() - 1) : "");
 					RenderUtil.drawText(event, label, new Vec3(box.getCenter().x, box.maxY + 0.3, box.getCenter().z), color | 0xFF000000, 0.45f);
 				}
@@ -803,7 +1135,8 @@ public class LootDropModule extends Module {
 				}
 			}
 		}
+		Break b = breaking;
+		if (b != null) RenderUtil.drawBox(event, new AABB(b.pos), 0x30FF4060, 0xFFFF4060, 2f, true);
 		if (tracer.get() && nearest != null) RenderUtil.drawLine(event, RenderUtil.tracerOrigin(event), nearest, color, 2f, true);
 	}
-
 }
