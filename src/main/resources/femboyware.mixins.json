@@ -9,6 +9,7 @@
 		"RenderSetupAccessor",
 		"TextureBindingAccessor",
 		"VoidSubmitMixin",
+		"AstralTrimMixin",
 		"VoidEntityScopeMixin",
 		"BiomeColorMixin",
 		"ThemeBlockModelMixin",

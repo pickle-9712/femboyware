@@ -23,6 +23,11 @@ public class VoidSubmitMixin {
 		return AstralArmorModule.swap(type);
 	}
 
+	@Inject(method = "submitModelPart", at = @At("HEAD"), cancellable = true, require = 0)
+	private void femboyware$hideTrimPart(CallbackInfo ci, @com.llamalad7.mixinextras.sugar.Local(argsOnly = true) RenderType type) {
+		if (AstralArmorModule.hides(type)) ci.cancel();
+	}
+
 	/** 1.21.11 draws loose model parts (a hand, a shield) through their own method. */
 	@ModifyVariable(method = "submitModelPart", at = @At("HEAD"), argsOnly = true, require = 0)
 	private RenderType femboyware$voidModelPart(RenderType type) {

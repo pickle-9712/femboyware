@@ -40,6 +40,15 @@ public class AstralArmorModule extends FxModule {
 	private final BoolSetting self = add(new BoolSetting("Yourself", "Your own armour, in third person and the inventory", true));
 
 	private static AstralArmorModule instance;
+	/** Render types the game made for armour trims (26.3, see AstralTrimMixin). */
+	private static final java.util.Set<RenderType> TRIMS = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
+	public static void markTrim(RenderType type) {
+		if (type == null) return;
+		synchronized (TRIMS) {
+			TRIMS.add(type);
+		}
+	}
 
 	/** Whether the thing being handed in to be drawn right now goes void, with the outer ones saved. */
 	private static boolean scoped;
@@ -108,8 +117,12 @@ public class AstralArmorModule extends FxModule {
 	 */
 	public static boolean hides(RenderType type) {
 		if (!scoped || type == null) return false;
+		synchronized (TRIMS) {
+			if (TRIMS.contains(type)) return true;
+		}
 		Identifier texture = VoidRender.textureOf(type);
-		return texture != null && texture.getPath().contains("armor_trims");
+		// 1.21.11 draws them from the armor_trims atlas, 26.x from a texture of their own under trims/
+		return texture != null && texture.getPath().contains("trim");
 	}
 
 	/**
