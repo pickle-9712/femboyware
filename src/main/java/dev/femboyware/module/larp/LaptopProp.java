@@ -102,6 +102,15 @@ public final class LaptopProp {
 		scale = size;
 	}
 
+	/** The coins on the desk's trading monitors, one screen each; none for no monitors. */
+	private static String[] monitors = new String[0];
+
+	static void setMonitors(String[] coins) {
+		java.util.List<String> kept = new java.util.ArrayList<>();
+		for (String coin : coins) if (!coin.isBlank()) kept.add(coin.trim());
+		monitors = kept.toArray(new String[0]);
+	}
+
 	/**
 	 * Right-clicking the laptop opens it. Called at the start of the client tick, before the game
 	 * reads clicks, so the click never reaches the block under it or the server.
@@ -201,7 +210,10 @@ public final class LaptopProp {
 		if (at == null || level != mc.level) return;
 		Vec3 cam = event.camera().pos;
 		if (cam.distanceToSqr(at) > 96 * 96) return;
-		if (onDesk) drawDesk(event, cam);
+		if (onDesk) {
+			drawDesk(event, cam);
+			TradingDesk.draw(event, deskAt, yaw, DESK_TOP, -deskSize()[1], monitors);
+		}
 		// Drawn at its size by scaling everything about the camera: the spot it's at, divided back down, lands in the same place
 		event.matrices().pushPose();
 		event.matrices().scale(scale, scale, scale);

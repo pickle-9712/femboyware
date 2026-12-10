@@ -130,6 +130,8 @@ public class PhoneModule extends Module {
 
 	private final KeySetting openKey = add(new KeySetting("Open Key", "Opens the phone. Or use " + CommandManager.PREFIX + "phone", GLFW.GLFW_KEY_M));
 	private final NumberSetting laptopSize = add(new NumberSetting("Laptop Size", "How big the laptop you put down with " + CommandManager.PREFIX + "laptop place is: 1 is a real laptop, 3 is about a block wide", 3, 1, 6, 0.25));
+	private final dev.femboyware.setting.BoolSetting tradingMonitors = add(new dev.femboyware.setting.BoolSetting("Trading Monitors", "Monitors over the laptop on the desk from " + CommandManager.PREFIX + "ledger place, showing live crypto charts", true));
+	private final dev.femboyware.setting.StringSetting monitorCoins = add(new dev.femboyware.setting.StringSetting("Monitor Coins", "The coins on those monitors, one screen each (up to 5), by ticker", "BTC,ETH,SOL")).visibleWhen(tradingMonitors::get);
 	private final KeySetting laptopKey = add(new KeySetting("Laptop Key", "Opens the laptop: the PC versions of the phone's apps, all but Roblox. Or use " + CommandManager.PREFIX + "laptop", GLFW.GLFW_KEY_K));
 	private final dev.femboyware.setting.BoolSetting realDiscord = add(new dev.femboyware.setting.BoolSetting("Real Discord", "The laptop's Discord is your real Discord, through Brave (sign in once in the Brave it opens), instead of the pretend one", true));
 
@@ -485,6 +487,7 @@ public class PhoneModule extends Module {
 	@Override
 	public void onRender3D(dev.femboyware.event.Render3DEvent event) {
 		LaptopProp.setScale(laptopSize.getFloat());
+		LaptopProp.setMonitors(tradingMonitors.get() ? monitorCoins.get().split("[,\\s]+") : new String[0]);
 		LaptopProp.render(event);
 	}
 
