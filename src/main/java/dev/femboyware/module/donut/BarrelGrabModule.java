@@ -1,16 +1,28 @@
 package dev.femboyware.module.donut;
 
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.reflect.TypeToken;
 import dev.femboyware.FemboyWare;
 import dev.femboyware.event.PacketEvent;
+import dev.femboyware.manager.WaypointManager;
 import dev.femboyware.module.Category;
 import dev.femboyware.module.Module;
 import dev.femboyware.setting.BoolSetting;
 import dev.femboyware.setting.NumberSetting;
+import dev.femboyware.util.ChatUtil;
 import dev.femboyware.util.Mc;
 import dev.femboyware.util.Rotation;
-import java.util.HashSet;
+import java.io.IOException;
+import java.lang.reflect.Type;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Random;
-import java.util.Set;
+import net.fabricmc.loader.api.FabricLoader;
 import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -25,6 +37,7 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.BarrelBlock;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -44,7 +57,10 @@ import net.minecraft.world.phys.Vec3;
  * nearest one in vanilla reach that you can see and opens it once the server has your look on it.
  * It only ever empties a container block you just right-clicked (or it did), so a server menu
  * (shop, auction house, orders) can never be clicked by it, whatever its title. Totems are left.
- * Armor Stand Grab goes before it, and spawner mining after it.
+ * Armor Stand Grab goes before it, and spawner mining after it. Containers it's emptied, and ones
+ * it sees anyone else open (a barrel's open front, a chest or shulker's lid), are remembered per
+ * server and dimension, across restarts, and never opened again; a container broken and placed
+ * again where one was is new, and they're forgotten after Forget After.
  */
 public class BarrelGrabModule extends Module {
 	/** How long after right-clicking a container block its menu may open. */
@@ -53,6 +69,10 @@ public class BarrelGrabModule extends Module {
 	private static final long OPEN_WAIT_MILLIS = 1500;
 	/** Rotation priority: the same as Loot Drop's, above idle look modules, below combat. */
 	private static final int ROTATION_PRIORITY = 80;
+	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+	private static final Type FILE_TYPE = new TypeToken<Map<String, Map<String, Long>>>() {}.getType();
+	/** Ticks between looks for containers other players have open. */
+	private static final int WATCH_EVERY_TICKS = 5;
 
 	private final BoolSetting grabChests = add(new BoolSetting("Grab Shulkers And Chests", "Also empty shulker boxes and chests (single and double), not just barrels", true));
 	private final BoolSetting autoOpen = add(new BoolSetting("Auto Open", "Turn to barrels (and chests and shulkers, if on) in reach that you can see and open them", true));
@@ -62,10 +82,18 @@ public class BarrelGrabModule extends Module {
 	private final NumberSetting maxDelay = add(new NumberSetting("Max Delay", "Highest possible ticks between each item taken", 2, 1, 20, 1));
 	private final BoolSetting priorityItems = add(new BoolSetting("Priority Items", "Takes the more expensive instead of the cheaper items", true));
 	private final BoolSetting closeWhenEmpty = add(new BoolSetting("Close When Empty", "Close the container once everything has been taken out", true));
+	private final BoolSetting markOthers = add(new BoolSetting("Mark Others' Opens", "Count a container as grabbed when you see anyone else open it (a barrel's front opening, a chest or shulker's lid lifting)", true));
+	private final BoolSetting logOthers = add(new BoolSetting("Log Others' Opens", "Say in chat when someone else opens a container", false)).visibleWhen(markOthers::get);
+	private final NumberSetting forgetAfter = add(new NumberSetting("Forget After", "Hours before a grabbed container may be opened again (0: never)", 12, 0, 168, 1));
 
 	private final Random random = new Random();
-	/** Containers opened already: not opened again. */
-	private final Set<BlockPos> looted = new HashSet<>();
+	/** Containers grabbed already (by you or someone else), to when: not opened again. */
+	private final Map<BlockPos, Long> looted = new LinkedHashMap<>();
+	private Map<String, Map<String, Long>> saved = new HashMap<>();
+	private String currentKey;
+	private boolean dirty;
+	private int saveTimer;
+	private int watchTimer;
 	private AbstractContainerMenu active;
 	private int activeSlots;
 	private int cooldown;
@@ -87,6 +115,9 @@ public class BarrelGrabModule extends Module {
 
 	@Override
 	protected void onEnable() {
+		loadFile();
+		currentKey = null;
+		looted.clear();
 		active = null;
 		cooldown = 0;
 		target = null;
@@ -95,7 +126,9 @@ public class BarrelGrabModule extends Module {
 
 	@Override
 	protected void onDisable() {
+		saveFile();
 		looted.clear();
+		currentKey = null;
 		target = null;
 	}
 
@@ -117,8 +150,18 @@ public class BarrelGrabModule extends Module {
 	}
 
 	@Override
+	public void onBlockChange(BlockPos pos, BlockState previous, BlockState state) {
+		// A container placed where there wasn't one is a new one, even where a grabbed one stood
+		if (looted.containsKey(pos) && !isContainerBlock(previous) && isContainerBlock(state)) {
+			looted.remove(pos);
+			dirty = true;
+		}
+	}
+
+	@Override
 	public void onTick() {
 		if (mc.player == null || mc.gameMode == null || mc.level == null) return;
+		tickMemory();
 		AbstractContainerMenu handler = mc.player.containerMenu;
 		boolean isGeneric = handler instanceof ChestMenu;
 		boolean isShulker = handler instanceof ShulkerBoxMenu;
@@ -201,7 +244,7 @@ public class BarrelGrabModule extends Module {
 				for (BlockEntity be : chunk.getBlockEntities().values()) {
 					if (!wanted(be)) continue;
 					BlockPos pos = be.getBlockPos();
-					if (looted.contains(pos)) continue;
+					if (looted.containsKey(pos)) continue;
 					Vec3 aim = nearestPoint(new AABB(pos).deflate(0.1), eyes);
 					double dist = eyes.distanceTo(aim);
 					if (dist > reach() || dist >= bestDist || blockedAbove(pos)) continue;
@@ -242,10 +285,140 @@ public class BarrelGrabModule extends Module {
 	/** Marks a container done, and the other half of a double chest with it. */
 	private void markLooted(BlockPos pos) {
 		if (pos == null || mc.level == null) return;
-		looted.add(pos.immutable());
+		long now = System.currentTimeMillis();
+		looted.put(pos.immutable(), now);
 		BlockState state = mc.level.getBlockState(pos);
 		if (state.getBlock() instanceof ChestBlock && state.getValue(ChestBlock.TYPE) != ChestType.SINGLE) {
-			looted.add(pos.relative(ChestBlock.getConnectedDirection(state)));
+			looted.put(pos.relative(ChestBlock.getConnectedDirection(state)).immutable(), now);
+		}
+		dirty = true;
+	}
+
+	// ---------------------------------------------------------------- memory
+
+	/**
+	 * Keeps the grabbed list: switches it with the server or dimension, forgets old ones and ones
+	 * that are gone, marks containers anyone else has open, and saves now and then.
+	 */
+	private void tickMemory() {
+		String key = worldKey();
+		if (key == null) return;
+		if (!key.equals(currentKey)) {
+			saveFile();
+			currentKey = key;
+			looted.clear();
+			Map<String, Long> map = saved.get(key);
+			if (map != null) {
+				for (Map.Entry<String, Long> e : map.entrySet()) {
+					BlockPos pos = parsePos(e.getKey());
+					if (pos != null && e.getValue() != null) looted.put(pos, e.getValue());
+				}
+			}
+		}
+		if (++watchTimer >= WATCH_EVERY_TICKS) {
+			watchTimer = 0;
+			long now = System.currentTimeMillis();
+			long keep = (long) (forgetAfter.get() * 3_600_000L);
+			Iterator<Map.Entry<BlockPos, Long>> it = looted.entrySet().iterator();
+			while (it.hasNext()) {
+				Map.Entry<BlockPos, Long> e = it.next();
+				BlockPos pos = e.getKey();
+				boolean old = keep > 0 && now - e.getValue() > keep;
+				boolean gone = mc.level.getChunkSource().hasChunk(pos.getX() >> 4, pos.getZ() >> 4) && !isContainerBlock(mc.level.getBlockState(pos));
+				if (old || gone) {
+					it.remove();
+					dirty = true;
+				}
+			}
+			if (markOthers.get()) watchOthers();
+		}
+		if (dirty && ++saveTimer >= 100) saveFile();
+	}
+
+	/** Marks every loaded container that's open right now: a barrel's open front, a chest or shulker's lid up. */
+	private void watchOthers() {
+		int chunks = Math.min(mc.options.renderDistance().get(), 8);
+		int cx = Mc.chunkX(mc.player.chunkPosition()), cz = Mc.chunkZ(mc.player.chunkPosition());
+		BlockPos mine = clickedPos;
+		boolean mineRecent = mine != null && System.currentTimeMillis() - clickedAt < OPEN_WINDOW_MILLIS * 3;
+		for (int dx = -chunks; dx <= chunks; dx++) {
+			for (int dz = -chunks; dz <= chunks; dz++) {
+				if (!mc.level.getChunkSource().hasChunk(cx + dx, cz + dz)) continue;
+				LevelChunk chunk = mc.level.getChunk(cx + dx, cz + dz);
+				for (BlockEntity be : chunk.getBlockEntities().values()) {
+					if (!openNow(be)) continue;
+					BlockPos pos = be.getBlockPos();
+					if (looted.containsKey(pos)) continue;
+					markLooted(pos);
+					boolean byMe = mineRecent && (pos.equals(mine) || mc.player.containerMenu != mc.player.inventoryMenu && pos.distSqr(mine) <= 1);
+					if (logOthers.get() && !byMe) ChatUtil.info("Someone opened the " + be.getBlockState().getBlock().getName().getString().toLowerCase(java.util.Locale.ROOT) + " at " + ChatUtil.coords(pos) + ": marked as grabbed");
+				}
+			}
+		}
+	}
+
+	/** Whether a container is open right now, by anyone: how it looks from outside. */
+	private static boolean openNow(BlockEntity be) {
+		if (be instanceof BarrelBlockEntity) {
+			BlockState state = be.getBlockState();
+			return state.hasProperty(BarrelBlock.OPEN) && state.getValue(BarrelBlock.OPEN);
+		}
+		if (be instanceof ChestBlockEntity chest) return chest.getOpenNess(1f) > 0;
+		if (be instanceof ShulkerBoxBlockEntity shulker) return shulker.getProgress(1f) > 0;
+		return false;
+	}
+
+	private static boolean isContainerBlock(BlockState state) {
+		return state.getBlock() instanceof BarrelBlock || state.getBlock() instanceof ChestBlock || state.getBlock() instanceof net.minecraft.world.level.block.ShulkerBoxBlock;
+	}
+
+	private String worldKey() {
+		String name = WaypointManager.currentWorld();
+		return name == null || name.isEmpty() || name.equals("unknown") ? null : name + "|" + mc.level.dimension().identifier();
+	}
+
+	private static BlockPos parsePos(String s) {
+		try {
+			String[] p = s.split(",");
+			return new BlockPos(Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2]));
+		} catch (Exception e) {
+			return null;
+		}
+	}
+
+	private static Path file() {
+		return FabricLoader.getInstance().getGameDir().resolve("femboyware").resolve("barrel-grab.json");
+	}
+
+	private void loadFile() {
+		saved = new HashMap<>();
+		Path path = file();
+		if (!Files.exists(path)) return;
+		try {
+			Map<String, Map<String, Long>> loaded = GSON.fromJson(Files.readString(path), FILE_TYPE);
+			if (loaded != null) saved = loaded;
+		} catch (Exception e) {
+			ChatUtil.info("Couldn't read Barrel Grab's grabbed list.");
+		}
+	}
+
+	private void saveFile() {
+		saveTimer = 0;
+		if (!dirty) return;
+		dirty = false;
+		if (currentKey == null) return;
+		Map<String, Long> map = new LinkedHashMap<>();
+		for (Map.Entry<BlockPos, Long> e : looted.entrySet()) {
+			BlockPos p = e.getKey();
+			map.put(p.getX() + "," + p.getY() + "," + p.getZ(), e.getValue());
+		}
+		if (map.isEmpty()) saved.remove(currentKey);
+		else saved.put(currentKey, map);
+		try {
+			Files.createDirectories(file().getParent());
+			Files.writeString(file(), GSON.toJson(saved, FILE_TYPE));
+		} catch (IOException e) {
+			ChatUtil.info("Couldn't save Barrel Grab's grabbed list.");
 		}
 	}
 
