@@ -193,11 +193,11 @@ public final class ThemeBlocks {
 				case ASTRAL -> {
 					TextureAtlasSprite sky = astralSprite(astralVariant(original));
 					if (sky == null) yield base;
-					yield new Edited(base, (side, quads) -> {
+					yield new Connected(new Edited(base, (side, quads) -> {
 						List<Object> out = new ArrayList<>(quads.size());
 						for (Object quad : quads) out.add(astral(quad, sky));
 						return out;
-					});
+					}), sky);
 				}
 				case NEON_EDGED -> {
 					Map<Direction, Object> magenta = templates(lookup.apply(named("magenta_concrete")));
@@ -217,6 +217,13 @@ public final class ThemeBlocks {
 	private static final String[] ASTRAL_TEXTURES = {"astral_void", "astral_nebula", "astral_cosmic"};
 	/** How bright Astral blocks glow of their own accord (of 15), so the nebula shows in the dark. */
 	private static final int ASTRAL_GLOW = 5;
+	/**
+	 * How many blocks the nebula picture takes to repeat. Every spot in the world has its own place
+	 * in it (see {@code connect}), so the nebula runs on from block to block and round every corner.
+	 */
+	private static final int ASTRAL_SPAN = 6;
+	/** How many blocks across one nebula sheet is: the picture, plus room for a face that starts near its edge. */
+	private static final int ASTRAL_SHEET = 8;
 
 	/**
 	 * Which nebula a block gets, from its colour on a map: greys and blacks the deep void, greens
@@ -240,11 +247,15 @@ public final class ThemeBlocks {
 		}
 	}
 
-	/** A texture spot on one sprite moved to the same spot on another. */
+	/**
+	 * A texture spot on one sprite moved to the same spot on one block's share of a nebula picture
+	 * (its top-left corner). Blocks in the world are then given their own share by {@link Connected};
+	 * this is what shows where a block is drawn with no place in the world (breaking, falling).
+	 */
 	private static long remap(long uv, TextureAtlasSprite from, TextureAtlasSprite to) {
 		float u = (UVPair.unpackU(uv) - from.getU0()) / (from.getU1() - from.getU0());
 		float v = (UVPair.unpackV(uv) - from.getV0()) / (from.getV1() - from.getV0());
-		return UVPair.pack(to.getU(Math.max(0, Math.min(1, u))), to.getV(Math.max(0, Math.min(1, v))));
+		return UVPair.pack(to.getU(Math.max(0, Math.min(1, u)) / ASTRAL_SHEET), to.getV(Math.max(0, Math.min(1, v)) / ASTRAL_SHEET));
 	}
 
 	// ---------------------------------------------------------------- snow on leaves
@@ -418,6 +429,56 @@ public final class ThemeBlocks {
 		}
 	}
 
+	// An Astral block's model: in the world, each face shows the piece of the nebula picture for where the block is.
+	private record Connected(Edited inner, TextureAtlasSprite sprite) implements net.minecraft.client.renderer.block.dispatch.BlockStateModel {
+		@Override
+		public void collectParts(RandomSource random, List<net.minecraft.client.renderer.block.dispatch.BlockStateModelPart> out) {
+			inner.collectParts(random, out);
+		}
+
+		@Override
+		public net.minecraft.client.resources.model.sprite.Material.Baked particleMaterial() {
+			return inner.particleMaterial();
+		}
+
+		@Override
+		public int materialFlags() {
+			return inner.materialFlags();
+		}
+
+		@Override
+		public void emitQuads(net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter emitter, net.minecraft.client.renderer.block.BlockAndTintGetter view, net.minecraft.core.BlockPos pos, BlockState state, RandomSource random, java.util.function.Predicate<Direction> cull) {
+			int x = pos.getX(), y = pos.getY(), z = pos.getZ();
+			emitter.pushTransform(quad -> connect(quad, x, y, z, sprite));
+			try {
+				inner.emitQuads(emitter, view, pos, state, random, cull);
+			} finally {
+				emitter.popTransform();
+			}
+		}
+	}
+
+	// One face of the Astral block at x, y, z given its piece of the nebula picture.
+	private static boolean connect(net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView quad, int x, int y, int z, TextureAtlasSprite sprite) {
+		// The world looked at along its diagonal: a spot's place in the picture is (x - z, z - y). That
+		// is one sum over the whole world, so two faces meeting at an edge agree all along it.
+		int bu = Math.floorMod(x - z, ASTRAL_SPAN), bv = Math.floorMod(z - y, ASTRAL_SPAN);
+		float minU = Float.MAX_VALUE, minV = Float.MAX_VALUE;
+		for (int i = 0; i < 4; i++) {
+			minU = Math.min(minU, bu + quad.x(i) - quad.z(i));
+			minV = Math.min(minV, bv + quad.z(i) - quad.y(i));
+		}
+		// The face moved a whole picture's worth so it starts on the sheet; the picture repeats, so it looks the same.
+		float su = (float) Math.floor(minU / ASTRAL_SPAN) * ASTRAL_SPAN, sv = (float) Math.floor(minV / ASTRAL_SPAN) * ASTRAL_SPAN;
+		for (int i = 0; i < 4; i++) {
+			float u = (bu + quad.x(i) - quad.z(i) - su) / ASTRAL_SHEET, v = (bv + quad.z(i) - quad.y(i) - sv) / ASTRAL_SHEET;
+			quad.uv(i, sprite.getU(Math.max(0, Math.min(1, u))), sprite.getV(Math.max(0, Math.min(1, v))));
+		}
+		// Every side lit like the top, so no face is darker than the one beside it
+		unshaded(quad);
+		return true;
+	}
+
 	private static final class Part implements net.minecraft.client.renderer.block.dispatch.BlockStateModelPart {
 		private final net.minecraft.client.renderer.block.dispatch.BlockStateModelPart part;
 		private final List<net.minecraft.client.resources.model.geometry.BakedQuad>[] quads;
@@ -508,6 +569,51 @@ public final class ThemeBlocks {
 		}
 	}
 
+	/** An Astral block's model: in the world, each face shows the piece of the nebula picture for where the block is. */
+	private record Connected(Edited inner, TextureAtlasSprite sprite) implements net.minecraft.client.renderer.block.model.BlockStateModel {
+		@Override
+		public void collectParts(RandomSource random, List<net.minecraft.client.renderer.block.model.BlockModelPart> out) {
+			inner.collectParts(random, out);
+		}
+
+		@Override
+		public TextureAtlasSprite particleIcon() {
+			return inner.particleIcon();
+		}
+
+		@Override
+		public void emitQuads(net.fabricmc.fabric.api.renderer.v1.mesh.QuadEmitter emitter, net.minecraft.world.level.BlockAndTintGetter view, net.minecraft.core.BlockPos pos, BlockState state, RandomSource random, java.util.function.Predicate<Direction> cull) {
+			int x = pos.getX(), y = pos.getY(), z = pos.getZ();
+			emitter.pushTransform(quad -> connect(quad, x, y, z, sprite));
+			try {
+				inner.emitQuads(emitter, view, pos, state, random, cull);
+			} finally {
+				emitter.popTransform();
+			}
+		}
+	}
+
+	/** One face of the Astral block at x, y, z given its piece of the nebula picture. */
+	private static boolean connect(net.fabricmc.fabric.api.renderer.v1.mesh.MutableQuadView quad, int x, int y, int z, TextureAtlasSprite sprite) {
+		// The world looked at along its diagonal: a spot's place in the picture is (x - z, z - y). That
+		// is one sum over the whole world, so two faces meeting at an edge agree all along it.
+		int bu = Math.floorMod(x - z, ASTRAL_SPAN), bv = Math.floorMod(z - y, ASTRAL_SPAN);
+		float minU = Float.MAX_VALUE, minV = Float.MAX_VALUE;
+		for (int i = 0; i < 4; i++) {
+			minU = Math.min(minU, bu + quad.x(i) - quad.z(i));
+			minV = Math.min(minV, bv + quad.z(i) - quad.y(i));
+		}
+		// The face moved a whole picture's worth so it starts on the sheet; the picture repeats, so it looks the same.
+		float su = (float) Math.floor(minU / ASTRAL_SPAN) * ASTRAL_SPAN, sv = (float) Math.floor(minV / ASTRAL_SPAN) * ASTRAL_SPAN;
+		for (int i = 0; i < 4; i++) {
+			float u = (bu + quad.x(i) - quad.z(i) - su) / ASTRAL_SHEET, v = (bv + quad.z(i) - quad.y(i) - sv) / ASTRAL_SHEET;
+			quad.uv(i, sprite.getU(Math.max(0, Math.min(1, u))), sprite.getV(Math.max(0, Math.min(1, v))));
+		}
+		// Every side lit like the top, so no face is darker than the one beside it
+		quad.diffuseShade(false);
+		return true;
+	}
+
 	private static final class Part implements net.minecraft.client.renderer.block.model.BlockModelPart {
 		private final net.minecraft.client.renderer.block.model.BlockModelPart part;
 		private final List<net.minecraft.client.renderer.block.model.BakedQuad>[] quads;
@@ -581,8 +687,16 @@ public final class ThemeBlocks {
 	private static net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo astralInfo(net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo m, TextureAtlasSprite sprite, int emission) {
 		return new net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo(sprite, m.layer(), m.itemRenderType(), m.itemGlintRenderType(), m.itemGlintSpecialRenderType(), -1, m.shadeDirectionOverride(), emission);
 	}
+
+	private static void unshaded(net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView quad) {
+		quad.shadeDirectionOverride(Direction.UP);
+	}
 	*///?} else if >=26.1 {
-	/*private static net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo info(net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo m, int tint, int emission) {
+	/*private static void unshaded(net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableQuadView quad) {
+		quad.diffuseShade(false);
+	}
+
+	private static net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo info(net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo m, int tint, int emission) {
 		return new net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo(m.sprite(), m.layer(), m.itemRenderType(), tint, m.shade(), emission);
 	}
 
