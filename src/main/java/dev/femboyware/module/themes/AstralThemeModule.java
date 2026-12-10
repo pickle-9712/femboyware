@@ -11,7 +11,7 @@ import net.minecraft.sounds.SoundEvents;
 
 /**
  * Astral: the world turned to space. Every solid block is twinkling nebula (deep void for stone,
- * purple, blue and rose for the rest, by their colour), the sky is the Astral void, players' armour
+ * purple or blue for the rest, by their colour), the sky is the Astral void, players' armour
  * and what they hold go void too, and everything takes a violet tint with a purple haze in the
  * distance. Its void follows Astral Armor's style and colours.
  */

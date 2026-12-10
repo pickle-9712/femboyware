@@ -214,22 +214,20 @@ public final class ThemeBlocks {
 
 	// ---------------------------------------------------------------- Astral's nebula blocks
 
-	private static final String[] ASTRAL_TEXTURES = {"astral_void", "astral_nebula", "astral_cosmic", "astral_rose"};
+	private static final String[] ASTRAL_TEXTURES = {"astral_void", "astral_nebula", "astral_cosmic"};
 	/** How bright Astral blocks glow of their own accord (of 15), so the nebula shows in the dark. */
 	private static final int ASTRAL_GLOW = 5;
 
 	/**
 	 * Which nebula a block gets, from its colour on a map: greys and blacks the deep void, greens
-	 * purple nebula, blues and purples the blue one, reds, oranges and yellows the rose one.
+	 * purple nebula with reds, oranges and yellows, blues, purples and pinks the blue one.
 	 */
 	private static int astralVariant(BlockState state) {
 		int c = state.getBlock().defaultMapColor().col;
 		float[] hsb = java.awt.Color.RGBtoHSB((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, null);
 		if (hsb[1] < 0.22f) return 0;
 		float hue = hsb[0] * 360;
-		if (hue >= 75 && hue < 170) return 1;
-		if (hue >= 170 && hue < 300) return 2;
-		return 3;
+		return hue >= 170 ? 2 : 1;
 	}
 
 	private static TextureAtlasSprite astralSprite(int variant) {
