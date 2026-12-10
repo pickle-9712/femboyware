@@ -42,32 +42,41 @@ public class PhoneScreen extends Screen {
 		}
 	}
 
-	private static final int PHONE_W = 236, PHONE_H = 480, BEZEL = 8, RADIUS = 34;
-	private static final int SCREEN_W = PHONE_W - BEZEL * 2, SCREEN_H = PHONE_H - BEZEL * 2;
-	private static final int TEXT = 0xFFFFFFFF, MUTED = 0xFF98989F, FAINT = 0xFF636369, GREEN = 0xFF30D158, RED = 0xFFFF453A, BLUE = 0xFF0A84FF;
+	static final int PHONE_W = 236, PHONE_H = 480, BEZEL = 8, RADIUS = 34;
+	static final int PHONE_SW = PHONE_W - BEZEL * 2, PHONE_SH = PHONE_H - BEZEL * 2;
+	/**
+	 * The size of the screen the apps are drawn on: the phone's, or on the laptop, the pane of the
+	 * window an app is drawn in (see {@link LaptopScreen}).
+	 */
+	int SCREEN_W = PHONE_SW, SCREEN_H = PHONE_SH;
+	/** How round the corners of an app's background are: the phone screen's, none in a laptop window. */
+	int corner = RADIUS - BEZEL;
+	/** Drawing the PC versions of the apps, on the laptop: no back buttons where a pane beside it already shows the list. */
+	boolean desktop;
+	static final int TEXT = 0xFFFFFFFF, MUTED = 0xFF98989F, FAINT = 0xFF636369, GREEN = 0xFF30D158, RED = 0xFFFF453A, BLUE = 0xFF0A84FF;
 
-	private record Hit(int x, int y, int w, int h, Runnable action) {
+	record Hit(int x, int y, int w, int h, Runnable action) {
 		boolean contains(double mx, double my) {
 			return mx >= x && mx < x + w && my >= y && my < y + h;
 		}
 	}
 
-	private final PhoneModule phone;
-	private final List<Hit> hits = new ArrayList<>();
-	private App app;
-	private String thread;
-	private int scroll;
-	private int phoneX, phoneY;
-	private long opened;
-	private String status;
-	private long statusAt;
+	final PhoneModule phone;
+	final List<Hit> hits = new ArrayList<>();
+	App app;
+	String thread;
+	int scroll;
+	int phoneX, phoneY;
+	long opened;
+	String status;
+	long statusAt;
 
 	public PhoneScreen(PhoneModule phone) {
 		super(Component.literal("Phone"));
 		this.phone = phone;
 	}
 
-	private static Identifier roblox(String name) {
+	static Identifier roblox(String name) {
 		return Identifier.fromNamespaceAndPath("femboyware", "textures/larp/roblox/" + name + ".png");
 	}
 
@@ -94,13 +103,13 @@ public class PhoneScreen extends Screen {
 	 * goes below that; on a window too small for the layout at that density, everything is shrunk
 	 * to fit instead (see {@link #scale}).
 	 */
-	private int density() {
+	int density() {
 		var window = minecraft.getWindow();
 		return Math.max(UiScale.MIN_CLEAN_DENSITY, Math.min(window.getWidth() / (PHONE_W + 80), window.getHeight() / (PHONE_H + 40)));
 	}
 
 	/** Screen pixels per layout unit over GUI scale: the density, shrunk if the layout wouldn't fit. */
-	private float scale() {
+	float scale() {
 		var window = minecraft.getWindow();
 		int density = density();
 		float fit = Math.min(1f, Math.min(window.getWidth() / (float) density / (PHONE_W + 80), window.getHeight() / (float) density / (PHONE_H + 40)));
@@ -123,7 +132,7 @@ public class PhoneScreen extends Screen {
 	 * Your skin, front on, the way the main menu shows it, in the Roblox profile's avatar spot.
 	 * Drawn in plain GUI units after the phone, clipped to the part of the screen it's scrolled into.
 	 */
-	private void drawSkin(GuiGraphics context, float scale) {
+	void drawSkin(GuiGraphics context, float scale) {
 		if (avatarBox == null || minecraft.player == null) return;
 		int top = Math.max(avatarBox[1], avatarBox[4]), bottom = Math.min(avatarBox[3], avatarBox[5]);
 		if (bottom <= top) return;
@@ -151,10 +160,10 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** How far the avatar is turned: front on, a little to the side like the main menu's. */
-	private static final float AVATAR_YAW = 25;
+	static final float AVATAR_YAW = 25;
 
 	/** Your Minecraft face (with its hat layer), {@code size} square: the Roblox app's headshot. */
-	private void face(GuiGraphics context, int x, int y, int size) {
+	void face(GuiGraphics context, int x, int y, int size) {
 		if (minecraft.player == null) return;
 		Identifier tex = minecraft.player.getSkin().body().texturePath();
 		context.blit(RenderPipelines.GUI_TEXTURED, tex, x, y, 8, 8, size, size, 8, 8, 64, 64);
@@ -162,10 +171,10 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** Where the avatar goes this frame on the canvas (x1 y1 x2 y2) and the screen's visible band (top, bottom), or null. */
-	private int[] avatarBox;
-	private Object wideModel, slimModel;
+	int[] avatarBox;
+	Object wideModel, slimModel;
 
-	private void renderScaled(GuiGraphics context, int canvasW, int canvasH, float canvasMx, float canvasMy) {
+	void renderScaled(GuiGraphics context, int canvasW, int canvasH, float canvasMx, float canvasMy) {
 		hits.clear();
 		avatarBox = null;
 		float appear = ease(Mth.clamp((System.currentTimeMillis() - opened) / 300f, 0, 1));
@@ -193,7 +202,7 @@ public class PhoneScreen extends Screen {
 		else dev.femboyware.module.hud.Spotify.release(this);
 		tickDownloads();
 		boolean dark = app != null;
-		Glass.rounded(context, 0, 0, SCREEN_W, SCREEN_H, RADIUS - BEZEL, dark ? appBackground() : 0xFF000000);
+		Glass.rounded(context, 0, 0, SCREEN_W, SCREEN_H, corner, dark ? appBackground() : 0xFF000000);
 		if (app == null) drawHome(context, mx, my);
 		else {
 			switch (app) {
@@ -235,7 +244,7 @@ public class PhoneScreen extends Screen {
 		context.pose().popMatrix();
 	}
 
-	private int appBackground() {
+	int appBackground() {
 		return switch (app) {
 			case ROBLOX -> 0xFF111216;
 			case BANK -> 0xFF0B0B10;
@@ -249,7 +258,7 @@ public class PhoneScreen extends Screen {
 		};
 	}
 
-	private void drawStatusBar(GuiGraphics context, boolean light) {
+	void drawStatusBar(GuiGraphics context, boolean light) {
 		int color = light ? TEXT : 0xFF000000;
 		String time = new SimpleDateFormat("H:mm", Locale.US).format(new Date());
 		context.drawString(font, time, 26, 12, color, false);
@@ -266,9 +275,9 @@ public class PhoneScreen extends Screen {
 
 	// ---------------------------------------------------------------- home
 
-	private void drawHome(GuiGraphics context, float mx, float my) {
+	void drawHome(GuiGraphics context, float mx, float my) {
 		// Wallpaper: a soft diagonal glow
-		roundedGradient(context, 0, 0, SCREEN_W, SCREEN_H, RADIUS - BEZEL, 0xFF2A0F3C, 0xFF0A0614);
+		roundedGradient(context, 0, 0, SCREEN_W, SCREEN_H, corner, 0xFF2A0F3C, 0xFF0A0614);
 		context.enableScissor(0, 0, SCREEN_W, SCREEN_H);
 		Glass.ellipse(context, -40, 80, 190, 320, 0x70FF5FB8);
 		Glass.ellipse(context, 50, 190, 260, 420, 0x605A6CFF);
@@ -315,7 +324,7 @@ public class PhoneScreen extends Screen {
 	 * A vertical gradient filling a rounded rectangle, drawn a pixel row at a time with the corners
 	 * cut, since the GUI can only fill square boxes with gradients.
 	 */
-	private static void roundedGradient(GuiGraphics context, int x1, int y1, int x2, int y2, int radius, int top, int bottom) {
+	static void roundedGradient(GuiGraphics context, int x1, int y1, int x2, int y2, int radius, int top, int bottom) {
 		int d = UiScale.density();
 		context.pose().pushMatrix();
 		context.pose().scale(1f / d, 1f / d);
@@ -334,12 +343,12 @@ public class PhoneScreen extends Screen {
 		context.pose().popMatrix();
 	}
 
-	private static int mix(int a, int b, float t) {
+	static int mix(int a, int b, float t) {
 		int ar = (a >> 16) & 0xFF, ag = (a >> 8) & 0xFF, ab = a & 0xFF, br = (b >> 16) & 0xFF, bg = (b >> 8) & 0xFF, bb = b & 0xFF;
 		return 0xFF000000 | Math.round(ar + (br - ar) * t) << 16 | Math.round(ag + (bg - ag) * t) << 8 | Math.round(ab + (bb - ab) * t);
 	}
 
-	private void openApp(App a) {
+	void openApp(App a) {
 		if (a == App.LEDGER) {
 			FemboyWare.getModules().get(LedgerModule.class).open();
 			return;
@@ -369,7 +378,7 @@ public class PhoneScreen extends Screen {
 		app = App.VOICE;
 	}
 
-	private void home() {
+	void home() {
 		app = null;
 		cbSheet = -1;
 		cbDetail = -1;
@@ -496,7 +505,7 @@ public class PhoneScreen extends Screen {
 		}
 	}
 
-	private static void drawCentered(GuiGraphics context, Font font, String text, float cx, float cy, float scale, int color) {
+	static void drawCentered(GuiGraphics context, Font font, String text, float cx, float cy, float scale, int color) {
 		int old = UiScale.pushDensity(Math.round(UiScale.density() * scale));
 		context.pose().pushMatrix();
 		context.pose().translate(cx, cy);
@@ -508,7 +517,7 @@ public class PhoneScreen extends Screen {
 
 	// ---------------------------------------------------------------- messages
 
-	private void drawMessages(GuiGraphics context, float mx, float my) {
+	void drawMessages(GuiGraphics context, float mx, float my) {
 		scaled(context, "Messages", 14, 38, 2f, TEXT);
 		Glass.rounded(context, 12, 62, SCREEN_W - 12, 78, 8, searchFocused ? 0xFF2C2C2E : 0xFF1C1C1E);
 		if (search.isEmpty() && !searchFocused) context.drawString(font, "Search", 22, 66, FAINT, false);
@@ -543,12 +552,14 @@ public class PhoneScreen extends Screen {
 			if (!query.isEmpty() && !last.contact().toLowerCase(Locale.ROOT).contains(query) && t.stream().noneMatch(m -> m.text().toLowerCase(Locale.ROOT).contains(query))) continue;
 			shown.add(last.contact().toLowerCase(Locale.ROOT));
 			boolean hot = mx >= 0 && mx < SCREEN_W && my >= y && my < y + 40;
-			if (hot) context.fill(0, y, SCREEN_W, y + 40, 0xFF1C1C1E);
+			if (desktop && last.contact().equals(thread)) context.fill(0, y, SCREEN_W, y + 40, BLUE);
+			else if (hot) context.fill(0, y, SCREEN_W, y + 40, 0xFF1C1C1E);
 			avatar(context, last.contact(), 12, y + 6, 28);
 			context.drawString(font, last.contact(), 48, y + 8, TEXT, false);
 			String when = ago(last.time());
-			context.drawString(font, when, SCREEN_W - 12 - font.width(when), y + 8, FAINT, false);
-			context.drawString(font, font.plainSubstrByWidth((last.mine() ? "You: " : "") + last.text(), SCREEN_W - 60), 48, y + 20, MUTED, false);
+			boolean picked = desktop && last.contact().equals(thread);
+			context.drawString(font, when, SCREEN_W - 12 - font.width(when), y + 8, picked ? 0xD0FFFFFF : FAINT, false);
+			context.drawString(font, font.plainSubstrByWidth((last.mine() ? "You: " : "") + last.text(), SCREEN_W - 60), 48, y + 20, picked ? 0xE0FFFFFF : MUTED, false);
 			context.fill(48, y + 39, SCREEN_W, y + 40, 0xFF2C2C2E);
 			String contact = last.contact();
 			hits.add(new Hit(0, y, SCREEN_W, 40, () -> openThread(contact)));
@@ -575,22 +586,22 @@ public class PhoneScreen extends Screen {
 
 	// ---------------------------------------------------------------- Discord
 
-	private static final int DC_BG = 0xFF313338, DC_SIDE = 0xFF2B2D31, DC_RAIL = 0xFF1E1F22, DC_TEXT = 0xFFDBDEE1, DC_MUTED = 0xFF949BA4, DC_BLURPLE = 0xFF5865F2;
-	private int discordServer;
-	private String discordChannel;
+	static final int DC_BG = 0xFF313338, DC_SIDE = 0xFF2B2D31, DC_RAIL = 0xFF1E1F22, DC_TEXT = 0xFFDBDEE1, DC_MUTED = 0xFF949BA4, DC_BLURPLE = 0xFF5865F2;
+	int discordServer;
+	String discordChannel;
 
-	private String discordKey() {
+	String discordKey() {
 		return PhoneModule.DISCORD_SERVERS[discordServer][0] + "/" + discordChannel;
 	}
 
-	private static int nameColor(String name) {
+	static int nameColor(String name) {
 		int[] colors = {0xFFF47B67, 0xFF3BA55C, 0xFFFAA61A, 0xFFEB459E, 0xFF5865F2, 0xFF1ABC9C, 0xFFE67E22};
 		return colors[Math.floorMod(name.hashCode(), colors.length)];
 	}
 
 	/** Discord: your servers down the left, the open server's channels, and you at the bottom. */
-	private void drawDiscord(GuiGraphics context, float mx, float my) {
-		if (discordChannel != null) {
+	void drawDiscord(GuiGraphics context, float mx, float my) {
+		if (discordChannel != null && !desktop) {
 			drawDiscordChannel(context, mx, my);
 			return;
 		}
@@ -624,7 +635,9 @@ public class PhoneScreen extends Screen {
 		for (int c = 1; c < server.length; c++) {
 			String channel = server[c], key = server[0] + "/" + channel;
 			boolean unread = phone.discordUnread(key), hot = mx >= 48 && mx < SCREEN_W - 6 && my >= y && my < y + 20;
-			if (hot) Glass.rounded(context, 48, y, SCREEN_W - 6, y + 20, 4, 0xFF35373C);
+			boolean open = desktop && channel.equals(discordChannel);
+			if (hot || open) Glass.rounded(context, 48, y, SCREEN_W - 6, y + 20, 4, open ? 0xFF404249 : 0xFF35373C);
+			if (open) unread = true;
 			context.drawString(font, "#", 56, y + 6, DC_MUTED, false);
 			context.drawString(font, channel, 66, y + 6, unread ? 0xFFFFFFFF : DC_MUTED, false);
 			if (unread) Glass.rounded(context, 44, y + 7, 48, y + 13, 2, 0xFFFFFFFF);
@@ -660,23 +673,25 @@ public class PhoneScreen extends Screen {
 		context.drawString(font, "Online", 40, by + 19, DC_MUTED, false);
 	}
 
-	private static final Identifier TELEGRAM_LOGO = Identifier.fromNamespaceAndPath("femboyware", "textures/larp/telegram.png");
-	private static final Identifier DISCORD_LOGO = Identifier.fromNamespaceAndPath("femboyware", "textures/larp/discord.png");
+	static final Identifier TELEGRAM_LOGO = Identifier.fromNamespaceAndPath("femboyware", "textures/larp/telegram.png");
+	static final Identifier DISCORD_LOGO = Identifier.fromNamespaceAndPath("femboyware", "textures/larp/discord.png");
 
 	/** Discord's logo, white, centred in a {@code size} square (on the blurple behind it). */
-	private static void appIconGlyph(GuiGraphics context, int x, int y, int size) {
+	static void appIconGlyph(GuiGraphics context, int x, int y, int size) {
 		int inset = Math.round(size * 0.14f), w = size - inset * 2;
 		context.blit(RenderPipelines.GUI_TEXTURED, DISCORD_LOGO, x + inset, y + inset, 0, 0, w, w, 128, 128, 128, 128);
 	}
 
 	/** One channel: who said what, newest at the bottom, and a box to say something. */
-	private void drawDiscordChannel(GuiGraphics context, float mx, float my) {
+	void drawDiscordChannel(GuiGraphics context, float mx, float my) {
 		String key = discordKey();
 		phone.discordRead(key);
 		context.fill(0, 30, SCREEN_W, SCREEN_H - 12, DC_BG);
 		context.fill(0, 30, SCREEN_W, 58, DC_BG);
-		context.drawString(font, "<", 10, 40, DC_MUTED, false);
-		hits.add(new Hit(0, 32, 26, 24, () -> discordChannel = null));
+		if (!desktop) {
+			context.drawString(font, "<", 10, 40, DC_MUTED, false);
+			hits.add(new Hit(0, 32, 26, 24, () -> discordChannel = null));
+		}
 		context.drawString(font, "#", 24, 40, DC_MUTED, false);
 		context.drawString(font, discordChannel, 34, 40, 0xFFFFFFFF, false);
 		String server = PhoneModule.DISCORD_SERVERS[discordServer][0];
@@ -713,10 +728,10 @@ public class PhoneScreen extends Screen {
 
 	// ---------------------------------------------------------------- Telegram
 
-	private static final int TG_BLUE = 0xFF5288C1, TG_ROW = 0xFF17212B, TG_HOT = 0xFF202B36, TG_MUTED = 0xFF7F91A4;
+	static final int TG_BLUE = 0xFF5288C1, TG_ROW = 0xFF17212B, TG_HOT = 0xFF202B36, TG_MUTED = 0xFF7F91A4;
 
 	/** Telegram's chat list: the plug, the OTC desk, ZachXBT and the rest, newest first. */
-	private void drawTelegram(GuiGraphics context, float mx, float my) {
+	void drawTelegram(GuiGraphics context, float mx, float my) {
 		context.fill(0, 30, SCREEN_W, 64, TG_ROW);
 		scaled(context, "Telegram", 14, 40, 1.6f, TEXT);
 		context.drawString(font, "Edit", SCREEN_W - 14 - font.width("Edit"), 44, TG_BLUE, false);
@@ -765,10 +780,10 @@ public class PhoneScreen extends Screen {
 
 	// ---------------------------------------------------------------- X
 
-	private static final int X_GREY = 0xFF71767B, X_LINE = 0xFF2F3336;
+	static final int X_GREY = 0xFF71767B, X_LINE = 0xFF2F3336;
 
 	/** X: ZachXBT's thread about you, once he's posted it. */
-	private void drawX(GuiGraphics context, float mx, float my) {
+	void drawX(GuiGraphics context, float mx, float my) {
 		drawCentered(context, font, "X", SCREEN_W / 2f, 44, 1.8f, TEXT);
 		context.fill(0, 58, SCREEN_W, 59, X_LINE);
 		// What's happening: click to write, Enter or Post to send it to everyone on femboyware
@@ -839,10 +854,10 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** What's being written on X, and whether its box has the cursor. */
-	private String xDraft = "";
-	private boolean xFocused;
+	String xDraft = "";
+	boolean xFocused;
 
-	private void postX() {
+	void postX() {
 		String problem = phone.postX(xDraft);
 		if (problem != null) say(problem);
 		else {
@@ -855,21 +870,21 @@ public class PhoneScreen extends Screen {
 
 	// ---------------------------------------------------------------- Spotify (the real one on your PC)
 
-	private static final int SP_GREEN = 0xFF1ED760, SP_MUTED = 0xFFB3B3B3, SP_BG = 0xFF121212, SP_ROW_HOT = 0xFF1F1F1F;
+	static final int SP_GREEN = 0xFF1ED760, SP_MUTED = 0xFFB3B3B3, SP_BG = 0xFF121212, SP_ROW_HOT = 0xFF1F1F1F;
 	/** Where the mouse was over the screen, for seeking to where the progress bar was clicked. */
-	private float spMouseX;
+	float spMouseX;
 	/** Whether the volume slider's being dragged. */
-	private boolean spVolumeDrag;
+	boolean spVolumeDrag;
 	/** Whether Now Playing is up (else the library), and the playlist that's open; each slides with its own animation. */
-	private boolean spPlayerOpen = true;
-	private float spPlayerAnim = 1, spListAnim;
-	private dev.femboyware.module.hud.SpotifyWeb.Playlist spList, spListShown;
-	private int spScroll, spListScroll, spMaxScroll, spListMaxScroll;
-	private long spLastFrame;
-	private String spStatus;
-	private long spStatusAt;
+	boolean spPlayerOpen = true;
+	float spPlayerAnim = 1, spListAnim;
+	dev.femboyware.module.hud.SpotifyWeb.Playlist spList, spListShown;
+	int spScroll, spListScroll, spMaxScroll, spListMaxScroll;
+	long spLastFrame;
+	String spStatus;
+	long spStatusAt;
 
-	private void spotifyReset() {
+	void spotifyReset() {
 		spPlayerOpen = true;
 		spPlayerAnim = 1;
 		spList = null;
@@ -880,12 +895,12 @@ public class PhoneScreen extends Screen {
 		spLastFrame = 0;
 	}
 
-	private static float smooth(float t) {
+	static float smooth(float t) {
 		return t * t * (3 - 2 * t);
 	}
 
 	/** Moves {@code from} towards {@code to} at a quarter of a second for the whole way. */
-	private static float approach(float from, float to, float dt) {
+	static float approach(float from, float to, float dt) {
 		float step = dt * 4.2f;
 		return from < to ? Math.min(to, from + step) : Math.max(to, from - step);
 	}
@@ -895,7 +910,7 @@ public class PhoneScreen extends Screen {
 	 * Now Playing sliding up over them from the mini player, like the real app. Only the layer
 	 * that's settled in place takes clicks.
 	 */
-	private void drawSpotify(GuiGraphics context, float mx, float my) {
+	void drawSpotify(GuiGraphics context, float mx, float my) {
 		long now = System.nanoTime();
 		float dt = spLastFrame == 0 ? 0 : Math.min(0.05f, (now - spLastFrame) / 1e9f);
 		spLastFrame = now;
@@ -917,7 +932,7 @@ public class PhoneScreen extends Screen {
 		}
 
 		context.enableScissor(0, 0, SCREEN_W, SCREEN_H);
-		Glass.rounded(context, 0, 0, SCREEN_W, SCREEN_H, RADIUS - BEZEL, SP_BG);
+		Glass.rounded(context, 0, 0, SCREEN_W, SCREEN_H, corner, SP_BG);
 		boolean miniShown = dev.femboyware.module.hud.Spotify.active();
 		if (player < 1) {
 			// The library, drifting left a little as a playlist slides over it
@@ -942,7 +957,7 @@ public class PhoneScreen extends Screen {
 		context.disableScissor();
 	}
 
-	private interface SpLayer {
+	interface SpLayer {
 		void draw(float mx, float my);
 	}
 
@@ -950,7 +965,7 @@ public class PhoneScreen extends Screen {
 	 * Draws one layer shifted by {@code dx, dy}. A layer that's moving (or covered) gets no hover
 	 * and no clicks: its hits are dropped.
 	 */
-	private void layer(GuiGraphics context, float dx, float dy, boolean interactive, float mx, float my, SpLayer layer) {
+	void layer(GuiGraphics context, float dx, float dy, boolean interactive, float mx, float my, SpLayer layer) {
 		int before = hits.size();
 		context.pose().pushMatrix();
 		context.pose().translate(dx, dy);
@@ -961,8 +976,8 @@ public class PhoneScreen extends Screen {
 
 	// ---- the library
 
-	private void drawSpotifyLibrary(GuiGraphics context, float mx, float my, boolean miniShown) {
-		Glass.rounded(context, 0, 0, SCREEN_W, SCREEN_H, RADIUS - BEZEL, SP_BG);
+	void drawSpotifyLibrary(GuiGraphics context, float mx, float my, boolean miniShown) {
+		Glass.rounded(context, 0, 0, SCREEN_W, SCREEN_H, corner, SP_BG);
 		// Header: your library, and a way back up to Now Playing
 		spotifyLogo(context, 14, 36, 18, SP_BG);
 		scaled(context, "Your Library", 38, 38, 1.4f, TEXT);
@@ -1016,7 +1031,7 @@ public class PhoneScreen extends Screen {
 		spMaxScroll = Math.max(0, y + spScroll - bottom + 6);
 	}
 
-	private void openSpotifyPlaylist(dev.femboyware.module.hud.SpotifyWeb.Playlist p) {
+	void openSpotifyPlaylist(dev.femboyware.module.hud.SpotifyWeb.Playlist p) {
 		spList = p;
 		spListShown = p;
 		spListScroll = 0;
@@ -1024,7 +1039,7 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** Setting up for the first time: make a Spotify app, then paste its Client ID. */
-	private void drawSpotifyConnect(GuiGraphics context, float mx, float my, int y) {
+	void drawSpotifyConnect(GuiGraphics context, float mx, float my, int y) {
 		Glass.rounded(context, 12, y, SCREEN_W - 12, y + 230, 12, 0xFF1E1E1E);
 		context.drawString(font, "Connect your Spotify", 22, y + 12, TEXT, false);
 		String[] steps = {
@@ -1056,13 +1071,13 @@ public class PhoneScreen extends Screen {
 		pill(context, "Paste Client ID", 22, ly + 34, SCREEN_W - 44, mx, my, this::pasteSpotifyClientId);
 	}
 
-	private void pasteSpotifyClientId() {
+	void pasteSpotifyClientId() {
 		if (dev.femboyware.module.hud.SpotifyWeb.setClientId(minecraft.keyboardHandler.getClipboard())) say("Client ID saved");
 		else say("Copy the Client ID first (32 letters and numbers)");
 	}
 
 	/** A rounded green button; {@code action} null draws it greyed out. */
-	private void pill(GuiGraphics context, String label, int x, int y, int w, float mx, float my, Runnable action) {
+	void pill(GuiGraphics context, String label, int x, int y, int w, float mx, float my, Runnable action) {
 		boolean hot = action != null && mx >= x && mx < x + w && my >= y && my < y + 24;
 		Glass.rounded(context, x, y, x + w, y + 24, 12, action == null ? 0xFF2A2A2A : hot ? 0xFF3BE477 : SP_GREEN);
 		context.drawString(font, label, x + (w - font.width(label)) / 2, y + 8, action == null ? SP_MUTED : 0xFF000000, false);
@@ -1070,7 +1085,7 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** A playlist's cover, or Liked Songs' purple heart. */
-	private void playlistCover(GuiGraphics context, dev.femboyware.module.hud.SpotifyWeb.Playlist p, int x, int y, int size) {
+	void playlistCover(GuiGraphics context, dev.femboyware.module.hud.SpotifyWeb.Playlist p, int x, int y, int size) {
 		if (p.id().equals(dev.femboyware.module.hud.SpotifyWeb.LIKED)) {
 			roundedGradient(context, x, y, x + size, y + size, 3, 0xFF4B1CF2, 0xFF8FC9C0);
 			drawCentered(context, font, "♥", x + size / 2f, y + size / 2f + 0.5f, size / 18f, TEXT);
@@ -1088,8 +1103,8 @@ public class PhoneScreen extends Screen {
 
 	// ---- a playlist
 
-	private void drawSpotifyPlaylist(GuiGraphics context, float mx, float my, dev.femboyware.module.hud.SpotifyWeb.Playlist p, boolean miniShown) {
-		Glass.rounded(context, 0, 0, SCREEN_W, SCREEN_H, RADIUS - BEZEL, SP_BG);
+	void drawSpotifyPlaylist(GuiGraphics context, float mx, float my, dev.femboyware.module.hud.SpotifyWeb.Playlist p, boolean miniShown) {
+		Glass.rounded(context, 0, 0, SCREEN_W, SCREEN_H, corner, SP_BG);
 		int bottom = SCREEN_H - (miniShown ? 70 : 20);
 		context.enableScissor(0, 30, SCREEN_W, bottom);
 		int y = -spListScroll;
@@ -1146,7 +1161,7 @@ public class PhoneScreen extends Screen {
 	// ---- the mini player
 
 	/** The bar at the bottom while something's playing: tap it for Now Playing. {@code shown} fades it as it rises. */
-	private void drawSpotifyMini(GuiGraphics context, float mx, float my, float shown) {
+	void drawSpotifyMini(GuiGraphics context, float mx, float my, float shown) {
 		int x1 = 8, x2 = SCREEN_W - 8, y1 = SCREEN_H - 66, y2 = SCREEN_H - 24;
 		int alpha = Math.round(255 * shown);
 		if (alpha < 8) return;
@@ -1181,14 +1196,16 @@ public class PhoneScreen extends Screen {
 	// ---- Now Playing
 
 	/** Spotify's now playing: the art, the song, a bar to seek with, and the controls, all on the real app. */
-	private void drawSpotifyPlayer(GuiGraphics context, float mx, float my) {
+	void drawSpotifyPlayer(GuiGraphics context, float mx, float my) {
 		spMouseX = mx;
 		boolean active = dev.femboyware.module.hud.Spotify.active();
-		roundedGradient(context, 0, 0, SCREEN_W, SCREEN_H, RADIUS - BEZEL, active ? dev.femboyware.module.hud.Spotify.artColor() : 0xFF1A1A1A, SP_BG);
+		roundedGradient(context, 0, 0, SCREEN_W, SCREEN_H, corner, active ? dev.femboyware.module.hud.Spotify.artColor() : 0xFF1A1A1A, SP_BG);
 		// Down to the library
-		boolean hotDown = mx >= 6 && mx < 34 && my >= 30 && my < 56;
-		chevronDown(context, 20, 42, hotDown ? TEXT : 0xE0FFFFFF);
-		hits.add(new Hit(6, 30, 28, 26, () -> spPlayerOpen = false));
+		if (!desktop) {
+			boolean hotDown = mx >= 6 && mx < 34 && my >= 30 && my < 56;
+			chevronDown(context, 20, 42, hotDown ? TEXT : 0xE0FFFFFF);
+			hits.add(new Hit(6, 30, 28, 26, () -> spPlayerOpen = false));
+		}
 		if (!active) {
 			int logo = 64;
 			spotifyLogo(context, (SCREEN_W - logo) / 2, 120, logo, SP_BG);
@@ -1222,7 +1239,7 @@ public class PhoneScreen extends Screen {
 			context.drawString(font, shown, (SCREEN_W - font.width(shown)) / 2, 46, TEXT, false);
 		}
 		// The album art
-		int art = SCREEN_W - 40, ax = 20, ay = 64;
+		int art = Math.min(SCREEN_W - 40, SCREEN_H - 250), ax = (SCREEN_W - art) / 2, ay = 64;
 		Glass.draw(context, ax, ay, ax + art, ay + art, 4, 0x60000000, true);
 		if (dev.femboyware.module.hud.Spotify.prepareArt()) {
 			int n = dev.femboyware.module.hud.Spotify.artSize();
@@ -1307,7 +1324,7 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** A small speaker with {@code waves} sound waves (0 to 2), its middle at ({@code x}, {@code y}). */
-	private static void speaker(GuiGraphics context, int x, int y, int waves, int color) {
+	static void speaker(GuiGraphics context, int x, int y, int waves, int color) {
 		context.fill(x, y - 1, x + 2, y + 2, color);
 		context.fill(x + 2, y - 2, x + 3, y + 3, color);
 		context.fill(x + 3, y - 3, x + 4, y + 4, color);
@@ -1320,7 +1337,7 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** A "<", drawn in screen pixels so it's smooth. */
-	private static void chevronLeft(GuiGraphics context, int cx, int cy, int color) {
+	static void chevronLeft(GuiGraphics context, int cx, int cy, int color) {
 		int d = UiScale.density();
 		context.pose().pushMatrix();
 		context.pose().scale(1f / d, 1f / d);
@@ -1335,7 +1352,7 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** A "v" pointing down, drawn in screen pixels so it's smooth. */
-	private static void chevronDown(GuiGraphics context, int cx, int cy, int color) {
+	static void chevronDown(GuiGraphics context, int cx, int cy, int color) {
 		int d = UiScale.density();
 		context.pose().pushMatrix();
 		context.pose().scale(1f / d, 1f / d);
@@ -1348,18 +1365,18 @@ public class PhoneScreen extends Screen {
 		context.pose().popMatrix();
 	}
 
-	private String fitText(String text, int width) {
+	String fitText(String text, int width) {
 		if (font.width(text) <= width) return text;
 		return font.plainSubstrByWidth(text, width - font.width("...")) + "...";
 	}
 
-	private static String clock(double seconds) {
+	static String clock(double seconds) {
 		int total = (int) seconds;
 		return String.format(Locale.ROOT, "%d:%02d", total / 60, total % 60);
 	}
 
 	/** A solid triangle {@code w} wide and {@code h} tall, pointing right or left, drawn in screen pixels so it's smooth. */
-	private static void triangle(GuiGraphics context, int x, int y, int w, int h, boolean right, int color) {
+	static void triangle(GuiGraphics context, int x, int y, int w, int h, boolean right, int color) {
 		int d = UiScale.density();
 		context.pose().pushMatrix();
 		context.pose().scale(1f / d, 1f / d);
@@ -1397,13 +1414,13 @@ public class PhoneScreen extends Screen {
 
 	// ---------------------------------------------------------------- Messages search
 
-	private String search = "";
-	private boolean searchFocused;
+	String search = "";
+	boolean searchFocused;
 
 	// ---------------------------------------------------------------- Camera
 
 	/** The camera: a shutter that takes a real screenshot, the paparazzi switch, and your photos. */
-	private void drawCamera(GuiGraphics context, float mx, float my) {
+	void drawCamera(GuiGraphics context, float mx, float my) {
 		context.fill(0, 30, SCREEN_W, SCREEN_H - 12, 0xFF000000);
 		// The viewfinder: what the camera sees is the world behind the phone
 		Glass.rounded(context, 10, 40, SCREEN_W - 10, 300, 12, 0xFF101012);
@@ -1454,11 +1471,11 @@ public class PhoneScreen extends Screen {
 	// ---------------------------------------------------------------- Shopify
 
 	/** The price typed for selling what's in your hand, and whether its box has the cursor. */
-	private String sellPrice = "";
-	private boolean priceFocused;
+	String sellPrice = "";
+	boolean priceFocused;
 
 	/** Your DonutSMP auction sales, a box to sell what you're holding, and the API key. */
-	private void drawShopify(GuiGraphics context, float mx, float my) {
+	void drawShopify(GuiGraphics context, float mx, float my) {
 		scaled(context, "Shopify", 14, 38, 2f, TEXT);
 		int y = 64;
 		// Takings
@@ -1541,20 +1558,20 @@ public class PhoneScreen extends Screen {
 		}
 	}
 
-	private record ItemStackView(String label, boolean empty) {}
+	record ItemStackView(String label, boolean empty) {}
 
-	private ItemStackView held() {
+	ItemStackView held() {
 		if (minecraft.player == null || minecraft.player.getMainHandItem().isEmpty()) return new ItemStackView("Hold the item you want to sell", true);
 		var stack = minecraft.player.getMainHandItem();
 		return new ItemStackView((stack.getCount() > 1 ? stack.getCount() + "x " : "") + stack.getHoverName().getString(), false);
 	}
 
-	private void sell() {
+	void sell() {
 		say(phone.sellHand(sellPrice));
 		priceFocused = false;
 	}
 
-	private void button(GuiGraphics context, String label, int x, int y, int w, float mx, float my, Runnable action) {
+	void button(GuiGraphics context, String label, int x, int y, int w, float mx, float my, Runnable action) {
 		boolean hot = mx >= x && mx < x + w && my >= y && my < y + 20;
 		Glass.rounded(context, x, y, x + w, y + 20, 10, hot ? 0xFFA8D25A : 0xFF95BF47);
 		context.drawString(font, label, x + (w - font.width(label)) / 2, y + 6, 0xFF0B1A05, false);
@@ -1564,7 +1581,7 @@ public class PhoneScreen extends Screen {
 	// ---------------------------------------------------------------- Valet
 
 	/** Your cars: have one brought round, get in, or send one away. */
-	private void drawValet(GuiGraphics context, float mx, float my) {
+	void drawValet(GuiGraphics context, float mx, float my) {
 		var cars = FemboyWare.getModules().get(CarsModule.class);
 		scaled(context, "Valet", 14, 38, 2f, TEXT);
 		context.drawString(font, "Your cars, brought round", 14, 60, MUTED, false);
@@ -1597,13 +1614,13 @@ public class PhoneScreen extends Screen {
 
 	// ---------------------------------------------------------------- TV remote
 
-	private static final int PINK = 0xFFE0559A, PINK_HOT = 0xFFF06AAE, GREY_BUTTON = 0xFF2C2C30, GREY_HOT = 0xFF3A3A40;
-	private List<java.nio.file.Path> tvFiles = List.of();
-	private long tvFilesAt;
-	private int tvScroll;
+	static final int PINK = 0xFFE0559A, PINK_HOT = 0xFFF06AAE, GREY_BUTTON = 0xFF2C2C30, GREY_HOT = 0xFF3A3A40;
+	List<java.nio.file.Path> tvFiles = List.of();
+	long tvFilesAt;
+	int tvScroll;
 
 	/** The TV remote: what's on, play and skip, mirror TikTok, put the TV out or away, volume, and your videos to pick from. */
-	private void drawTv(GuiGraphics context, float mx, float my) {
+	void drawTv(GuiGraphics context, float mx, float my) {
 		TvModule tv = FemboyWare.getModules().get(TvModule.class);
 		scaled(context, "TV", 14, 38, 2f, TEXT);
 		context.drawString(font, font.plainSubstrByWidth(tv.status(), SCREEN_W - 28), 14, 60, MUTED, false);
@@ -1707,10 +1724,10 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** What's typed in the TV's address bar. */
-	private String tvUrl = "";
-	private boolean tvUrlFocused;
+	String tvUrl = "";
+	boolean tvUrlFocused;
 
-	private void tvGo() {
+	void tvGo() {
 		String problem = FemboyWare.getModules().get(TvModule.class).remoteBrowse(tvUrl);
 		if (problem != null) say(problem);
 		else {
@@ -1719,11 +1736,11 @@ public class PhoneScreen extends Screen {
 		}
 	}
 
-	private void sayIf(String problem) {
+	void sayIf(String problem) {
 		if (problem != null) say(problem);
 	}
 
-	private void tvButton(GuiGraphics context, String label, int x, int y, int w, float mx, float my, boolean pink, Runnable action) {
+	void tvButton(GuiGraphics context, String label, int x, int y, int w, float mx, float my, boolean pink, Runnable action) {
 		boolean hot = mx >= x && mx < x + w && my >= y && my < y + 20;
 		Glass.rounded(context, x, y, x + w, y + 20, 10, pink ? (hot ? PINK_HOT : PINK) : (hot ? GREY_HOT : GREY_BUTTON));
 		context.drawString(font, label, x + (w - font.width(label)) / 2, y + 6, TEXT, false);
@@ -1733,12 +1750,12 @@ public class PhoneScreen extends Screen {
 		}));
 	}
 
-	private static String orDone(String problem, String done) {
+	static String orDone(String problem, String done) {
 		return problem == null ? done : problem;
 	}
 
 	/** A car's card: its name, a line about it, and buttons to bring it round or get in. */
-	private int valetCard(GuiGraphics context, String name, String about, int y, float mx, float my, Runnable bring, Runnable getIn) {
+	int valetCard(GuiGraphics context, String name, String about, int y, float mx, float my, Runnable bring, Runnable getIn) {
 		Glass.rounded(context, 12, y, SCREEN_W - 12, y + 74, 12, 0xFF1C1C1E);
 		context.drawString(font, name, 22, y + 8, TEXT, false);
 		int line = y + 20;
@@ -1752,7 +1769,7 @@ public class PhoneScreen extends Screen {
 		return y + 74;
 	}
 
-	private void valetButton(GuiGraphics context, String label, int x, int y, int w, float mx, float my, Runnable action) {
+	void valetButton(GuiGraphics context, String label, int x, int y, int w, float mx, float my, Runnable action) {
 		boolean hot = mx >= x && mx < x + w && my >= y && my < y + 20;
 		Glass.rounded(context, x, y, x + w, y + 20, 10, hot ? 0xFFE0BC64 : 0xFFC9A14A);
 		context.drawString(font, label, x + (w - font.width(label)) / 2, y + 6, 0xFF141210, false);
@@ -1760,20 +1777,21 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** What's being typed in the open thread. */
-	private String draft = "";
-	private static final int GREEN_DOT = 0xFF30D158;
+	String draft = "";
+	static final int GREEN_DOT = 0xFF30D158;
 
-	private void openThread(String contact) {
+	void openThread(String contact) {
 		thread = contact;
 		draft = "";
+		searchFocused = false;
 	}
 
 	/** Whether typed keys go into a message box right now. */
-	private boolean typing() {
+	boolean typing() {
 		return (app == App.MESSAGES || app == App.TELEGRAM) && thread != null || app == App.DISCORD && discordChannel != null;
 	}
 
-	private void sendDraft() {
+	void sendDraft() {
 		if (app == App.DISCORD) {
 			if (discordChannel == null || draft.isBlank()) return;
 			String problem = phone.discordSend(discordKey(), draft);
@@ -1814,7 +1832,7 @@ public class PhoneScreen extends Screen {
 			if (xDraft.length() < dev.femboyware.manager.PhoneLink.MAX_TEXT) xDraft += input.codepointAsString();
 			return true;
 		}
-		if (app == App.MESSAGES && thread == null && searchFocused && input.isAllowedChatCharacter()) {
+		if (app == App.MESSAGES && (thread == null || desktop) && searchFocused && input.isAllowedChatCharacter()) {
 			if (search.length() < 30) search += input.codepointAsString();
 			return true;
 		}
@@ -1835,19 +1853,19 @@ public class PhoneScreen extends Screen {
 		return super.charTyped(input);
 	}
 
-	private void drawThread(GuiGraphics context, float mx, float my) {
+	void drawThread(GuiGraphics context, float mx, float my) {
 		// Header: back, their picture and name
 		boolean tg = app == App.TELEGRAM;
 		int accent = tg ? TG_BLUE : BLUE;
 		context.fill(0, 30, SCREEN_W, 72, tg ? TG_ROW : 0xFF161618);
-		context.drawString(font, "< Back", 10, 46, accent, false);
+		if (!desktop) context.drawString(font, "< Back", 10, 46, accent, false);
 		boolean real = phone.isReal(thread);
 		String name = PhoneModule.shownName(thread);
 		if (tg && !real) {
 			String seen = thread.equals("ZachXBT") ? "online" : "last seen recently";
 			context.drawString(font, seen, SCREEN_W - 10 - font.width(seen), 46, thread.equals("ZachXBT") ? TG_BLUE : TG_MUTED, false);
 		}
-		hits.add(new Hit(0, 36, 56, 26, () -> thread = null));
+		if (!desktop) hits.add(new Hit(0, 36, 56, 26, () -> thread = null));
 		avatar(context, name, SCREEN_W / 2 - 12, 32, 24);
 		context.drawString(font, name, (SCREEN_W - font.width(name)) / 2, 59, TEXT, false);
 		if (real) {
@@ -1864,7 +1882,7 @@ public class PhoneScreen extends Screen {
 		int y = bottom;
 		for (int i = messages.size() - 1; i >= 0 && y > 80; i--) {
 			Message m = messages.get(i);
-			List<FormattedCharSequence> lines = font.split(Component.literal(m.text()), 132);
+			List<FormattedCharSequence> lines = font.split(Component.literal(m.text()), Math.max(132, SCREEN_W * 55 / 100));
 			int width = 0;
 			for (FormattedCharSequence line : lines) width = Math.max(width, font.width(line));
 			int h = lines.size() * 10 + 8;
@@ -1895,7 +1913,7 @@ public class PhoneScreen extends Screen {
 		hits.add(new Hit(SCREEN_W - 34, SCREEN_H - 40, 22, 20, this::sendDraft));
 	}
 
-	private void avatar(GuiGraphics context, String name, int x, int y, int size) {
+	void avatar(GuiGraphics context, String name, int x, int y, int size) {
 		int[] colors = {0xFF5E5CE6, 0xFFFF9F0A, 0xFF30D158, 0xFFFF375F, 0xFF64D2FF, 0xFFBF5AF2, 0xFFFFD60A};
 		int color = colors[Math.floorMod(name.hashCode(), colors.length)];
 		Glass.rounded(context, x, y, x + size, y + size, size / 2, color);
@@ -1905,7 +1923,7 @@ public class PhoneScreen extends Screen {
 
 	// ---------------------------------------------------------------- bank
 
-	private void drawBank(GuiGraphics context, float mx, float my) {
+	void drawBank(GuiGraphics context, float mx, float my) {
 		String name = minecraft.player != null ? minecraft.player.getGameProfile().name() : "you";
 		context.drawString(font, "Good evening,", 16, 38, MUTED, false);
 		scaled(context, name, 16, 50, 1.5f, TEXT);
@@ -1953,11 +1971,11 @@ public class PhoneScreen extends Screen {
 
 	// ---------------------------------------------------------------- wire transfers to other femboyware users
 
-	private boolean wiring;
-	private String wireTo;
-	private String wireAmount = "";
+	boolean wiring;
+	String wireTo;
+	String wireAmount = "";
 
-	private void openWire() {
+	void openWire() {
 		if (FbiRaidModule.assetsFrozen()) {
 			say("Account frozen by the DOJ");
 			return;
@@ -1967,7 +1985,7 @@ public class PhoneScreen extends Screen {
 		wireAmount = "";
 	}
 
-	private void sendWire() {
+	void sendWire() {
 		if (wireTo == null) {
 			say("Pick who to send it to");
 			return;
@@ -1983,7 +2001,7 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** The send sheet: who (anyone online with femboyware), how much, and send. */
-	private void drawWire(GuiGraphics context, float mx, float my) {
+	void drawWire(GuiGraphics context, float mx, float my) {
 		context.fill(0, 30, SCREEN_W, SCREEN_H, 0xA0000000);
 		// Taps outside the sheet don't reach the bank under it
 		hits.add(new Hit(0, 30, SCREEN_W, SCREEN_H - 30, () -> { }));
@@ -2033,17 +2051,17 @@ public class PhoneScreen extends Screen {
 
 	// ---------------------------------------------------------------- pump.fun
 
-	private static final int PF_BG = 0xFF15161B, PF_PANEL = 0xFF1F2128, PF_GREEN = 0xFF86EFAC, PF_MUTED = 0xFF8B8F9A, PF_RED = 0xFFF87171;
+	static final int PF_BG = 0xFF15161B, PF_PANEL = 0xFF1F2128, PF_GREEN = 0xFF86EFAC, PF_MUTED = 0xFF8B8F9A, PF_RED = 0xFFF87171;
 
 	/** Dollars short: $4.2K, $1.3M. */
-	private static String shortUsd(double v) {
+	static String shortUsd(double v) {
 		if (v >= 1_000_000) return String.format(Locale.US, "$%.2fM", v / 1_000_000);
 		if (v >= 1_000) return String.format(Locale.US, "$%.1fK", v / 1_000);
 		return String.format(Locale.US, "$%.0f", v);
 	}
 
 	/** pump.fun: launch meme coins, watch them climb, and rug them for the bag. */
-	private void drawPump(GuiGraphics context, float mx, float my) {
+	void drawPump(GuiGraphics context, float mx, float my) {
 		long now = System.currentTimeMillis();
 		context.fill(0, 30, SCREEN_W, SCREEN_H - 12, PF_BG);
 		pumpLogo(context, 14, 37, 16);
@@ -2095,7 +2113,7 @@ public class PhoneScreen extends Screen {
 		}
 	}
 
-	private void rugPull(PumpFun.Coin coin) {
+	void rugPull(PumpFun.Coin coin) {
 		if (FbiRaidModule.assetsFrozen()) {
 			say("Your accounts are frozen");
 			return;
@@ -2106,13 +2124,13 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** The coin's picture: its colour with its ticker's first letter. */
-	private void coinImage(GuiGraphics context, PumpFun.Coin coin, int x, int y, int size) {
+	void coinImage(GuiGraphics context, PumpFun.Coin coin, int x, int y, int size) {
 		Glass.rounded(context, x, y, x + size, y + size, 6, coin.color);
 		drawCentered(context, font, coin.ticker.substring(0, 1), x + size / 2f, y + size / 2f + 0.5f, size / 16f, 0xFF0B0C0F);
 	}
 
 	/** A little chart of the coin's market cap from launch to now: up, and a cliff if it's been rugged. */
-	private void sparkline(GuiGraphics context, PumpFun.Coin coin, int x1, int y1, int x2, int y2, long now) {
+	void sparkline(GuiGraphics context, PumpFun.Coin coin, int x1, int y1, int x2, int y2, long now) {
 		int n = x2 - x1;
 		double[] v = new double[n];
 		double min = Double.MAX_VALUE, max = 0;
@@ -2132,7 +2150,7 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** pump.fun's pill: half green, half white, on its side. */
-	private static void pumpLogo(GuiGraphics context, int x, int y, int size) {
+	static void pumpLogo(GuiGraphics context, int x, int y, int size) {
 		context.pose().pushMatrix();
 		context.pose().translate(x + size / 2f, y + size / 2f);
 		context.pose().rotate(-0.8f);
@@ -2149,7 +2167,7 @@ public class PhoneScreen extends Screen {
 	 * in, a made-up line ending at {@code now} (a different one per range). Hovering over it shows the
 	 * value at that point.
 	 */
-	private void drawChart(GuiGraphics context, int x1, int y1, int x2, int y2, int color, double[] values, double now, int range, float mx, float my) {
+	void drawChart(GuiGraphics context, int x1, int y1, int x2, int y2, int color, double[] values, double now, int range, float mx, float my) {
 		if (values == null || values.length < 2) values = madeUpSeries(now, range);
 		double min = Double.MAX_VALUE, max = -Double.MAX_VALUE;
 		for (double v : values) {
@@ -2188,14 +2206,14 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** {@code values} at {@code t} (0 is the first, 1 the last), between points in a straight line. */
-	private static double sample(double[] values, double t) {
+	static double sample(double[] values, double t) {
 		double at = t * (values.length - 1);
 		int i = Math.min(values.length - 2, (int) at);
 		return values[i] + (values[i + 1] - values[i]) * (at - i);
 	}
 
 	/** A believable wander ending at {@code now}, the same every time for a range. */
-	private static double[] madeUpSeries(double now, int range) {
+	static double[] madeUpSeries(double now, int range) {
 		java.util.Random random = new java.util.Random(99 + range * 7919L);
 		double[] walk = new double[160];
 		double v = 0, lo = 0, hi = 0;
@@ -2212,19 +2230,19 @@ public class PhoneScreen extends Screen {
 
 	// ---------------------------------------------------------------- Coinbase
 
-	private static final int CB_BG = 0xFF0A0B0D, CB_BLUE = 0xFF0052FF, CB_PANEL = 0xFF16181D, CB_MUTED = 0xFF8A919E, CB_LINE = 0xFF1E2025;
+	static final int CB_BG = 0xFF0A0B0D, CB_BLUE = 0xFF0052FF, CB_PANEL = 0xFF16181D, CB_MUTED = 0xFF8A919E, CB_LINE = 0xFF1E2025;
 	/** What you hold: ticker, name, amount, a rough price, its icon colour, and how far it wobbles. */
-	private static final Object[][] COINS = {
+	static final Object[][] COINS = {
 		{"BTC", "Bitcoin", 41.72, 97_400.0, 0xFFF7931A, 0.018},
 		{"ETH", "Ethereum", 612.4, 3_480.0, 0xFF627EEA, 0.024},
 		{"SOL", "Solana", 9_400.0, 182.0, 0xFF9945FF, 0.035},
 		{"DOGE", "Dogecoin", 2_100_000.0, 0.31, 0xFFC2A633, 0.05},
 		{"USDC", "USD Coin", 1_250_000.0, 1.0, 0xFF2775CA, 0.0}};
-	private static final String[] CB_RANGES = {"1H", "1D", "1W", "1M", "1Y", "ALL"};
-	private int cbRange = 1;
+	static final String[] CB_RANGES = {"1H", "1D", "1W", "1M", "1Y", "ALL"};
+	int cbRange = 1;
 
 	/** A coin's price right now: the real one from Coinbase, or until that's in, its rough price drifting a little. */
-	private static double coinPrice(Object[] coin) {
+	static double coinPrice(Object[] coin) {
 		double real = CoinbaseMarket.price((String) coin[0]);
 		if (!Double.isNaN(real)) return real;
 		double t = System.currentTimeMillis() / 1000.0, wobble = (double) coin[5];
@@ -2233,7 +2251,7 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** How much a coin's up (or down) today, as a fraction. */
-	private static double coinChange(Object[] coin) {
+	static double coinChange(Object[] coin) {
 		double real = CoinbaseMarket.change((String) coin[0]);
 		if (!Double.isNaN(real)) return real;
 		double wobble = (double) coin[5];
@@ -2241,37 +2259,37 @@ public class PhoneScreen extends Screen {
 		return wobble * 1.4 * Math.sin(System.currentTimeMillis() / 90_000.0 + ((String) coin[0]).hashCode()) + wobble * 0.6;
 	}
 
-	private double coinbaseTotal() {
+	double coinbaseTotal() {
 		double total = 0;
 		for (Object[] coin : COINS) total += held(coin) * coinPrice(coin);
 		return total;
 	}
 
-	private double held(Object[] coin) {
+	double held(Object[] coin) {
 		return phone.coinbaseAmount((String) coin[0]);
 	}
 
 	/** Which sheet is open over Coinbase (0 buy, 1 sell, 2 send, 3 receive; -1 none), on which coin, and the amount typed. */
-	private int cbSheet = -1, cbCoin;
-	private String cbAmount = "";
+	int cbSheet = -1, cbCoin;
+	String cbAmount = "";
 
 	/** The coin whose page is open over Coinbase's home, or -1. */
-	private int cbDetail = -1;
+	int cbDetail = -1;
 
-	private record CbActivity(String ticker, String kind, double units, double usd, long time) {
+	record CbActivity(String ticker, String kind, double units, double usd, long time) {
 	}
 
 	/** What you've done on Coinbase this session, newest first. */
-	private static final java.util.ArrayDeque<CbActivity> CB_ACTIVITY = new java.util.ArrayDeque<>();
-	private static final String[] CB_RANGE_NAMES = {"past hour", "past day", "past week", "past month", "past year", "all time"};
+	static final java.util.ArrayDeque<CbActivity> CB_ACTIVITY = new java.util.ArrayDeque<>();
+	static final String[] CB_RANGE_NAMES = {"past hour", "past day", "past week", "past month", "past year", "all time"};
 
-	private static void activity(String ticker, String kind, double units, double usd) {
+	static void activity(String ticker, String kind, double units, double usd) {
 		CB_ACTIVITY.addFirst(new CbActivity(ticker, kind, units, usd, System.currentTimeMillis()));
 		while (CB_ACTIVITY.size() > 40) CB_ACTIVITY.removeLast();
 	}
 
 	/** Your whole balance over a range, from each coin's real chart (coins without one held at today's price); null until any are in. */
-	private double[] portfolioSeries(int range) {
+	double[] portfolioSeries(int range) {
 		int n = 160;
 		double[] sum = new double[n];
 		boolean any = false;
@@ -2285,7 +2303,7 @@ public class PhoneScreen extends Screen {
 		return any ? sum : null;
 	}
 
-	private void coinIcon(GuiGraphics context, Object[] coin, int x, int y, int size) {
+	void coinIcon(GuiGraphics context, Object[] coin, int x, int y, int size) {
 		if (coin[0].equals("BTC")) {
 			context.blit(RenderPipelines.GUI_TEXTURED, dev.femboyware.module.render.EmotesModule.BTC, x, y, 0, 0, size, size, 64, 64, 64, 64);
 			return;
@@ -2295,7 +2313,7 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** The time ranges under a chart. */
-	private void drawRanges(GuiGraphics context, int y) {
+	void drawRanges(GuiGraphics context, int y) {
 		int rw = (SCREEN_W - 28) / CB_RANGES.length;
 		for (int i = 0; i < CB_RANGES.length; i++) {
 			int rx = 14 + i * rw;
@@ -2307,14 +2325,16 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** A coin's page: its price and chart, what you hold, buy/sell/send/receive, and what you've done with it. */
-	private void drawCoinPage(GuiGraphics context, float mx, float my, int index) {
+	void drawCoinPage(GuiGraphics context, float mx, float my, int index) {
 		Object[] coin = COINS[index];
 		String ticker = (String) coin[0];
 		boolean frozen = FbiRaidModule.assetsFrozen();
 		// Back, and the coin
-		boolean hotBack = mx >= 6 && mx < 34 && my >= 34 && my < 58;
-		chevronLeft(context, 18, 46, hotBack ? TEXT : CB_MUTED);
-		hits.add(new Hit(6, 34, 28, 24, () -> cbDetail = -1));
+		if (!desktop) {
+			boolean hotBack = mx >= 6 && mx < 34 && my >= 34 && my < 58;
+			chevronLeft(context, 18, 46, hotBack ? TEXT : CB_MUTED);
+			hits.add(new Hit(6, 34, 28, 24, () -> cbDetail = -1));
+		}
 		String name = (String) coin[1];
 		int nw = 18 + font.width(name);
 		coinIcon(context, coin, (SCREEN_W - nw) / 2, 38, 14);
@@ -2386,14 +2406,14 @@ public class PhoneScreen extends Screen {
 		}
 	}
 
-	private void openSheet(int action, int coin) {
+	void openSheet(int action, int coin) {
 		cbSheet = action;
 		cbCoin = coin;
 		cbAmount = "";
 	}
 
 	/** Does the sheet's action with the made-up money; returns what happened. */
-	private String coinbaseConfirm() {
+	String coinbaseConfirm() {
 		Object[] coin = COINS[cbCoin];
 		String ticker = (String) coin[0];
 		double price = coinPrice(coin);
@@ -2432,12 +2452,12 @@ public class PhoneScreen extends Screen {
 		}
 	}
 
-	private static String amountText(double units) {
+	static String amountText(double units) {
 		return units >= 1000 ? String.format(Locale.US, "%,.0f", units) : units >= 1 ? String.format(Locale.US, "%,.4f", units) : String.format(Locale.US, "%.6f", units);
 	}
 
 	/** Your deposit address for a coin: made up, but the same every time. */
-	private String address(Object[] coin) {
+	String address(Object[] coin) {
 		String ticker = (String) coin[0];
 		long seed = (phone.selfName() + ticker).hashCode() * 0x9E3779B97F4A7C15L;
 		String hex = Long.toHexString(seed) + Long.toHexString(seed * 31 + 7);
@@ -2450,8 +2470,9 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** The sheet over Coinbase: pick a coin, type an amount in dollars, confirm. Receive shows your address. */
-	private void drawCoinbaseSheet(GuiGraphics context, float mx, float my) {
-		context.fill(0, 30, SCREEN_W, SCREEN_H - 12, 0xA0000000);
+	void drawCoinbaseSheet(GuiGraphics context, float mx, float my) {
+		// On the laptop the window behind is dimmed already
+		if (!desktop) context.fill(0, 30, SCREEN_W, SCREEN_H - 12, 0xA0000000);
 		int top = 150;
 		Glass.rounded(context, 0, top, SCREEN_W, SCREEN_H - 12, 16, CB_PANEL);
 		hits.add(new Hit(0, 30, SCREEN_W, top - 30, () -> cbSheet = -1));
@@ -2528,7 +2549,7 @@ public class PhoneScreen extends Screen {
 		hits.add(new Hit(16, y, SCREEN_W - 32, 28, this::confirmSheet));
 	}
 
-	private void confirmSheet() {
+	void confirmSheet() {
 		String result = coinbaseConfirm();
 		if (result == null) return;
 		say(result);
@@ -2539,16 +2560,16 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** The Coinbase logo: a white circle with the rounded square cut out of its middle. */
-	private static void coinbaseLogo(GuiGraphics context, int x, int y, int size, int background) {
+	static void coinbaseLogo(GuiGraphics context, int x, int y, int size, int background) {
 		Glass.rounded(context, x, y, x + size, y + size, size / 2, 0xFFFFFFFF);
 		int hole = Math.max(2, size * 36 / 100), at = (size - hole) / 2;
 		Glass.rounded(context, x + at, y + at, x + at + hole, y + at + hole, Math.max(1, hole / 5), background);
 	}
 
 	/** Coinbase: your crypto balance, a chart, buy/sell/send/receive, and your coins. */
-	private void drawCoinbase(GuiGraphics context, float mx, float my) {
+	void drawCoinbase(GuiGraphics context, float mx, float my) {
 		context.fill(0, 30, SCREEN_W, SCREEN_H - 12, CB_BG);
-		if (cbDetail >= 0) {
+		if (cbDetail >= 0 && !desktop) {
 			drawCoinPage(context, mx, my, cbDetail);
 			if (cbSheet >= 0) drawCoinbaseSheet(context, mx, my);
 			return;
@@ -2622,26 +2643,26 @@ public class PhoneScreen extends Screen {
 			context.drawString(font, pctText, SCREEN_W - 14 - font.width(pctText), y + 17, pct >= 0 ? 0xFF27AD75 : 0xFFF0616D, false);
 			y += 34;
 		}
-		if (cbSheet >= 0) drawCoinbaseSheet(context, mx, my);
+		if (cbSheet >= 0 && !desktop) drawCoinbaseSheet(context, mx, my);
 	}
 
 	// ---------------------------------------------------------------- App Store
 
-	private static final int AS_PANEL = 0xFF1C1C1E, AS_BLUE = 0xFF0A84FF, AS_MUTED = 0xFF8E8E93, AS_LINE = 0xFF2C2C2E, AS_PILL = 0xFF2C2C2E;
+	static final int AS_PANEL = 0xFF1C1C1E, AS_BLUE = 0xFF0A84FF, AS_MUTED = 0xFF8E8E93, AS_LINE = 0xFF2C2C2E, AS_PILL = 0xFF2C2C2E;
 	/** How long an app takes to "download". */
-	private static final long DOWNLOAD_MS = 2600;
+	static final long DOWNLOAD_MS = 2600;
 	/** Apps downloading now, and when each started; kept between openings of the phone. */
-	private static final java.util.Map<App, Long> DOWNLOADS = new java.util.EnumMap<>(App.class);
-	private static final String[] AS_TABS = {"Today", "Apps"};
-	private int asTab;
-	private App asDetail;
-	private int asScroll, asMaxScroll;
+	static final java.util.Map<App, Long> DOWNLOADS = new java.util.EnumMap<>(App.class);
+	static final String[] AS_TABS = {"Today", "Apps"};
+	int asTab;
+	App asDetail;
+	int asScroll, asMaxScroll;
 
 	/** What the App Store says about an app: who makes it, what kind, a line, a paragraph, its stars and its colour. */
-	private record StoreInfo(String developer, String category, String tagline, String about, float rating, String ratings, int color) {
+	record StoreInfo(String developer, String category, String tagline, String about, float rating, String ratings, int color) {
 	}
 
-	private static StoreInfo storeInfo(App a) {
+	static StoreInfo storeInfo(App a) {
 		return switch (a) {
 			case MESSAGES -> new StoreInfo("Apple", "Social Networking", "Text anyone, anywhere", "Send texts to anyone on femboyware, or to everyone at once. Built in, so it can't be deleted.", 4.6f, "2.1M", 0xFF34C759);
 			case TELEGRAM -> new StoreInfo("Telegram FZ-LLC", "Social Networking", "Fast. Secure. Private.", "Private chats with other femboyware users, sealed end to end so only the two of you can read them.", 4.7f, "1.4M", 0xFF2AABEE);
@@ -2662,18 +2683,25 @@ public class PhoneScreen extends Screen {
 		};
 	}
 
+	/** The apps the App Store lists: all of them, but on the laptop not Roblox, which stays on the phone. */
+	List<App> storeApps() {
+		List<App> apps = new ArrayList<>();
+		for (App a : App.values()) if (!desktop || a != App.ROBLOX) apps.add(a);
+		return apps;
+	}
+
 	/** Messages, the camera and the App Store come with the phone and stay. */
 	static boolean builtIn(App a) {
 		return a == App.MESSAGES || a == App.CAMERA || a == App.STORE;
 	}
 
-	private static float downloadProgress(App a) {
+	static float downloadProgress(App a) {
 		Long start = DOWNLOADS.get(a);
 		return start == null ? -1 : Mth.clamp((System.currentTimeMillis() - start) / (float) DOWNLOAD_MS, 0, 1);
 	}
 
 	/** Finishes any download that's done: the app lands on the home screen. */
-	private void tickDownloads() {
+	void tickDownloads() {
 		if (DOWNLOADS.isEmpty()) return;
 		for (App a : new ArrayList<>(DOWNLOADS.keySet())) {
 			if (downloadProgress(a) < 1) continue;
@@ -2684,12 +2712,12 @@ public class PhoneScreen extends Screen {
 		}
 	}
 
-	private void startDownload(App a) {
+	void startDownload(App a) {
 		if (phone.installed(a) || DOWNLOADS.containsKey(a)) return;
 		DOWNLOADS.put(a, System.currentTimeMillis());
 	}
 
-	private void deleteApp(App a) {
+	void deleteApp(App a) {
 		if (builtIn(a)) return;
 		phone.setInstalled(a, false);
 		DOWNLOADS.remove(a);
@@ -2697,7 +2725,7 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** A ring filling clockwise from the top, {@code progress} 0 to 1, with a small stop square in it. */
-	private static void progressRing(GuiGraphics context, float cx, float cy, float radius, float progress, int track, int color) {
+	static void progressRing(GuiGraphics context, float cx, float cy, float radius, float progress, int track, int color) {
 		int d = UiScale.density();
 		context.pose().pushMatrix();
 		context.pose().scale(1f / d, 1f / d);
@@ -2715,7 +2743,7 @@ public class PhoneScreen extends Screen {
 	 * GET, OPEN, or the download ring, centred on (cx, cy). {@code bold} draws GET as a filled blue
 	 * button, for the big ones.
 	 */
-	private void storeButton(GuiGraphics context, App a, int cx, int cy, int w, float mx, float my, boolean bold) {
+	void storeButton(GuiGraphics context, App a, int cx, int cy, int w, float mx, float my, boolean bold) {
 		float progress = downloadProgress(a);
 		if (progress >= 0) {
 			progressRing(context, cx, cy, 8, progress, AS_LINE, AS_BLUE);
@@ -2737,20 +2765,22 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** Five little stars, filled up to {@code rating}. */
-	private void stars(GuiGraphics context, int x, int y, float rating, int color) {
+	void stars(GuiGraphics context, int x, int y, float rating, int color) {
 		for (int i = 0; i < 5; i++) context.drawString(font, "★", x + i * 7, y, i < Math.round(rating) ? color : 0xFF48484A, false);
 	}
 
 	/** The App Store: today's pick and the charts, every app, and a page for each. */
-	private void drawStore(GuiGraphics context, float mx, float my) {
+	void drawStore(GuiGraphics context, float mx, float my) {
 		context.fill(0, 30, SCREEN_W, SCREEN_H - 12, 0xFF000000);
 		if (asDetail != null) {
 			drawStoreDetail(context, mx, my, asDetail);
 			return;
 		}
-		int tabsY = SCREEN_H - 50;
+		int tabsY = desktop ? SCREEN_H - 12 : SCREEN_H - 50;
 		if (asTab == 0) drawStoreToday(context, mx, my, tabsY);
 		else drawStoreApps(context, mx, my, tabsY);
+		// On the laptop the tabs are down the side
+		if (desktop) return;
 		// Tabs along the bottom
 		context.fill(0, tabsY, SCREEN_W, SCREEN_H - 12, 0xF0121214);
 		context.fill(0, tabsY, SCREEN_W, tabsY + 1, AS_LINE);
@@ -2769,7 +2799,7 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** One app in a list: icon, name, what it is, and its button. Returns nothing; the whole row opens its page. */
-	private void storeRow(GuiGraphics context, App a, int y, int rank, float mx, float my, int clipTop, int clipBottom) {
+	void storeRow(GuiGraphics context, App a, int y, int rank, float mx, float my, int clipTop, int clipBottom) {
 		StoreInfo info = storeInfo(a);
 		int x = 14;
 		if (rank > 0) {
@@ -2785,13 +2815,13 @@ public class PhoneScreen extends Screen {
 		storeButton(context, a, SCREEN_W - 38, y + 19, 50, mx, my, false);
 	}
 
-	private void drawStoreToday(GuiGraphics context, float mx, float my, int tabsY) {
+	void drawStoreToday(GuiGraphics context, float mx, float my, int tabsY) {
 		String date = new SimpleDateFormat("EEEE, MMMM d", Locale.US).format(new Date()).toUpperCase(Locale.US);
 		context.drawString(font, date, 14, 38, AS_MUTED, false);
 		scaled(context, "Today", 14, 50, 2f, TEXT);
 		// The app of the day: a different one each day, never one that comes with the phone
 		List<App> pickable = new ArrayList<>();
-		for (App a : App.values()) if (!builtIn(a)) pickable.add(a);
+		for (App a : storeApps()) if (!builtIn(a)) pickable.add(a);
 		App pick = pickable.get((int) Math.floorMod(System.currentTimeMillis() / 86_400_000L, (long) pickable.size()));
 		StoreInfo info = storeInfo(pick);
 		int cy1 = 76, cy2 = 226;
@@ -2811,7 +2841,7 @@ public class PhoneScreen extends Screen {
 		storeButton(context, pick, SCREEN_W - 46, sy + 20, 50, mx, my, true);
 		// The charts: the best rated, three of them
 		context.drawString(font, "Top Charts", 14, 238, TEXT, false);
-		List<App> top = new ArrayList<>(List.of(App.values()));
+		List<App> top = new ArrayList<>(storeApps());
 		top.sort((x, y) -> Float.compare(storeInfo(y).rating(), storeInfo(x).rating()));
 		int y = 252;
 		for (int i = 0; i < top.size() && y + 42 <= tabsY - 4; i++) {
@@ -2820,13 +2850,14 @@ public class PhoneScreen extends Screen {
 		}
 	}
 
-	private void drawStoreApps(GuiGraphics context, float mx, float my, int tabsY) {
+	void drawStoreApps(GuiGraphics context, float mx, float my, int tabsY) {
 		scaled(context, "Apps", 14, 40, 2f, TEXT);
 		int count = 0;
-		for (App a : App.values()) if (phone.installed(a)) count++;
-		context.drawString(font, count + " of " + App.values().length + " on your phone", 14, 62, AS_MUTED, false);
+		List<App> list = storeApps();
+		for (App a : list) if (phone.installed(a)) count++;
+		context.drawString(font, count + " of " + list.size() + (desktop ? " on your laptop" : " on your phone"), 14, 62, AS_MUTED, false);
 		int top = 76;
-		App[] apps = App.values();
+		App[] apps = list.toArray(new App[0]);
 		asMaxScroll = Math.max(0, apps.length * 44 - (tabsY - top));
 		asScroll = Mth.clamp(asScroll, 0, asMaxScroll);
 		context.enableScissor(0, top, SCREEN_W, tabsY);
@@ -2839,7 +2870,7 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** An app's own page: the big button, its stars and chart place, what it does, and deleting it. */
-	private void drawStoreDetail(GuiGraphics context, float mx, float my, App a) {
+	void drawStoreDetail(GuiGraphics context, float mx, float my, App a) {
 		StoreInfo info = storeInfo(a);
 		boolean hotBack = mx >= 6 && mx < 60 && my >= 34 && my < 58;
 		chevronLeft(context, 16, 46, AS_BLUE);
@@ -2854,7 +2885,7 @@ public class PhoneScreen extends Screen {
 		int sy = 144;
 		context.fill(14, sy - 6, SCREEN_W - 14, sy - 5, AS_LINE);
 		int cw = (SCREEN_W - 28) / 3;
-		List<App> ranked = new ArrayList<>(List.of(App.values()));
+		List<App> ranked = new ArrayList<>(storeApps());
 		ranked.sort((x, y) -> Float.compare(storeInfo(y).rating(), storeInfo(x).rating()));
 		String[][] stats = {
 			{info.ratings() + " RATINGS", String.format(Locale.US, "%.1f", info.rating()), ""},
@@ -2912,10 +2943,10 @@ public class PhoneScreen extends Screen {
 
 	// ---------------------------------------------------------------- Google Voice
 
-	private static final int GV_BG = 0xFF1F1F1F, GV_PANEL = 0xFF2D2E30, GV_TEXT = 0xFFE3E3E3, GV_MUTED = 0xFF9AA0A6, GV_GREEN = 0xFF34A853, GV_BLUE = 0xFF8AB4F8;
-	private static final String GV_NUMBER = "(415) 555-0142";
+	static final int GV_BG = 0xFF1F1F1F, GV_PANEL = 0xFF2D2E30, GV_TEXT = 0xFFE3E3E3, GV_MUTED = 0xFF9AA0A6, GV_GREEN = 0xFF34A853, GV_BLUE = 0xFF8AB4F8;
+	static final String GV_NUMBER = "(415) 555-0142";
 	/** The call log: who, what happened, how long, how long ago. */
-	private static final String[][] GV_CALLS = {
+	static final String[][] GV_CALLS = {
 		{"Targ #1", "Outgoing", "14:32", "3m"},
 		{"Targ #2", "Outgoing", "2:07", "21m"},
 		{"Targ #3", "Missed", "", "40m"},
@@ -2924,38 +2955,38 @@ public class PhoneScreen extends Screen {
 		{"Targ #6", "Outgoing", "0:41", "4h"},
 		{"Targ #7", "Outgoing", "19:03", "Yesterday"},
 		{"Targ #8", "Missed", "", "Mon"}};
-	private static final String[][] GV_TEXTS = {
+	static final String[][] GV_TEXTS = {
 		{"Jeweler", "the bust down is ready, come by after 2"},
 		{"Valet", "car's out front"},
 		{"Promoter", "table for 8 locked in. bottles on ice"},
 		{"Dealership", "Cullinan is detailed and ready for pickup"},
 		{"Mom", "proud of you baby call me"}};
-	private static final String[][] GV_VOICEMAILS = {
+	static final String[][] GV_VOICEMAILS = {
 		{"Jet Charter", "0:34", "Hey, confirming wheels up at nine tomorrow out of Van Nuys, catering's sorted, see you then."},
 		{"Dealership", "0:21", "Hi, your Cullinan's back from detail and ready whenever you want to swing by."},
 		{"Lawyer", "0:12", "Call me back. Don't post anything until we talk."},
 		{"Promoter", "0:18", "Yo, got you the big table tonight, sparklers and everything. Pull up around eleven."}};
-	private static final String[] GV_TABS = {"Calls", "Contacts", "Messages", "Voicemail"};
-	private int gvTab;
-	private boolean gvDialing, gvMuted, gvSpeaker, gvKeypad;
+	static final String[] GV_TABS = {"Calls", "Contacts", "Messages", "Voicemail"};
+	int gvTab;
+	boolean gvDialing, gvMuted, gvSpeaker, gvKeypad;
 	/** The voicemail playing, and when it started. */
-	private int gvPlaying = -1;
-	private long gvPlayStart;
-	private String gvDialed = "", gvCalling;
-	private long gvCallStart;
+	int gvPlaying = -1;
+	long gvPlayStart;
+	String gvDialed = "", gvCalling;
+	long gvCallStart;
 
 	/** Google Voice: your second number, with calls, texts and voicemail, a dialpad, and calls you can place. */
-	private void drawVoice(GuiGraphics context, float mx, float my) {
+	void drawVoice(GuiGraphics context, float mx, float my) {
 		context.fill(0, 30, SCREEN_W, SCREEN_H - 12, GV_BG);
-		if (phone.callState() != PhoneModule.CallState.NONE || phone.callEnded() != null) {
+		if (!desktop && (phone.callState() != PhoneModule.CallState.NONE || phone.callEnded() != null)) {
 			drawRealCall(context, mx, my);
 			return;
 		}
-		if (gvCalling != null) {
+		if (gvCalling != null && !desktop) {
 			drawVoiceCall(context, mx, my);
 			return;
 		}
-		if (gvDialing) {
+		if (gvDialing && !desktop) {
 			drawVoiceDialpad(context, mx, my);
 			return;
 		}
@@ -2964,7 +2995,7 @@ public class PhoneScreen extends Screen {
 		context.drawString(font, "Search Google Voice", 40, 44, GV_MUTED, false);
 		voiceIcon(context, 18, 40, 16);
 		context.drawString(font, "Your number  " + GV_NUMBER, 14, 68, GV_MUTED, false);
-		int y = 84, tabsY = SCREEN_H - 50;
+		int y = 84, tabsY = desktop ? SCREEN_H - 12 : SCREEN_H - 50;
 		switch (gvTab) {
 			case 0 -> {
 				// Real people first: anyone online with femboyware, a call over voice chat
@@ -3044,6 +3075,8 @@ public class PhoneScreen extends Screen {
 				}
 			}
 		}
+		// On the laptop the tabs are down the side, and the dialpad's always open beside the list
+		if (desktop) return;
 		// The dialpad button
 		int fx = SCREEN_W - 52, fy = tabsY - 46;
 		boolean hotFab = mx >= fx && mx < fx + 38 && my >= fy && my < fy + 38;
@@ -3071,7 +3104,7 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** Contacts: everyone online with femboyware right now, to call (over voice chat) or text. */
-	private int drawVoiceContacts(GuiGraphics context, float mx, float my, int y, int tabsY) {
+	int drawVoiceContacts(GuiGraphics context, float mx, float my, int y, int tabsY) {
 		List<String> people = phone.onlineUsers();
 		String problem = phone.linkProblem();
 		String head = problem != null ? problem : people.isEmpty() ? "No one else is online" : people.size() + " online with femboyware";
@@ -3115,12 +3148,14 @@ public class PhoneScreen extends Screen {
 		return y;
 	}
 
-	private static final String[] DIAL_KEYS = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"};
-	private static final String[] DIAL_LETTERS = {"", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ", "", "+", ""};
+	static final String[] DIAL_KEYS = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"};
+	static final String[] DIAL_LETTERS = {"", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ", "", "+", ""};
 
-	private void drawVoiceDialpad(GuiGraphics context, float mx, float my) {
-		context.drawString(font, "‹ Back", 14, 40, GV_BLUE, false);
-		hits.add(new Hit(8, 34, 50, 18, () -> gvDialing = false));
+	void drawVoiceDialpad(GuiGraphics context, float mx, float my) {
+		if (!desktop) {
+			context.drawString(font, "‹ Back", 14, 40, GV_BLUE, false);
+			hits.add(new Hit(8, 34, 50, 18, () -> gvDialing = false));
+		}
 		String shown = gvDialed.isEmpty() ? "Enter a number" : formatNumber(gvDialed);
 		if (gvDialed.isEmpty()) context.drawString(font, shown, (SCREEN_W - font.width(shown)) / 2, 92, GV_MUTED, false);
 		else drawCentered(context, font, shown, SCREEN_W / 2f, 96, 1.8f, GV_TEXT);
@@ -3161,7 +3196,7 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** Who you're on the phone with: their name, the call timer, and mute, keypad, speaker and the red button. */
-	private void drawVoiceCall(GuiGraphics context, float mx, float my) {
+	void drawVoiceCall(GuiGraphics context, float mx, float my) {
 		roundedGradient(context, 0, 30, SCREEN_W, SCREEN_H - 12, 0, 0xFF203048, 0xFF141518);
 		avatar(context, gvCalling, SCREEN_W / 2 - 36, 80, 72);
 		drawCentered(context, font, gvCalling, SCREEN_W / 2f, 176, 1.6f, GV_TEXT);
@@ -3188,7 +3223,7 @@ public class PhoneScreen extends Screen {
 	/**
 	 * Mute, Keypad and Speaker: lit while on. The keypad slides up a row of tones over the buttons.
 	 */
-	private void callButtons(GuiGraphics context, float mx, float my, boolean muted, Runnable mute, boolean speaker, Runnable toggleSpeaker) {
+	void callButtons(GuiGraphics context, float mx, float my, boolean muted, Runnable mute, boolean speaker, Runnable toggleSpeaker) {
 		if (gvKeypad) {
 			int size = 34, gap = 12, x0 = (SCREEN_W - 3 * size - 2 * gap) / 2, y0 = 228;
 			for (int i = 0; i < DIAL_KEYS.length; i++) {
@@ -3217,7 +3252,7 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** A call with a real person: ringing, answering, and the call itself, with voice chat behind it. */
-	private void drawRealCall(GuiGraphics context, float mx, float my) {
+	void drawRealCall(GuiGraphics context, float mx, float my) {
 		roundedGradient(context, 0, 30, SCREEN_W, SCREEN_H - 12, 0, 0xFF203048, 0xFF141518);
 		PhoneModule.CallState state = phone.callState();
 		String who = phone.callWith() == null ? "" : phone.callWith();
@@ -3276,7 +3311,7 @@ public class PhoneScreen extends Screen {
 		hits.add(new Hit(cx - 26, cy, 52, 52, phone::hangUp));
 	}
 
-	private void startCall(String who) {
+	void startCall(String who) {
 		gvMuted = false;
 		gvSpeaker = false;
 		gvKeypad = false;
@@ -3285,7 +3320,7 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** Ten digits as (415) 555-0142, anything else as typed. */
-	private static String formatNumber(String digits) {
+	static String formatNumber(String digits) {
 		if (digits.length() == 10 && digits.chars().allMatch(Character::isDigit)) {
 			return "(" + digits.substring(0, 3) + ") " + digits.substring(3, 6) + "-" + digits.substring(6);
 		}
@@ -3293,7 +3328,7 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** A phone handset, centred on (x, y), about 16 across. */
-	private static void handset(GuiGraphics context, int x, int y, int color) {
+	static void handset(GuiGraphics context, int x, int y, int color) {
 		context.pose().pushMatrix();
 		context.pose().translate(x, y);
 		context.pose().rotate(-0.75f);
@@ -3304,7 +3339,7 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** Google Voice's icon: a green speech bubble with a white handset. */
-	private static void voiceIcon(GuiGraphics context, int x, int y, int size) {
+	static void voiceIcon(GuiGraphics context, int x, int y, int size) {
 		Glass.rounded(context, x, y, x + size, y + size * 85 / 100, size * 3 / 10, GV_GREEN);
 		context.fill(x + size / 5, y + size * 75 / 100, x + size * 45 / 100, y + size, GV_GREEN);
 		float s = size / 26f;
@@ -3318,7 +3353,7 @@ public class PhoneScreen extends Screen {
 	// ---------------------------------------------------------------- roblox
 
 	/** Which limiteds you have on, from the Cosmetics module: your horns, the Korblox leg, headless. */
-	private List<Limited> wearing() {
+	List<Limited> wearing() {
 		CosmeticsModule cosmetics = FemboyWare.getModules().get(CosmeticsModule.class);
 		List<String> ids = new ArrayList<>();
 		switch (cosmetics.hornStyle()) {
@@ -3339,10 +3374,10 @@ public class PhoneScreen extends Screen {
 		return list;
 	}
 
-	private static final int RBX_BG = 0xFF111216, RBX_PANEL = 0xFF1D1F24, RBX_TILE = 0xFF2B2D33, RBX_TEXT = 0xFFF2F4F5, RBX_MUTED = 0xFFA6A9B0, RBX_GREEN = 0xFF00B06F;
+	static final int RBX_BG = 0xFF111216, RBX_PANEL = 0xFF1D1F24, RBX_TILE = 0xFF2B2D33, RBX_TEXT = 0xFFF2F4F5, RBX_MUTED = 0xFFA6A9B0, RBX_GREEN = 0xFF00B06F;
 
 	/** The avatar's name for its pictures: which horns, head or not, Korblox or not. */
-	private static String avatarKey() {
+	static String avatarKey() {
 		CosmeticsModule cosmetics = FemboyWare.getModules().get(CosmeticsModule.class);
 		String horns = switch (cosmetics.hornStyle()) {
 			case FIERY -> "fiery";
@@ -3354,23 +3389,23 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** Which Roblox tab is open: Home, Discover, Avatar or Profile. */
-	private int rbxTab;
-	private static final String[] RBX_TABS = {"Home", "Discover", "Avatar", "Profile"};
+	int rbxTab;
+	static final String[] RBX_TABS = {"Home", "Discover", "Avatar", "Profile"};
 	/** Made-up experiences: name, two colours for the thumbnail, rating, and how many are playing. */
-	private static final Object[][] EXPERIENCES = {
+	static final Object[][] EXPERIENCES = {
 		{"Mansion Tycoon", 0xFF2E7D5B, 0xFF0F3D2A, "94%", "38.2K", net.minecraft.world.item.Items.GOLD_BLOCK},
 		{"Supercar Simulator", 0xFFE0475B, 0xFF4A0F1A, "91%", "52.7K", net.minecraft.world.item.Items.MINECART},
 		{"Rich Life RP", 0xFFE3BE5C, 0xFF5A3A0E, "89%", "121K", net.minecraft.world.item.Items.GOLD_INGOT},
 		{"Yacht Life", 0xFF3A8DDE, 0xFF0E2A5A, "92%", "17.4K", net.minecraft.world.item.Items.OAK_BOAT},
 		{"Private Jet Obby", 0xFF9B59D0, 0xFF2A0E4A, "87%", "9.8K", net.minecraft.world.item.Items.ELYTRA},
 		{"Bank Heist", 0xFF5A5F6B, 0xFF16181C, "90%", "64.1K", net.minecraft.world.item.Items.EMERALD}};
-	private static final String[] RBX_FRIENDS = {"lam", "dex", "ghost", "kairo", "vee", "nova"};
+	static final String[] RBX_FRIENDS = {"lam", "dex", "ghost", "kairo", "vee", "nova"};
 
 	/**
 	 * Roblox, laid out like the app: the top bar with your Robux, a tab bar along the bottom (Home,
 	 * Discover, Avatar, Profile), and the page in between, which scrolls with the mouse wheel.
 	 */
-	private void drawRoblox(GuiGraphics context, float mx, float my) {
+	void drawRoblox(GuiGraphics context, float mx, float my) {
 		context.fill(0, 30, SCREEN_W, SCREEN_H - 12, RBX_BG);
 		// Top bar: the logo, your Robux, notifications
 		context.pose().pushMatrix();
@@ -3442,7 +3477,7 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** An experience's thumbnail: its colours, its item drawn big in the middle, and its name. */
-	private void experienceTile(GuiGraphics context, Object[] e, int x, int y, int w, int h, boolean name) {
+	void experienceTile(GuiGraphics context, Object[] e, int x, int y, int w, int h, boolean name) {
 		roundedGradient(context, x, y, x + w, y + h, 8, (int) e[1], (int) e[2]);
 		float s = Math.min(w, h) / 16f * (name ? 0.45f : 0.6f);
 		context.pose().pushMatrix();
@@ -3459,7 +3494,7 @@ public class PhoneScreen extends Screen {
 		}
 	}
 
-	private int robloxHome(GuiGraphics context, float mx, float my, int y) {
+	int robloxHome(GuiGraphics context, float mx, float my, int y) {
 		String name = minecraft.player != null ? minecraft.player.getGameProfile().name() : "Player";
 		Glass.rounded(context, 12, y, 42, y + 30, 15, RBX_TILE);
 		face(context, 17, y + 5, 20);
@@ -3506,7 +3541,7 @@ public class PhoneScreen extends Screen {
 		return y + ((EXPERIENCES.length - 1) / 2) * (w + 34);
 	}
 
-	private int robloxDiscover(GuiGraphics context, float mx, float my, int y) {
+	int robloxDiscover(GuiGraphics context, float mx, float my, int y) {
 		scaled(context, "Discover", 12, y, 1.4f, RBX_TEXT);
 		y += 20;
 		Glass.rounded(context, 12, y, SCREEN_W - 12, y + 20, 10, RBX_TILE);
@@ -3537,7 +3572,7 @@ public class PhoneScreen extends Screen {
 		return y;
 	}
 
-	private int robloxAvatar(GuiGraphics context, float mx, float my, int y) {
+	int robloxAvatar(GuiGraphics context, float mx, float my, int y) {
 		List<Limited> wearing = wearing();
 		scaled(context, "Avatar", 12, y, 1.4f, RBX_TEXT);
 		y += 20;
@@ -3591,7 +3626,7 @@ public class PhoneScreen extends Screen {
 	 * Your profile: headshot, name and Premium badge, friends and followers, About, Currently Wearing,
 	 * your avatar, and your collection of limiteds.
 	 */
-	private int robloxProfile(GuiGraphics context, float mx, float my, int y) {
+	int robloxProfile(GuiGraphics context, float mx, float my, int y) {
 		String name = minecraft.player != null ? minecraft.player.getGameProfile().name() : "Player";
 		List<Limited> wearing = wearing();
 		// Header: headshot with an online dot, display name with the Premium badge, @username
@@ -3665,7 +3700,7 @@ public class PhoneScreen extends Screen {
 	 * Joining an experience brings it to you: the mansion, a supercar, the yacht, the jet, the
 	 * paparazzi, or the feds. The phone goes away so you can see it.
 	 */
-	private void join(int index) {
+	void join(int index) {
 		String[] commands = {".mansion spawn", ".car spawn jesko", null, ".yacht spawn", ".jet spawn", ".fbi raid"};
 		say("Joining " + EXPERIENCES[index][0] + "...");
 		onClose();
@@ -3677,14 +3712,14 @@ public class PhoneScreen extends Screen {
 	}
 
 	/** A section title with an arrow to its right; returns the y for what goes under it. */
-	private int section(GuiGraphics context, String title, int y) {
+	int section(GuiGraphics context, String title, int y) {
 		context.drawString(font, title, 12, y, RBX_TEXT, false);
 		context.drawString(font, ">", SCREEN_W - 18, y, RBX_MUTED, false);
 		return y + 14;
 	}
 
 	/** Roblox Premium's mark: a small rounded square with a P cut out of it. */
-	private void premium(GuiGraphics context, int x, int y) {
+	void premium(GuiGraphics context, int x, int y) {
 		Glass.rounded(context, x, y, x + 10, y + 10, 3, RBX_TEXT);
 		context.fill(x + 3, y + 2, x + 5, y + 8, RBX_BG);
 		context.fill(x + 3, y + 2, x + 7, y + 4, RBX_BG);
@@ -3694,7 +3729,7 @@ public class PhoneScreen extends Screen {
 		context.fill(x + 4, y + 3, x + 6, y + 4, RBX_TEXT);
 	}
 
-	private static String compact(long value) {
+	static String compact(long value) {
 		if (value >= 1_000_000) return String.format(Locale.US, "%.2fM", value / 1e6);
 		if (value >= 1_000) return String.format(Locale.US, "%.1fK", value / 1e3);
 		return String.valueOf(value);
@@ -3704,16 +3739,16 @@ public class PhoneScreen extends Screen {
 	 * Your avatar dressed in your Cosmetics: a 3D render of an R6 body for every mix of horns,
 	 * headless and Korblox, made from the same meshes the Cosmetics module wears.
 	 */
-	private void drawAvatar(GuiGraphics context, int cx, int top) {
+	void drawAvatar(GuiGraphics context, int cx, int top) {
 		String name = "avatar_" + avatarKey();
 		int size = 112;
 		context.blit(RenderPipelines.GUI_TEXTURED, roblox(name), cx - size / 2, top - 2, 0, 0, size, size, 300, 300, 300, 300);
 	}
 
-	private int maxScroll;
+	int maxScroll;
 
 	/** A small hexagon-ish Robux mark. */
-	private void robuxIcon(GuiGraphics context, int x, int y) {
+	void robuxIcon(GuiGraphics context, int x, int y) {
 		Glass.rounded(context, x, y, x + 8, y + 8, 2, 0xFF02B757);
 		context.fill(x + 2, y + 2, x + 6, y + 6, RBX_BG);
 		context.fill(x + 3, y + 3, x + 5, y + 5, 0xFF02B757);
@@ -3721,13 +3756,13 @@ public class PhoneScreen extends Screen {
 
 	// ---------------------------------------------------------------- helpers
 
-	private void say(String message) {
+	void say(String message) {
 		status = message;
 		statusAt = System.currentTimeMillis();
 	}
 
 	/** Text drawn bigger, using the font made for that size so it stays sharp. */
-	private void scaled(GuiGraphics context, String text, int x, int y, float scale, int color) {
+	void scaled(GuiGraphics context, String text, int x, int y, float scale, int color) {
 		int old = UiScale.pushDensity(Math.round(UiScale.density() * scale));
 		context.pose().pushMatrix();
 		context.pose().translate(x, y);
@@ -3737,7 +3772,7 @@ public class PhoneScreen extends Screen {
 		UiScale.popDensity(old);
 	}
 
-	private static String ago(long time) {
+	static String ago(long time) {
 		long s = (System.currentTimeMillis() - time) / 1000;
 		if (s < 60) return "now";
 		if (s < 3600) return s / 60 + "m";
@@ -3745,7 +3780,7 @@ public class PhoneScreen extends Screen {
 		return new SimpleDateFormat("MMM d", Locale.US).format(new Date(time));
 	}
 
-	private static float ease(float t) {
+	static float ease(float t) {
 		return 1 - (1 - t) * (1 - t) * (1 - t);
 	}
 
@@ -3841,7 +3876,7 @@ public class PhoneScreen extends Screen {
 			else if (input.hasControlDown() && key == GLFW.GLFW_KEY_V) xDraft = dev.femboyware.manager.PhoneLink.clean(xDraft + minecraft.keyboardHandler.getClipboard());
 			return true;
 		}
-		if (app == App.MESSAGES && thread == null && searchFocused) {
+		if (app == App.MESSAGES && (thread == null || desktop) && searchFocused) {
 			int key = input.key();
 			if (key == GLFW.GLFW_KEY_BACKSPACE) {
 				if (!search.isEmpty()) search = search.substring(0, search.length() - 1);

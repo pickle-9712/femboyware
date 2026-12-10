@@ -129,6 +129,7 @@ public class PhoneModule extends Module {
 	}
 
 	private final KeySetting openKey = add(new KeySetting("Open Key", "Opens the phone. Or use " + CommandManager.PREFIX + "phone", GLFW.GLFW_KEY_M));
+	private final KeySetting laptopKey = add(new KeySetting("Laptop Key", "Opens the laptop: the PC versions of the phone's apps, all but Roblox. Or use " + CommandManager.PREFIX + "laptop", GLFW.GLFW_KEY_K));
 	private final BoolSetting dms = add(new BoolSetting("Fake DMs", "Texts come in now and then, with a banner", true));
 	private final NumberSetting popupTime = add(new NumberSetting("Pop-up Time", "How long texts, transfers and Forbes alerts stay on screen, in seconds", 4.5, 2, 15, 0.5));
 	private final NumberSetting minInterval = add(new NumberSetting("Min Interval", "Shortest wait between texts, in seconds", 25, 3, 300, 1)).visibleWhen(dms::get);
@@ -427,6 +428,7 @@ public class PhoneModule extends Module {
 	@Override
 	public void onKey(int key) {
 		if (openKey.is(key)) open();
+		else if (laptopKey.is(key)) openLaptop();
 	}
 
 	/** Whether you've been given the item, so it can be put back if the server's inventory wipes it. Never shown. */
@@ -465,6 +467,17 @@ public class PhoneModule extends Module {
 
 	public void open() {
 		Mc.setScreen(new PhoneScreen(this));
+	}
+
+	/** The laptop you've put down with .laptop place. */
+	@Override
+	public void onRender3D(dev.femboyware.event.Render3DEvent event) {
+		LaptopProp.render(event);
+	}
+
+	/** The laptop: the same apps as the phone (and the same chats, money and coins), as their PC versions. */
+	public void openLaptop() {
+		Mc.setScreen(new LaptopScreen(this));
 	}
 
 	private static String defaultContacts() {
@@ -1723,6 +1736,16 @@ public class PhoneModule extends Module {
 				// No phone item needed: .phone turns it on (texts, wires, notifications) and opens it
 				if (!isEnabled()) setEnabled(true);
 				mc.schedule(this::open);
+			}
+			case "laptop", "pc", "computer", "macbook" -> {
+				if (!isEnabled()) setEnabled(true);
+				String what = args.length > 2 ? args[2].toLowerCase(Locale.ROOT) : "open";
+				switch (what) {
+					// .laptop place: put it down, level on top of the block in front of you
+					case "place", "put", "down", "set" -> mc.schedule(() -> ChatUtil.info(LaptopProp.place()));
+					case "remove", "pickup", "take", "clear" -> mc.schedule(() -> ChatUtil.info(LaptopProp.remove() ? "Picked the laptop up" : "Your laptop isn't out"));
+					default -> mc.schedule(this::openLaptop);
+				}
 			}
 			case "give", "item" -> {
 				if (LarpItems.has(LarpItems.PHONE)) {
