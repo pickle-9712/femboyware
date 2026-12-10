@@ -3,28 +3,33 @@ package dev.femboyware.module.effects;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.femboyware.event.Render3DEvent;
-import dev.femboyware.util.VoidRender;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.Identifier;
 import org.joml.Vector3f;
 
 /**
- * The whole sky as the Astral void: the same moving deep space, portal, galaxy or neon as Astral
- * Armor, in its colours and style (set them there). Hills, trees and clouds stand in front of it.
+ * The whole sky as the Astral void: moving deep space, portal, galaxy or neon, in a look of its own.
+ * Hills, trees and clouds stand in front of it.
  */
 public class AstralSkyModule extends SkyFxModule {
 	private static final Identifier WHITE = texture("astral_white");
 	private static final int RINGS = 12, SEGMENTS = 32;
+	private final AstralLook look = new AstralLook("sky", this::add, 0xFF8A2BFF, 0xFF20D8FF, false);
 
 	public AstralSkyModule() {
-		super("Astral Sky", "The sky becomes the Astral void, in Astral Armor's style and colours");
+		super("Astral Sky", "The sky becomes the Astral void, in its own colours");
+	}
+
+	@Override
+	public String getInfo() {
+		return look.style.getDisplayName();
 	}
 
 	@Override
 	public void onRender3D(Render3DEvent event) {
 		if (mc.level == null || !hasSky()) return;
 		float distance = skyDistance();
-		VertexConsumer out = event.consumers().getBuffer(VoidRender.type(WHITE));
+		VertexConsumer out = event.consumers().getBuffer(look.type(WHITE));
 		PoseStack.Pose pose = event.matrices().last();
 		for (int i = 0; i < RINGS; i++) {
 			double e1 = 90 - i * 180.0 / RINGS, e2 = 90 - (i + 1) * 180.0 / RINGS;

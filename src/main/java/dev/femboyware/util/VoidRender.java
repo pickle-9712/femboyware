@@ -10,12 +10,10 @@ import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.TextureTransform;
 import net.minecraft.resources.Identifier;
-import org.joml.Matrix4f;
 
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Supplier;
 
 /**
  * The Void theme's render types: an entity's own model and UVs, drawn with a shader that throws its
@@ -53,25 +51,18 @@ public final class VoidRender {
 		//?}
 	);
 
-	/** Where the shader's settings come from; set by the Void module. */
-	private static Supplier<Matrix4f> params = Matrix4f::new;
-	private static final TextureTransform PARAMS = new TextureTransform("femboyware_void", () -> params.get());
-
-	private static final Map<Identifier, RenderType> TYPES = new ConcurrentHashMap<>();
+	/** The void render types, by look (each look's settings ride in its texture transform) and texture. */
+	private static final Map<TextureTransform, Map<Identifier, RenderType>> TYPES = new ConcurrentHashMap<>();
 	/** Each render type's texture, or empty for ones that aren't textured entity models. */
 	private static final Map<RenderType, Optional<Identifier>> TEXTURES = new ConcurrentHashMap<>();
 
-	public static void setParams(Supplier<Matrix4f> supplier) {
-		params = supplier;
-	}
-
-	/** The void version of {@code texture}'s render type. */
-	public static RenderType type(Identifier texture) {
-		return TYPES.computeIfAbsent(texture, t -> RenderType.create("femboyware_void", RenderSetup.builder(PIPELINE)
+	/** The void version of {@code texture}'s render type, in the look whose settings {@code look} carries. */
+	public static RenderType type(Identifier texture, TextureTransform look) {
+		return TYPES.computeIfAbsent(look, l -> new ConcurrentHashMap<>()).computeIfAbsent(texture, t -> RenderType.create("femboyware_void", RenderSetup.builder(PIPELINE)
 			.withTexture("Sampler0", t)
 			.useLightmap()
 			.useOverlay()
-			.setTextureTransform(PARAMS)
+			.setTextureTransform(look)
 			.setOutline(RenderSetup.OutlineProperty.AFFECTS_OUTLINE)
 			.createRenderSetup()));
 	}

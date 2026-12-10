@@ -37,7 +37,7 @@ public final class AstralItemQuads {
 		net.minecraft.resources.Identifier texture = VoidRender.textureOf(m.itemRenderType());
 		if (texture == null) return q;
 		return new net.minecraft.client.resources.model.geometry.BakedQuad(q.position0(), q.position1(), q.position2(), q.position3(),
-			q.packedUV0(), q.packedUV1(), q.packedUV2(), q.packedUV3(), q.direction(), info(m, VoidRender.type(texture)));
+			q.packedUV0(), q.packedUV1(), q.packedUV2(), q.packedUV3(), q.direction(), info(m, dev.femboyware.module.effects.AstralItemsModule.type(texture)));
 	}
 
 	private static void remember(Object from, Object to) {

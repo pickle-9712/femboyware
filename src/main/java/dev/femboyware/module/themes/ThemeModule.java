@@ -125,7 +125,7 @@ public abstract class ThemeModule extends FxModule {
 			// Keep what they were like, unless that's already kept (it was on when the game closed)
 			if (saved.get().isEmpty() && FemboyWare.getConfig() != null) {
 				JsonObject before = new JsonObject();
-				for (Module module : preset.entries.keySet()) before.add(module.getName(), FemboyWare.getConfig().snapshot(module, false));
+				preset.entries.forEach((module, values) -> before.add(module.getName(), touched(module, values)));
 				saved.set(before.toString());
 			}
 			preset.entries.forEach(ThemeModule::set);
@@ -140,7 +140,7 @@ public abstract class ThemeModule extends FxModule {
 		}
 	}
 
-	private static void reloadPlants() {
+	protected static void reloadPlants() {
 		if (mc.level == null) return;
 		mc.level.clearTintCaches();
 		Mc.reloadChunks();
@@ -154,7 +154,7 @@ public abstract class ThemeModule extends FxModule {
 			JsonObject before = JsonParser.parseString(saved.get()).getAsJsonObject();
 			for (String name : before.keySet()) {
 				Module module = FemboyWare.getModules().get(name);
-				if (module != null) FemboyWare.getConfig().apply(module, before.getAsJsonObject(name), false);
+				if (module != null) putBack(module, before.getAsJsonObject(name));
 			}
 		} catch (RuntimeException e) {
 			FemboyWare.LOGGER.warn("Couldn't put back what {} changed", getName(), e);
@@ -163,6 +163,41 @@ public abstract class ThemeModule extends FxModule {
 		}
 		saved.set("");
 		applied = null;
+	}
+
+	/**
+	 * What the theme is about to change on a module, as it is now: whether it's on, and only the
+	 * settings the theme sets. Anything else you change while the theme is on stays yours.
+	 */
+	private static JsonObject touched(Module module, Map<String, Object> values) {
+		JsonObject json = new JsonObject();
+		json.addProperty("enabled", module.persistsEnabled() && module.isEnabled());
+		JsonObject settings = new JsonObject();
+		for (Setting<?> setting : module.getSettings()) {
+			if (values.containsKey(setting.getName())) settings.add(setting.getName(), setting.toJson());
+		}
+		json.add("settings", settings);
+		return json;
+	}
+
+	/** Puts back what {@link #touched} kept, leaving the module's other settings alone. */
+	private static void putBack(Module module, JsonObject json) {
+		if (json.has("settings") && json.get("settings").isJsonObject()) {
+			JsonObject settings = json.getAsJsonObject("settings");
+			for (Setting<?> setting : module.getSettings()) {
+				com.google.gson.JsonElement element = settings.get(setting.getName());
+				if (element == null) continue;
+				try {
+					setting.fromJson(element);
+				} catch (RuntimeException e) {
+					FemboyWare.LOGGER.warn("Couldn't put back {}.{}", module.getName(), setting.getName());
+				}
+			}
+		}
+		if (json.has("enabled")) {
+			boolean on = json.get("enabled").getAsBoolean();
+			if (module.persistsEnabled() && on != module.isEnabled()) module.setEnabled(on);
+		}
 	}
 
 	/** Sky and space effects that don't belong in a theme's look. */

@@ -7,13 +7,14 @@ import dev.femboyware.module.effects.FogModule;
 import dev.femboyware.module.render.PinkSkyModule;
 import dev.femboyware.module.theme.WallpaperModule;
 import dev.femboyware.setting.BoolSetting;
+import dev.femboyware.setting.ColorSetting;
 import net.minecraft.sounds.SoundEvents;
 
 /**
  * Astral: the world turned to space. Every solid block is twinkling nebula (deep void for stone,
  * purple or blue for the rest, by their colour), the sky is the Astral void, players' armour
  * and what they hold go void too, and everything takes a violet tint with a purple haze in the
- * distance. Its void follows Astral Armor's style and colours.
+ * distance. Every colour is its own setting here; Astral Sky, Armor and Items keep their own looks.
  */
 public class AstralThemeModule extends ThemeModule {
 	private final BoolSetting blocks = add(new BoolSetting("Astral Blocks", "Every solid block in twinkling nebula", true));
@@ -21,6 +22,18 @@ public class AstralThemeModule extends ThemeModule {
 	private final BoolSetting armor = add(new BoolSetting("Astral Armor", "Players' armour goes void", true));
 	private final BoolSetting items = add(new BoolSetting("Astral Items", "Held and dropped items go void", true));
 	private final BoolSetting haze = add(new BoolSetting("Haze", "A purple haze in the distance", true));
+	private final ColorSetting voidColor = add(new ColorSetting("Void Color", "Stone, dirt and other grey and black blocks", 0xFF8C5AFF)).visibleWhen(blocks::get);
+	private final ColorSetting nebulaColor = add(new ColorSetting("Nebula Color", "Wood, sand, grass and other warm or green blocks", 0xFFDC64FF)).visibleWhen(blocks::get);
+	private final ColorSetting cosmicColor = add(new ColorSetting("Cosmic Color", "Blue, purple and pink blocks", 0xFF4696FF)).visibleWhen(blocks::get);
+	private final ColorSetting tintColor = add(new ColorSetting("Tint Color", "The colour the whole world and sky are tinted", 0xFF8A4BFF));
+	private final ColorSetting hazeColor = add(new ColorSetting("Haze Color", "The haze in the distance", 0xFF3A1F6E)).visibleWhen(haze::get);
+	private final ColorSetting grassColor = add(new ColorSetting("Grass Color", "Grass and plants", 0xFF5A2AA8));
+	private final ColorSetting leafColor = add(new ColorSetting("Leaf Color", "Leaves and vines", 0xFF8A4BFF));
+	private final ColorSetting waterColor = add(new ColorSetting("Water Color", "Water", 0xFFB45AFF));
+
+	/** The block and plant colours last built into the world, and ones picked since, waiting to settle. */
+	private long builtColors, pendingColors;
+	private int settleTicks;
 
 	public AstralThemeModule() {
 		super("Astral", "The world as space: nebula blocks, an Astral sky, void armour and items, and a violet tint");
@@ -31,12 +44,40 @@ public class AstralThemeModule extends ThemeModule {
 		if (sky.get()) preset.on(AstralSkyModule.class);
 		if (armor.get()) preset.on(AstralArmorModule.class);
 		if (items.get()) preset.on(AstralItemsModule.class);
-		preset.on(PinkSkyModule.class).set("Color", 0xFF8A4BFF).set("Strength", tinted(0.7))
+		preset.on(PinkSkyModule.class).set("Color", tintColor.get()).set("Strength", tinted(0.7))
 			.set("Everything", true).set("Everything Strength", tinted(0.25))
 			.set("Sky", true).set("Fog", true).set("Clouds", true).set("Sunset", true).set("Water Fog", true)
 			.set("World Tint", true).set("World Strength", tinted(0.3));
-		if (haze.get()) preset.on(FogModule.class).set("Color", 0xFF3A1F6E).set("Start", 14).set("End", 120).set("Density", 0.45).set("Height", 40).set("Darker At Night", true);
+		if (haze.get()) preset.on(FogModule.class).set("Color", hazeColor.get()).set("Start", 14).set("End", 120).set("Density", 0.45).set("Height", 40).set("Darker At Night", true);
 		if (menu.get()) preset.on(WallpaperModule.class).set("Preset", WallpaperModule.Preset.MIDNIGHT);
+	}
+
+	@Override
+	protected void onEnable() {
+		ThemeBlocks.astralColors(voidColor.get(), nebulaColor.get(), cosmicColor.get());
+		builtColors = pendingColors = colors();
+		super.onEnable();
+	}
+
+	@Override
+	public void onTick() {
+		super.onTick();
+		// A block or plant colour changed: once it's stopped changing (a colour being dragged), build the world again with it
+		long now = colors();
+		if (now != pendingColors) {
+			pendingColors = now;
+			settleTicks = 0;
+		} else if (now != builtColors && ++settleTicks >= 8) {
+			builtColors = now;
+			ThemeBlocks.astralColors(voidColor.get(), nebulaColor.get(), cosmicColor.get());
+			reloadPlants();
+		}
+	}
+
+	private long colors() {
+		long h = 17;
+		for (ColorSetting c : new ColorSetting[] {voidColor, nebulaColor, cosmicColor, grassColor, leafColor, waterColor}) h = h * 31 + c.get();
+		return h;
 	}
 
 	@Override
@@ -46,17 +87,17 @@ public class AstralThemeModule extends ThemeModule {
 
 	@Override
 	protected Tint grass() {
-		return new Tint(0xFF5A2AA8, 0.85f);
+		return new Tint(grassColor.get(), 0.85f);
 	}
 
 	@Override
 	protected Tint foliage() {
-		return new Tint(0xFF8A4BFF, 0.8f);
+		return new Tint(leafColor.get(), 0.8f);
 	}
 
 	@Override
 	protected Tint water() {
-		return new Tint(0xFFB45AFF, 0.75f);
+		return new Tint(waterColor.get(), 0.75f);
 	}
 
 	@Override
