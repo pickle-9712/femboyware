@@ -583,6 +583,7 @@ public class ModuleManager {
 		register(new dev.femboyware.module.donut.ArmorStandGrabModule());
 		register(new dev.femboyware.module.donut.BarrelGrabModule());
 		register(new dev.femboyware.module.donut.SpawnerBeamModule());
+		register(new dev.femboyware.module.donut.LootBeamsModule());
 		register(new dev.femboyware.module.donut.AntiLagModule());
 		register(new dev.femboyware.module.donut.AutoTpaModule());
 		register(new dev.femboyware.module.movement.AutoRiptideModule());

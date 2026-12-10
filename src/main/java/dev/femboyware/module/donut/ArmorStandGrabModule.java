@@ -27,7 +27,6 @@ import net.minecraft.world.phys.Vec3;
  * Ported as close to 1:1 as possible from a friend's Meteor addon, with their permission.
  */
 public class ArmorStandGrabModule extends Module {
-	private static final int BEAM_BOTTOM_Y = -64;
 	private static final double SPIN_STEP = 30.0;
 	private static final double SPIN_RANGE = 3.1;
 
@@ -37,8 +36,7 @@ public class ArmorStandGrabModule extends Module {
 	private final BoolSetting takeNetherite = add(new BoolSetting("Take Netherite", "Grab netherite helmets, chestplates, leggings and boots off armor stands", false));
 	private final BoolSetting takeMobHeads = add(new BoolSetting("Take Mob Heads", "Grab mob heads and skulls off armor stands (skeleton, zombie, creeper, piglin)", false));
 	private final BoolSetting spin = add(new BoolSetting("Spin 360", "Spin a full 360 while an armor stand you want is within 3.1 blocks and its upper half is covered by solid blocks, until the grab works", false));
-	private final BoolSetting showBeams = add(new BoolSetting("Show Beams", "Draw a beam on armor stands that have a dragon head or an elytra", true));
-	private final NumberSetting beamWidth = add(new NumberSetting("Beam Width", "Thickness of the beams in blocks", 0.3, 0.05, 1.0, 0.01)).visibleWhen(showBeams::get);
+	private final BoolSetting showBeams = add(new BoolSetting("Show Beams", "Draw a beacon beam on armor stands that have a dragon head or an elytra (Loot Beams does it instead while it's on)", true));
 	private final ColorSetting dragonBeamColor = add(new ColorSetting("Dragon Head Color", "Beam color for armor stands with a dragon head", 0x78AA00FF)).visibleWhen(showBeams::get);
 	private final ColorSetting elytraBeamColor = add(new ColorSetting("Elytra Color", "Beam color for armor stands with an elytra", 0x78FF0000)).visibleWhen(showBeams::get);
 	private final BoolSetting showTraces = add(new BoolSetting("Show Traces", "Draw a line from you to armor stands with a dragon head or elytra, for people who don't want the full beam", false));
@@ -116,7 +114,9 @@ public class ArmorStandGrabModule extends Module {
 	public void onRender3D(Render3DEvent event) {
 		if ((!showBeams.get() && !showTraces.get()) || mc.level == null) return;
 		double top = mc.level.getMinY() + mc.level.getHeight();
-		double bottom = Math.max(BEAM_BOTTOM_Y, mc.level.getMinY());
+		// Loot Beams already puts a beam on every stand with good loot: one beam each is enough
+		LootBeamsModule lootBeams = FemboyWare.getModules().get(LootBeamsModule.class);
+		boolean beams = showBeams.get() && !(lootBeams != null && lootBeams.coversStands());
 		for (Entity entity : mc.level.entitiesForRendering()) {
 			if (!(entity instanceof ArmorStand stand)) continue;
 			boolean dragon = stand.getItemBySlot(EquipmentSlot.HEAD).is(Items.DRAGON_HEAD);
@@ -124,18 +124,13 @@ public class ArmorStandGrabModule extends Module {
 			if (!dragon && !elytra) continue;
 			double x = stand.getX();
 			double z = stand.getZ();
-			if (showBeams.get()) {
-				double half = beamWidth.get() / 2.0;
-				if (dragon) drawBeam(event, x, z, half, bottom, top, dragonBeamColor.get());
-				if (elytra) drawBeam(event, x, z, dragon ? half * 0.5 : half, bottom, top, elytraBeamColor.get());
+			if (beams) {
+				// A beacon beam from the stand up, in the dragon head's colour if it has one, else the elytra's
+				int color = (dragon ? dragonBeamColor.get() : elytraBeamColor.get()) | 0xFF000000;
+				RenderUtil.drawBeaconBeam(event, new Vec3(x, stand.getY(), z), color, (float) Math.max(1, top - stand.getY()));
 			}
 			if (showTraces.get()) drawTrace(event, stand, dragon ? dragonTracerColor.get() : elytraTracerColor.get());
 		}
-	}
-
-	private void drawBeam(Render3DEvent event, double x, double z, double half, double bottom, double top, int color) {
-		int outline = color | 0xFF000000;
-		RenderUtil.drawBox(event, new AABB(x - half, bottom, z - half, x + half, top, z + half), color, outline, 1.0f);
 	}
 
 	private void drawTrace(Render3DEvent event, ArmorStand stand, int color) {

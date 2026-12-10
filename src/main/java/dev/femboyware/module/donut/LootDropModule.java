@@ -1028,7 +1028,7 @@ public class LootDropModule extends Module {
 	}
 
 	/** A beam colour for a dropped item: what the item looks like, more or less. */
-	private static int beamColor(ItemStack stack) {
+	static int beamColor(ItemStack stack) {
 		String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
 		if (stack.is(Items.ELYTRA)) return 0xFFC9B8FF;
 		if (stack.is(Items.DRAGON_HEAD) || stack.is(Items.DRAGON_EGG)) return 0xFFB040FF;
