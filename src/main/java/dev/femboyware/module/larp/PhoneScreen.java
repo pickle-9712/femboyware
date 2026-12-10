@@ -2,6 +2,7 @@ package dev.femboyware.module.larp;
 
 import dev.femboyware.FemboyWare;
 import dev.femboyware.gui.Glass;
+import dev.femboyware.util.FxRender;
 import dev.femboyware.gui.UiScale;
 import dev.femboyware.module.render.CosmeticsModule;
 import dev.femboyware.module.larp.PhoneModule.Limited;
@@ -1435,19 +1436,50 @@ public class PhoneScreen extends Screen {
 	// ---------------------------------------------------------------- Camera
 
 	/** The camera: a shutter that takes a real screenshot, the paparazzi switch, and your photos. */
+	/** Whether 3D models can be drawn here (the placed laptop's screen is drawn without them). */
+	boolean drawsModels() {
+		return true;
+	}
+
 	void drawCamera(GuiGraphics context, float mx, float my) {
 		context.fill(0, 30, SCREEN_W, SCREEN_H - 12, 0xFF000000);
-		// The viewfinder: what the camera sees is the world behind the phone
-		Glass.rounded(context, 10, 40, SCREEN_W - 10, 300, 12, 0xFF101012);
-		context.fill(10 + (SCREEN_W - 20) / 3, 40, 11 + (SCREEN_W - 20) / 3, 300, 0x30FFFFFF);
-		context.fill(10 + (SCREEN_W - 20) * 2 / 3, 40, 11 + (SCREEN_W - 20) * 2 / 3, 300, 0x30FFFFFF);
-		context.fill(10, 40 + 260 / 3, SCREEN_W - 10, 41 + 260 / 3, 0x30FFFFFF);
-		context.fill(10, 40 + 520 / 3, SCREEN_W - 10, 41 + 520 / 3, 0x30FFFFFF);
-		String hint = "Tap the shutter to take a photo";
-		context.drawString(font, hint, (SCREEN_W - font.width(hint)) / 2, 166, 0xC0FFFFFF, false);
-		context.drawString(font, "PHOTO", (SCREEN_W - font.width("PHOTO")) / 2, 310, 0xFFFFD60A, false);
+		// The viewfinder: the front camera, so it's a mirror. You, live (your skin, armour, what you're
+		// holding, how you're standing), looking at wherever the pointer is, against the sky you're under
+		int top = 40, bottom = SCREEN_H - (desktop ? 96 : 164), left = 10, right = SCREEN_W - 10;
+		float night = LarpLight.night();
+		int sky = FxRender.mix(0xFF7FB2F0, 0xFF0B1026, night), horizon = FxRender.mix(0xFFC7DDF5, 0xFF1C2340, night);
+		Glass.rounded(context, left, top, right, bottom, 12, horizon);
+		context.fillGradient(left, top + 12, right, (top + bottom) / 2, sky, horizon);
+		context.fill(left + 12, top, right - 12, top + 12, sky);
+		var player = minecraft.player;
+		if (player != null && !drawsModels()) {
+			String note = "The camera works when you open the laptop with its key";
+			context.drawString(font, font.plainSubstrByWidth(note, right - left - 20), left + 10, (top + bottom) / 2 - 4, 0xC0FFFFFF, false);
+		} else if (player != null) {
+			int w = right - left, h = bottom - top;
+			// Big enough that head and shoulders fill it, the rest of you below the frame
+			float scale = Math.min(w * 0.9f, h * 0.62f);
+			// The model is drawn on its own, in real screen units: carry the box, the size and the pointer there
+			org.joml.Vector2f a = context.pose().transformPosition(left, top, new org.joml.Vector2f());
+			org.joml.Vector2f b = context.pose().transformPosition(right, bottom + h, new org.joml.Vector2f());
+			org.joml.Vector2f m = context.pose().transformPosition(mx, my, new org.joml.Vector2f());
+			float unit = (b.x - a.x) / w;
+			context.enableScissor(left, top, right, bottom);
+			//? if >=26.1 {
+			/*net.minecraft.client.gui.screens.inventory.InventoryScreen.extractEntityInInventoryFollowsMouse(context, Math.round(a.x), Math.round(a.y), Math.round(b.x), Math.round(b.y), Math.round(scale * unit), 0.0625f, m.x, m.y, player);
+			*///?} else {
+			net.minecraft.client.gui.screens.inventory.InventoryScreen.renderEntityInInventoryFollowsMouse(context, Math.round(a.x), Math.round(a.y), Math.round(b.x), Math.round(b.y), Math.round(scale * unit), 0.0625f, m.x, m.y, player);
+			//?}
+			context.disableScissor();
+		}
+		// The grid, faint
+		context.fill(left + (right - left) / 3, top, left + (right - left) / 3 + 1, bottom, 0x22FFFFFF);
+		context.fill(left + (right - left) * 2 / 3, top, left + (right - left) * 2 / 3 + 1, bottom, 0x22FFFFFF);
+		context.fill(left, top + (bottom - top) / 3, right, top + (bottom - top) / 3 + 1, 0x22FFFFFF);
+		context.fill(left, top + (bottom - top) * 2 / 3, right, top + (bottom - top) * 2 / 3 + 1, 0x22FFFFFF);
+		context.drawString(font, "PHOTO", (SCREEN_W - font.width("PHOTO")) / 2, bottom + 10, 0xFFFFD60A, false);
 		// The shutter
-		int cx = SCREEN_W / 2, cy = 352;
+		int cx = SCREEN_W / 2, cy = bottom + 52;
 		boolean hot = mx >= cx - 26 && mx < cx + 26 && my >= cy - 26 && my < cy + 26;
 		Glass.rounded(context, cx - 26, cy - 26, cx + 26, cy + 26, 26, 0xFFFFFFFF);
 		Glass.rounded(context, cx - 22, cy - 22, cx + 22, cy + 22, 22, 0xFF000000);

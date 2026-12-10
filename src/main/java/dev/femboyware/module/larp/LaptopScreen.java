@@ -79,6 +79,11 @@ public class LaptopScreen extends PhoneScreen {
 		}
 	}
 
+	@Override
+	boolean drawsModels() {
+		return !inWorld;
+	}
+
 	/** Draws the display alone, filling {@code guiW} by {@code guiH}, for the placed laptop's texture; the mouse in display units. */
 	void paintWorld(GuiGraphics context, int guiW, int guiH, double mx, double my) {
 		context.pose().pushMatrix();
