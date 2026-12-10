@@ -51,8 +51,6 @@ public class GameRendererMixin {
 	@ModifyReturnValue(method = "getFov", at = @At("RETURN"))
 	private float femboyware$zoom(float fov, @com.llamalad7.mixinextras.sugar.Local(argsOnly = true) boolean changingFov) {
 		if (changingFov) fov = dev.femboyware.module.render.CustomFovModule.apply(fov);
-		// Sitting at the placed laptop: the view closes in on its screen
-		fov = dev.femboyware.module.larp.LaptopProp.modifyFov(fov);
 		return FemboyWare.getModules().get(ZoomModule.class).modifyFov(fov);
 	}
 

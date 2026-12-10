@@ -114,11 +114,7 @@ public class LaptopScreen extends PhoneScreen {
 			//?}
 			return;
 		}
-		// Sitting at the placed laptop: it's drawn on its lid, so here there's only the way to get up
-		String hint = "Using your laptop  ·  Esc or click off it to get up";
-		int w = font.width(hint) + 16;
-		context.fill((width - w) / 2, height - 52, (width + w) / 2, height - 38, 0x90000000);
-		context.drawString(font, hint, (width - font.width(hint)) / 2, height - 49, 0xE0FFFFFF, false);
+		// Sitting at the placed laptop: it's drawn on its lid, nothing over your view
 	}
 
 	@Override

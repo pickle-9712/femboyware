@@ -50,32 +50,6 @@ public final class LaptopProp {
 		return display;
 	}
 
-	private static long sitStart;
-	/** How far the view has closed in on the screen, 0 to 1, easing in as you sit and out as you get up. */
-	private static float zoom;
-	private static long zoomFrame;
-
-	/**
-	 * While you're sitting at it the field of view narrows until its screen fills most of your view,
-	 * so it's big enough to read and click; it eases back when you get up.
-	 */
-	public static float modifyFov(float fov) {
-		Minecraft mc = Minecraft.getInstance();
-		long now = System.currentTimeMillis();
-		float dt = zoomFrame == 0 ? 0 : Math.min(0.1f, (now - zoomFrame) / 1000f);
-		zoomFrame = now;
-		boolean sitting = using() && mc.player != null;
-		zoom = sitting ? Math.min(1, zoom + dt * 3.5f) : Math.max(0, zoom - dt * 3.5f);
-		if (zoom <= 0 || at == null || mc.player == null) return fov;
-		Vec3[] q = screenQuad();
-		double height = q[3].distanceTo(q[0]), distance = q[0].add(q[2]).scale(0.5).distanceTo(mc.player.getEyePosition());
-		// The screen's height over most of the view
-		float target = (float) Math.toDegrees(2 * Math.atan(height / 2 / distance / 0.82));
-		target = Math.max(15, Math.min(fov, target));
-		float t = zoom * zoom * (3 - 2 * zoom);
-		return fov + (target - fov) * t;
-	}
-
 	/** Whether you're sitting at it right now. */
 	static boolean using() {
 		return display != null && dev.femboyware.util.Mc.screen() == display;
@@ -143,13 +117,8 @@ public final class LaptopProp {
 			// Sit down at it: your mouse is freed and goes onto its screen
 			LaptopScreen screen = display();
 			if (screen != null) {
+				// Your view stays just as it is: only the mouse goes onto its screen
 				LarpSounds.play(LarpSounds.PHONE_UNLOCK, 0.8f, 0.5f);
-				// Face it square on
-				Vec3[] q = screenQuad();
-				Vec3 middle = q[0].add(q[2]).scale(0.5), d = middle.subtract(mc.player.getEyePosition());
-				mc.player.setYRot((float) Math.toDegrees(Math.atan2(-d.x, d.z)));
-				mc.player.setXRot((float) Math.toDegrees(-Math.atan2(d.y, Math.sqrt(d.x * d.x + d.z * d.z))));
-				sitStart = System.currentTimeMillis();
 				dev.femboyware.util.Mc.setScreen(screen);
 			}
 		}
