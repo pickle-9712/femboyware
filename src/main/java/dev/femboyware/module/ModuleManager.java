@@ -455,6 +455,8 @@ public class ModuleManager {
 		register(new dev.femboyware.module.effects.FogModule());
 		register(new dev.femboyware.module.effects.WorldColorModule());
 		register(new dev.femboyware.module.effects.AstralArmorModule());
+		register(new dev.femboyware.module.effects.AstralItemsModule());
+		register(new dev.femboyware.module.effects.AstralSkyModule());
 		register(new dev.femboyware.module.effects.PlayerTrailModule());
 		register(new dev.femboyware.module.effects.CelestialWeatherModule());
 		register(new dev.femboyware.module.effects.SkyShaderModule());
@@ -631,6 +633,7 @@ public class ModuleManager {
 		register(new dev.femboyware.module.themes.SakuraThemeModule());
 		register(new dev.femboyware.module.themes.SynthwaveThemeModule());
 		register(new dev.femboyware.module.themes.AutumnThemeModule());
+		register(new dev.femboyware.module.themes.AstralThemeModule());
 		register(new dev.femboyware.module.themes.SeasonsModule());
 	}
 

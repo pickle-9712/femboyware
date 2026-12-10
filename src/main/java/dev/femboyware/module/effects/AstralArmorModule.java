@@ -50,9 +50,13 @@ public class AstralArmorModule extends FxModule {
 		}
 	}
 
-	/** Whether the thing being handed in to be drawn right now goes void, with the outer ones saved. */
-	private static boolean scoped;
-	private static final boolean[] saved = new boolean[32];
+	/** Who's being drawn right now: nobody covered, another player, you, or a dropped item. */
+	public static final int NOBODY = 0, OTHER = 1, SELF = 2, DROPPED = 3;
+	private static int who;
+	/** Whether an item they hold (or the dropped item) is being drawn, and goes void (Astral Items). */
+	private static boolean item;
+	private static final int[] savedWho = new int[32];
+	private static final boolean[] savedItem = new boolean[32];
 	private static int depth;
 
 	public AstralArmorModule() {
@@ -68,8 +72,6 @@ public class AstralArmorModule extends FxModule {
 
 	@Override
 	protected void onDisable() {
-		depth = 0;
-		scoped = false;
 	}
 
 	private static boolean on() {
@@ -77,32 +79,63 @@ public class AstralArmorModule extends FxModule {
 	}
 
 	public static void beginEntity(EntityRenderState state) {
-		push(on() && instance.covers(state));
+		int kind = NOBODY;
+		if (mc.player != null) {
+			if (state instanceof AvatarRenderState avatar) kind = avatar.id == mc.player.getId() ? SELF : OTHER;
+			else if (state instanceof net.minecraft.client.renderer.entity.state.ItemEntityRenderState) kind = DROPPED;
+		}
+		push(kind, false);
+	}
+
+	/** Your hands and what's in them, in first person. */
+	public static void beginFirstPerson() {
+		push(mc.player != null ? SELF : NOBODY, false);
+	}
+
+	/** An item being drawn, by whoever's being drawn now. */
+	public static void beginItem() {
+		push(who, AstralItemsModule.covers(who));
 	}
 
 	public static void end() {
-		if (depth > 0) scoped = saved[--depth];
-		else scoped = false;
+		if (depth > 0) {
+			depth--;
+			who = savedWho[depth];
+			item = savedItem[depth];
+		} else {
+			who = NOBODY;
+			item = false;
+		}
 	}
 
-	private static void push(boolean value) {
+	private static void push(int kind, boolean isItem) {
 		// Something threw mid-draw and never ended: start clean rather than overflow
-		if (depth >= saved.length) depth = 0;
-		saved[depth++] = scoped;
-		scoped = value;
+		if (depth >= savedWho.length) depth = 0;
+		savedWho[depth] = who;
+		savedItem[depth] = item;
+		depth++;
+		who = kind;
+		item = isItem;
 	}
 
-	private boolean covers(EntityRenderState state) {
-		if (state instanceof AvatarRenderState avatar) return avatar.id == mc.player.getId() ? self.get() : players.get();
-		return false;
+	/** Whether an item being drawn right now goes void. */
+	public static boolean itemScoped() {
+		return item;
+	}
+
+	/** Whether the player being drawn has their armour covered. */
+	private static boolean armorScoped() {
+		if (!on() || item) return false;
+		return who == SELF ? instance.self.get() : who == OTHER && instance.players.get();
 	}
 
 	/** Called for every model handed in to be drawn: the void version for armour while a covered player is drawing. */
 	public static RenderType swap(RenderType type) {
-		if (!scoped || type == null) return type;
+		if (type == null || !item && !armorScoped()) return type;
 		Identifier texture = VoidRender.textureOf(type);
 		if (texture == null) return type;
-		if (!isArmor(texture.getPath())) return type;
+		// Items go void whole; on a player only the armour does, not their skin
+		if (!item && !isArmor(texture.getPath())) return type;
 		return VoidRender.type(texture);
 	}
 
@@ -116,7 +149,7 @@ public class AstralArmorModule extends FxModule {
 	 * void goes over them and the armour reads as one piece.
 	 */
 	public static boolean hides(RenderType type) {
-		if (!scoped || type == null) return false;
+		if (type == null || !armorScoped()) return false;
 		synchronized (TRIMS) {
 			if (TRIMS.contains(type)) return true;
 		}

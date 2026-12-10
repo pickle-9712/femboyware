@@ -38,7 +38,9 @@ public final class ThemeBlocks {
 		/** Snow on the trees only. */
 		WINTER_TREES,
 		/** Neon edges glowing on the leaves. */
-		SYNTHWAVE
+		SYNTHWAVE,
+		/** Every solid block in twinkling nebula. */
+		ASTRAL
 	}
 
 	/** What's done to the model a block is drawn with. */
@@ -54,7 +56,9 @@ public final class ThemeBlocks {
 		/** A snowy Christmas tree in place of a cactus: one layer of branches per block. */
 		CHRISTMAS_TREE,
 		/** With glowing neon lines round the top edges (Synthwave's leaves). */
-		NEON_EDGED
+		NEON_EDGED,
+		/** Every face in one of the Astral nebula textures, glowing faintly. */
+		ASTRAL
 	}
 
 	/** A block's stand-in: the block whose model is drawn, and what's done to it. */
@@ -98,6 +102,8 @@ public final class ThemeBlocks {
 			case SAKURA -> sakura(state, block);
 			case WINTER, WINTER_TREES -> winter(state, block);
 			case SYNTHWAVE -> block instanceof LeavesBlock ? new Swap(state, Kind.NEON_EDGED) : NONE;
+			// Whole opaque cubes only: plants, glass and the like keep their shapes and see-through bits
+			case ASTRAL -> state.isSolidRender() ? new Swap(state, Kind.ASTRAL) : NONE;
 			case NONE -> NONE;
 		};
 	}
@@ -184,6 +190,15 @@ public final class ThemeBlocks {
 					List<Object> tree = christmasTree(needles, snow);
 					yield new Edited(base, (side, quads) -> side == null ? tree : new ArrayList<>());
 				}
+				case ASTRAL -> {
+					TextureAtlasSprite sky = astralSprite(astralVariant(original));
+					if (sky == null) yield base;
+					yield new Edited(base, (side, quads) -> {
+						List<Object> out = new ArrayList<>(quads.size());
+						for (Object quad : quads) out.add(astral(quad, sky));
+						return out;
+					});
+				}
 				case NEON_EDGED -> {
 					Map<Direction, Object> magenta = templates(lookup.apply(named("magenta_concrete")));
 					Map<Direction, Object> cyan = templates(lookup.apply(named("cyan_concrete")));
@@ -195,6 +210,43 @@ public final class ThemeBlocks {
 		}
 		MODELS.put(original, made);
 		return (T) made;
+	}
+
+	// ---------------------------------------------------------------- Astral's nebula blocks
+
+	private static final String[] ASTRAL_TEXTURES = {"astral_void", "astral_nebula", "astral_cosmic", "astral_rose"};
+	/** How bright Astral blocks glow of their own accord (of 15), so the nebula shows in the dark. */
+	private static final int ASTRAL_GLOW = 5;
+
+	/**
+	 * Which nebula a block gets, from its colour on a map: greys and blacks the deep void, greens
+	 * purple nebula, blues and purples the blue one, reds, oranges and yellows the rose one.
+	 */
+	private static int astralVariant(BlockState state) {
+		int c = state.getBlock().defaultMapColor().col;
+		float[] hsb = java.awt.Color.RGBtoHSB((c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF, null);
+		if (hsb[1] < 0.22f) return 0;
+		float hue = hsb[0] * 360;
+		if (hue >= 75 && hue < 170) return 1;
+		if (hue >= 170 && hue < 300) return 2;
+		return 3;
+	}
+
+	private static TextureAtlasSprite astralSprite(int variant) {
+		try {
+			var atlas = net.minecraft.client.Minecraft.getInstance().getAtlasManager().getAtlasOrThrow(net.minecraft.data.AtlasIds.BLOCKS);
+			TextureAtlasSprite sprite = atlas.getSprite(net.minecraft.resources.Identifier.fromNamespaceAndPath("femboyware", "block/" + ASTRAL_TEXTURES[variant]));
+			return sprite == atlas.missingSprite() ? null : sprite;
+		} catch (RuntimeException e) {
+			return null;
+		}
+	}
+
+	/** A texture spot on one sprite moved to the same spot on another. */
+	private static long remap(long uv, TextureAtlasSprite from, TextureAtlasSprite to) {
+		float u = (UVPair.unpackU(uv) - from.getU0()) / (from.getU1() - from.getU0());
+		float v = (UVPair.unpackV(uv) - from.getV0()) / (from.getV1() - from.getV0());
+		return UVPair.pack(to.getU(Math.max(0, Math.min(1, u))), to.getV(Math.max(0, Math.min(1, v))));
 	}
 
 	// ---------------------------------------------------------------- snow on leaves
@@ -423,6 +475,15 @@ public final class ThemeBlocks {
 		return new net.minecraft.client.resources.model.geometry.BakedQuad(p[0], p[1], p[2], p[3], uv[0], uv[1], uv[2], uv[3], side, glow ? info(m, m.tintIndex(), 15) : m);
 	}
 
+	private static Object astral(Object object, TextureAtlasSprite to) {
+		var q = (net.minecraft.client.resources.model.geometry.BakedQuad) object;
+		var m = q.materialInfo();
+		var from = m.sprite();
+		return new net.minecraft.client.resources.model.geometry.BakedQuad(q.position0(), q.position1(), q.position2(), q.position3(),
+			remap(q.packedUV0(), from, to), remap(q.packedUV1(), from, to), remap(q.packedUV2(), from, to), remap(q.packedUV3(), from, to),
+			q.direction(), astralInfo(m, to, Math.max(m.lightEmission(), ASTRAL_GLOW)));
+	}
+
 	private static Object untinted(Object object) {
 		var quad = (net.minecraft.client.resources.model.geometry.BakedQuad) object;
 		var m = quad.materialInfo();
@@ -498,6 +559,14 @@ public final class ThemeBlocks {
 		return new net.minecraft.client.renderer.block.model.BakedQuad(p[0], p[1], p[2], p[3], uv[0], uv[1], uv[2], uv[3], -1, side, t.sprite(), t.shade(), glow ? 15 : t.lightEmission());
 	}
 
+	private static Object astral(Object object, TextureAtlasSprite to) {
+		var q = (net.minecraft.client.renderer.block.model.BakedQuad) object;
+		var from = q.sprite();
+		return new net.minecraft.client.renderer.block.model.BakedQuad(q.position0(), q.position1(), q.position2(), q.position3(),
+			remap(q.packedUV0(), from, to), remap(q.packedUV1(), from, to), remap(q.packedUV2(), from, to), remap(q.packedUV3(), from, to),
+			-1, q.direction(), to, q.shade(), Math.max(q.lightEmission(), ASTRAL_GLOW));
+	}
+
 	private static Object untinted(Object object) {
 		var quad = (net.minecraft.client.renderer.block.model.BakedQuad) object;
 		if (quad.tintIndex() < 0) return quad;
@@ -510,9 +579,17 @@ public final class ThemeBlocks {
 	/*private static net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo info(net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo m, int tint, int emission) {
 		return new net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo(m.sprite(), m.layer(), m.itemRenderType(), m.itemGlintRenderType(), m.itemGlintSpecialRenderType(), tint, m.shadeDirectionOverride(), emission);
 	}
+
+	private static net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo astralInfo(net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo m, TextureAtlasSprite sprite, int emission) {
+		return new net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo(sprite, m.layer(), m.itemRenderType(), m.itemGlintRenderType(), m.itemGlintSpecialRenderType(), -1, m.shadeDirectionOverride(), emission);
+	}
 	*///?} else if >=26.1 {
 	/*private static net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo info(net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo m, int tint, int emission) {
 		return new net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo(m.sprite(), m.layer(), m.itemRenderType(), tint, m.shade(), emission);
+	}
+
+	private static net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo astralInfo(net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo m, TextureAtlasSprite sprite, int emission) {
+		return new net.minecraft.client.resources.model.geometry.BakedQuad.MaterialInfo(sprite, m.layer(), m.itemRenderType(), -1, m.shade(), emission);
 	}
 	*///?}
 }
