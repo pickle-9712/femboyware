@@ -101,7 +101,7 @@ public class LootDropModule extends Module {
 	private final BoolSetting itemFrames = add(new BoolSetting("Item Frame Grab", "Knock the items out of item frames (the frame stays up)", true)).visibleWhen(() -> page.is(Page.GRAB));
 	private final BoolSetting throughWalls = add(new BoolSetting("Through Walls", "Grab stands and frames through blocks, like swimming over a cage (DonutSMP takes it)", true)).visibleWhen(() -> page.is(Page.GRAB));
 	private final BoolSetting digToLoot = add(new BoolSetting("Dig To Loot", "Mine the blocks between you and loot you can't grab yet, with your best tool", true)).visibleWhen(() -> page.is(Page.GRAB));
-	private final NumberSetting range = add(new NumberSetting("Grab Range", "How far to grab stands and frames from, to their edge (the server takes up to 6)", 5, 1, 5.9, 0.1)).visibleWhen(() -> page.is(Page.GRAB));
+	private final NumberSetting range = add(new NumberSetting("Grab Range", "How far to grab stands and frames from, to their edge (vanilla reach is 3, and it never goes past it)", 3, 1, 3, 0.1)).visibleWhen(() -> page.is(Page.GRAB));
 	private final NumberSetting perTick = add(new NumberSetting("Per Tick", "Grabs in one tick: the first is looked at in the movement packet before it, each one after with a look packet of its own", 1, 1, 5, 1)).visibleWhen(() -> page.is(Page.GRAB));
 	private final NumberSetting grabDelay = add(new NumberSetting("Grab Delay", "Milliseconds between grabs (0: one every tick)", 0, 0, 500, 10)).visibleWhen(() -> page.is(Page.GRAB));
 	private final NumberSetting turnSpeed = add(new NumberSetting("Turn Speed", "Most degrees to turn each tick when looking at a spawner, block or chest", 30, 10, 90, 1)).visibleWhen(() -> page.is(Page.GRAB));
@@ -489,7 +489,7 @@ public class LootDropModule extends Module {
 			if (target.entity == null) continue;
 			if (target.kind == Kind.STAND ? !armorStands.get() || !hand : !itemFrames.get()) continue;
 			if (pending.containsKey(target.key()) || tries.getOrDefault(target.key(), 0) >= MAX_TRIES) continue;
-			if (distanceTo(target.entity.getBoundingBox(), eyes) > Math.min(range.get(), 5.9)) continue;
+			if (distanceTo(target.entity.getBoundingBox(), eyes) > entityReach()) continue;
 			Vec3 aim = quickAim(target);
 			if (!throughWalls.get()) {
 				BlockHitResult hit = mc.level.clip(new ClipContext(eyes, aim, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
