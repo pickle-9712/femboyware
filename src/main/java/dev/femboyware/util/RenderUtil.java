@@ -172,4 +172,58 @@ public final class RenderUtil {
 			Font.DisplayMode.SEE_THROUGH, 0, 0xF000F0);
 		matrices.popPose();
 	}
+
+	private static final Identifier BEACON_BEAM = Identifier.withDefaultNamespace("textures/entity/beacon/beacon_beam.png");
+
+	/**
+	 * A beacon beam rising {@code height} blocks from {@code base}, drawn the way the game draws a
+	 * beacon's: the scrolling beam texture on a turning core, inside a faint square glow, in
+	 * {@code color}.
+	 */
+	public static void drawBeaconBeam(Render3DEvent event, Vec3 base, int color, float height) {
+		Minecraft mc = Minecraft.getInstance();
+		float time = mc.level == null ? 0 : Math.floorMod(mc.level.getGameTime(), 40) + mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+		Vec3 cam = event.camera().pos;
+		PoseStack matrices = event.matrices();
+		matrices.pushPose();
+		matrices.translate((float) (base.x - cam.x), (float) (base.y - cam.y), (float) (base.z - cam.z));
+		float scroll = -time;
+		float offset = (float) (scroll * 0.2f - Math.floor(scroll * 0.1f));
+		offset -= (float) Math.floor(offset);
+		int opaque = color | 0xFF000000;
+
+		// The core turns slowly about the beam's axis; its corners are turned here, not with the pose
+		double angle = Math.toRadians(time * 2.25f - 45f);
+		float c = (float) (Math.cos(angle) * 0.2), d = (float) (Math.sin(angle) * 0.2);
+		float v2 = -1f + offset;
+		float v1 = height * (0.5f / 0.2f) + v2;
+		VertexConsumer inner = event.consumers().getBuffer(RenderTypes.beaconBeam(BEACON_BEAM, false));
+		beamSides(inner, matrices.last(), opaque, height, d, c, c, -d, -c, d, -d, -c, v1, v2);
+
+		float glow = 0.25f;
+		v2 = -1f + offset;
+		v1 = height + v2;
+		VertexConsumer outer = event.consumers().getBuffer(RenderTypes.beaconBeam(BEACON_BEAM, true));
+		beamSides(outer, matrices.last(), (color & 0x00FFFFFF) | 0x20000000, height, -glow, -glow, glow, -glow, -glow, glow, glow, glow, v1, v2);
+		matrices.popPose();
+	}
+
+	private static void beamSides(VertexConsumer consumer, PoseStack.Pose pose, int color, float height,
+								  float wnx, float wnz, float enx, float enz, float wsx, float wsz, float esx, float esz, float v1, float v2) {
+		beamQuad(consumer, pose, color, height, wnx, wnz, enx, enz, v1, v2);
+		beamQuad(consumer, pose, color, height, esx, esz, wsx, wsz, v1, v2);
+		beamQuad(consumer, pose, color, height, enx, enz, esx, esz, v1, v2);
+		beamQuad(consumer, pose, color, height, wsx, wsz, wnx, wnz, v1, v2);
+	}
+
+	private static void beamQuad(VertexConsumer consumer, PoseStack.Pose pose, int color, float height, float ax, float az, float bx, float bz, float v1, float v2) {
+		beamVertex(consumer, pose, color, height, ax, az, 1, v1);
+		beamVertex(consumer, pose, color, 0, ax, az, 1, v2);
+		beamVertex(consumer, pose, color, 0, bx, bz, 0, v2);
+		beamVertex(consumer, pose, color, height, bx, bz, 0, v1);
+	}
+
+	private static void beamVertex(VertexConsumer consumer, PoseStack.Pose pose, int color, float y, float x, float z, float u, float v) {
+		consumer.addVertex(pose, x, y, z).setColor(color).setUv(u, v).setOverlay(net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY).setLight(0xF000F0).setNormal(pose, 0, 1, 0);
+	}
 }

@@ -91,7 +91,7 @@ public class LootDropModule extends Module {
 	private final BoolSetting log = add(new BoolSetting("Log Grabs", "Say in chat what you took", false)).visibleWhen(() -> page.is(Page.GRAB));
 	private final BoolSetting grim = addGrim(() -> page.is(Page.GRAB));
 
-	private final BoolSetting spawnerMine = add(new BoolSetting("Spawner Mine", "Mine spawners in reach with your silk touch pickaxe, through walls", true)).visibleWhen(() -> page.is(Page.SPAWNERS));
+	private final BoolSetting spawnerMine = add(new BoolSetting("Spawner Mine", "Mine spawners in reach with your silk touch pickaxe, through walls (only while there's room in your inventory for them)", true)).visibleWhen(() -> page.is(Page.SPAWNERS));
 	private final NumberSetting mineRange = add(new NumberSetting("Mine Range", "How far to mine spawners from, to the edge of the block (vanilla takes up to 5.5)", 4.5, 1, 5.5, 0.1)).visibleWhen(() -> page.is(Page.SPAWNERS));
 
 	private final BoolSetting openContainers = add(new BoolSetting("Loot Containers", "Open chests, barrels and shulkers in reach through walls and empty them, best items first", true)).visibleWhen(() -> page.is(Page.CHESTS));
@@ -101,7 +101,7 @@ public class LootDropModule extends Module {
 
 	private final BoolSetting spawnerBeams = add(new BoolSetting("Spawner Beams", "A beacon beam over every spawner, coloured by its mob, with its name", true)).visibleWhen(() -> page.is(Page.SPAWNERS));
 	private final NumberSetting beamRange = add(new NumberSetting("Beam Range", "Furthest spawner to beam, in blocks", 96, 16, 256, 8)).visibleWhen(() -> page.is(Page.SPAWNERS));
-	private final BoolSetting valuableBeams = add(new BoolSetting("Valuable Beams", "Beams over dropped elytras, dragon heads, netherite, shulkers and other big loot", true)).visibleWhen(() -> page.is(Page.VISUALS));
+	private final BoolSetting valuableBeams = add(new BoolSetting("Valuable Beams", "Beacon beams over dropped elytras, dragon heads, netherite, spawners and other big loot, coloured by the item", true)).visibleWhen(() -> page.is(Page.VISUALS));
 	private final BoolSetting lootEsp = add(new BoolSetting("Loot Esp", "Boxes and labels on loaded armor stands, full item frames and containers you haven't looted", true)).visibleWhen(() -> page.is(Page.VISUALS));
 	private final BoolSetting tracer = add(new BoolSetting("Nearest Tracer", "A line to the nearest loot", true)).visibleWhen(() -> page.is(Page.VISUALS));
 	private final ColorSetting lootColor = add(new ColorSetting("Loot Color", "Colour of loot boxes and the tracer", 0xFFFFC23D)).visibleWhen(() -> page.is(Page.VISUALS));
@@ -129,6 +129,7 @@ public class LootDropModule extends Module {
 	private Direction mineSide;
 	private int mineStart;
 	private int finishedAt = -1;
+	private int heldSince;
 	private int slotBefore = -1;
 	/** Spawners the server wouldn't let us break (claims, protection): left alone. */
 	private final Set<BlockPos> unbreakable = new HashSet<>();
@@ -219,25 +220,30 @@ public class LootDropModule extends Module {
 	private void mineSpawner() {
 		if (minePos != null) {
 			if (!mc.level.getBlockState(minePos).is(Blocks.SPAWNER)) {
-				minePos = null;
+				stopMining();
 				return;
 			}
 			int pick = silkPickaxe();
 			if (pick < 0 || pick >= Inventory.SELECTION_SIZE || spawnerDistance(minePos) > mineReach()) {
 				sendAction(ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK);
-				minePos = null;
+				stopMining();
 				return;
 			}
-			if (breakProgress(minePos, pick) * (mc.player.tickCount - mineStart + 1) < 1.25f) return;
-			// Done with room to spare: finish it holding the pickaxe, and keep holding it till it's gone
-			slotBefore = mc.player.getInventory().getSelectedSlot();
-			if (slotBefore != pick) InventoryUtil.select(pick);
+			// The pickaxe stays in hand the whole way: its Efficiency only counts once it's been held a tick
+			if (mc.player.getInventory().getSelectedSlot() != pick) {
+				InventoryUtil.select(pick);
+				heldSince = mc.player.tickCount;
+			}
+			if (mc.player.tickCount - heldSince < 2) return;
+			float perTick = mc.level.getBlockState(minePos).getDestroyProgress(mc.player, mc.level, minePos);
+			if (perTick * (mc.player.tickCount - mineStart + 1) < 1.25f) return;
+			// Done with room to spare: finish it, and keep holding the pickaxe till it's gone
 			sendAction(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK);
 			mc.player.swing(InteractionHand.MAIN_HAND);
 			finishedAt = mc.player.tickCount;
 			return;
 		}
-		if (!spawnerMine.get()) return;
+		if (!spawnerMine.get() || !roomForSpawner()) return;
 		BlockPos target = nearestSpawner();
 		if (target == null) return;
 		int pick = silkPickaxe();
@@ -258,15 +264,22 @@ public class LootDropModule extends Module {
 		} else if (rotate.get()) {
 			FemboyWare.getRotations().sendPacketRotation(Rotation.between(eyes, Vec3.atCenterOf(target)));
 		}
-		int previous = mc.player.getInventory().getSelectedSlot();
-		// Start holding the pickaxe too, so a break that's instant on the server is still silk touched
-		if (previous != pick) InventoryUtil.select(pick);
+		// Hold the pickaxe from the start (a break that's instant on the server is still silk touched) to the end
+		slotBefore = mc.player.getInventory().getSelectedSlot();
+		if (slotBefore != pick) InventoryUtil.select(pick);
+		heldSince = slotBefore == pick ? mc.player.tickCount - 2 : mc.player.tickCount;
 		minePos = target;
 		mineSide = side;
 		mineStart = mc.player.tickCount;
 		sendAction(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK);
 		mc.player.swing(InteractionHand.MAIN_HAND);
-		if (previous != pick) InventoryUtil.select(previous);
+	}
+
+	/** Gives up on the spawner being mined and puts back the slot held before. */
+	private void stopMining() {
+		if (slotBefore >= 0) InventoryUtil.select(slotBefore);
+		slotBefore = -1;
+		minePos = null;
 	}
 
 	/** Holds the pickaxe until the finished spawner is gone, then puts the old slot back. */
@@ -285,7 +298,17 @@ public class LootDropModule extends Module {
 		minePos = null;
 	}
 
-	private BlockPos nearestSpawner() {
+	/** DonutSMP puts a mined spawner straight into your inventory: only mine with somewhere for it to go. */
+	private boolean roomForSpawner() {
+		Inventory inventory = mc.player.getInventory();
+		for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) {
+			ItemStack stack = inventory.getItem(slot);
+			if (stack.isEmpty() || stack.is(Items.SPAWNER) && stack.getCount() < stack.getMaxStackSize()) return true;
+		}
+		return false;
+	}
+
+		private BlockPos nearestSpawner() {
 		BlockPos best = null;
 		double bestDistance = Double.MAX_VALUE;
 		double reach = mineReach();
@@ -326,15 +349,6 @@ public class LootDropModule extends Module {
 		return best;
 	}
 
-	/** One tick's break progress on {@code pos} holding {@code slot}, as the server works it out. */
-	private float breakProgress(BlockPos pos, int slot) {
-		Inventory inventory = mc.player.getInventory();
-		int previous = inventory.getSelectedSlot();
-		inventory.setSelectedSlot(slot);
-		float delta = mc.level.getBlockState(pos).getDestroyProgress(mc.player, mc.level, pos);
-		inventory.setSelectedSlot(previous);
-		return delta;
-	}
 
 	private void sendAction(ServerboundPlayerActionPacket.Action action) {
 		mc.getConnection().send(new ServerboundPlayerActionPacket(action, minePos, mineSide));
@@ -640,6 +654,21 @@ public class LootDropModule extends Module {
 		return stack.is(Items.TOTEM_OF_UNDYING);
 	}
 
+	/** A beam colour for a dropped item: what the item looks like, more or less. */
+	private static int beamColor(ItemStack stack) {
+		String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
+		if (stack.is(Items.ELYTRA)) return 0xFFC9B8FF;
+		if (stack.is(Items.DRAGON_HEAD) || stack.is(Items.DRAGON_EGG)) return 0xFFB040FF;
+		if (id.contains("netherite") || stack.is(Items.ANCIENT_DEBRIS)) return 0xFFFF5A46;
+		if (stack.is(Items.SPAWNER) || stack.is(Items.TRIAL_SPAWNER)) return 0xFF3CB4FF;
+		if (stack.is(Items.MACE) || stack.is(Items.HEAVY_CORE)) return 0xFFB8C4D0;
+		if (stack.is(Items.ENCHANTED_GOLDEN_APPLE) || stack.is(Items.GOLDEN_APPLE)) return 0xFFFFD84A;
+		if (id.endsWith("_head") || id.endsWith("_skull")) return 0xFF6CFF5A;
+		if (id.endsWith("shulker_box")) return 0xFFFF7FD0;
+		if (stack.is(Items.NETHER_STAR) || stack.is(Items.BEACON)) return 0xFFFFFFFF;
+		return 0xFFFFD84A;
+	}
+
 	private static boolean isJunk(ItemStack stack) {
 		return stack.is(Items.COBBLESTONE) || stack.is(Items.DIRT) || stack.is(Items.NETHERRACK) || stack.is(Items.ROTTEN_FLESH)
 			|| stack.is(Items.COBBLED_DEEPSLATE) || stack.is(Items.GRAVEL) || stack.is(Items.SAND) || stack.is(Items.ANDESITE)
@@ -682,10 +711,9 @@ public class LootDropModule extends Module {
 	@Override
 	public void onRender3D(Render3DEvent event) {
 		if (mc.player == null || mc.level == null) return;
-		float pulse = 0.75f + 0.25f * (float) Math.sin(System.currentTimeMillis() / 300.0);
 		if (spawnerBeams.get()) {
 			for (Beam beam : beams) {
-				drawBeam(event, Vec3.atBottomCenterOf(beam.pos.above()), beam.color, pulse);
+				RenderUtil.drawBeaconBeam(event, Vec3.atBottomCenterOf(beam.pos.above()), beam.color, BEAM_HEIGHT);
 				Vec3 center = Vec3.atCenterOf(beam.pos);
 				RenderUtil.drawBox(event, new AABB(beam.pos), (beam.color & 0x00FFFFFF) | 0x30000000, beam.color, 1.5f, true);
 				int distance = (int) Math.round(mc.player.position().distanceTo(center));
@@ -698,9 +726,10 @@ public class LootDropModule extends Module {
 			for (Entity entity : mc.level.entitiesForRendering()) {
 				if (!(entity instanceof ItemEntity item) || value(item.getItem()) < 75) continue;
 				Vec3 pos = entity.getPosition(tickDelta);
-				drawBeam(event, pos, 0xFFFFD84A, pulse);
 				ItemStack stack = item.getItem();
-				RenderUtil.drawText(event, stack.getHoverName().getString() + (stack.getCount() > 1 ? " x" + stack.getCount() : ""), pos.add(0, 0.8, 0), 0xFFFFD84A, 0.5f);
+				int beamColor = beamColor(stack);
+				RenderUtil.drawBeaconBeam(event, pos, beamColor, BEAM_HEIGHT);
+				RenderUtil.drawText(event, stack.getHoverName().getString() + (stack.getCount() > 1 ? " x" + stack.getCount() : ""), pos.add(0, 0.8, 0), beamColor | 0xFF000000, 0.5f);
 			}
 		}
 
@@ -743,12 +772,4 @@ public class LootDropModule extends Module {
 		if (tracer.get() && nearest != null) RenderUtil.drawLine(event, RenderUtil.tracerOrigin(event), nearest, color, 2f, true);
 	}
 
-	/** A beacon-style beam rising from {@code base}: a bright core in a soft glow, fading as it climbs. */
-	private static void drawBeam(Render3DEvent event, Vec3 base, int color, float pulse) {
-		int rgb = color & 0x00FFFFFF;
-		int core = ((int) (0xC0 * pulse) << 24) | rgb;
-		int glow = ((int) (0x40 * pulse) << 24) | rgb;
-		RenderUtil.drawGradientBox(event, new AABB(base.x - 0.12, base.y, base.z - 0.12, base.x + 0.12, base.y + BEAM_HEIGHT, base.z + 0.12), rgb, core, 0, false, 0);
-		RenderUtil.drawGradientBox(event, new AABB(base.x - 0.3, base.y, base.z - 0.3, base.x + 0.3, base.y + BEAM_HEIGHT, base.z + 0.3), rgb, glow, 0, false, 0);
-	}
 }
