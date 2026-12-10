@@ -1,15 +1,22 @@
 package dev.femboyware.module.donut;
 
+import dev.femboyware.FemboyWare;
 import dev.femboyware.event.PacketEvent;
 import dev.femboyware.module.Category;
 import dev.femboyware.module.Module;
 import dev.femboyware.setting.BoolSetting;
 import dev.femboyware.setting.NumberSetting;
 import dev.femboyware.util.Mc;
+import dev.femboyware.util.Rotation;
+import java.util.HashSet;
+import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.ClickType;
@@ -17,35 +24,59 @@ import net.minecraft.world.inventory.ShulkerBoxMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.ChestType;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 
 /**
- * Takes everything out of a barrel (and optionally chests and shulkers) when you open it, the most
- * valuable first. Ported as close to 1:1 as possible from a friend's Meteor addon, with their
- * permission. One addition: it only runs on a container block you just right-clicked, so a server
- * menu (shop, auction house, orders) can never be clicked by it, whatever its title.
+ * Takes everything out of a barrel (and optionally chests and shulkers), the most valuable first,
+ * then closes it. From a friend's Meteor addon, with their permission. Auto Open turns to the
+ * nearest one in vanilla reach that you can see and opens it once the server has your look on it.
+ * It only ever empties a container block you just right-clicked (or it did), so a server menu
+ * (shop, auction house, orders) can never be clicked by it, whatever its title. Totems are left.
+ * Armor Stand Grab goes before it, and spawner mining after it.
  */
 public class BarrelGrabModule extends Module {
 	/** How long after right-clicking a container block its menu may open. */
 	private static final long OPEN_WINDOW_MILLIS = 3000;
+	/** How long an open that hasn't shown up yet is waited on before trying the next. */
+	private static final long OPEN_WAIT_MILLIS = 1500;
+	/** Rotation priority: the same as Loot Drop's, above idle look modules, below combat. */
+	private static final int ROTATION_PRIORITY = 80;
 
 	private final BoolSetting grabChests = add(new BoolSetting("Grab Shulkers And Chests", "Also empty shulker boxes and chests (single and double), not just barrels", true));
+	private final BoolSetting autoOpen = add(new BoolSetting("Auto Open", "Turn to barrels (and chests and shulkers, if on) in reach that you can see and open them", true));
+	private final NumberSetting openRange = add(new NumberSetting("Open Range", "How far to open from (vanilla reach is 4.5)", 4.5, 1, 4.5, 0.1)).visibleWhen(autoOpen::get);
+	private final NumberSetting turnSpeed = add(new NumberSetting("Turn Speed", "Most degrees to turn each tick when looking at a container", 30, 10, 90, 1)).visibleWhen(autoOpen::get);
 	private final NumberSetting minDelay = add(new NumberSetting("Min Delay", "Lowest possible ticks between each item taken (20 ticks = 1 second)", 1, 1, 20, 1));
 	private final NumberSetting maxDelay = add(new NumberSetting("Max Delay", "Highest possible ticks between each item taken", 2, 1, 20, 1));
 	private final BoolSetting priorityItems = add(new BoolSetting("Priority Items", "Takes the more expensive instead of the cheaper items", true));
 	private final BoolSetting closeWhenEmpty = add(new BoolSetting("Close When Empty", "Close the container once everything has been taken out", true));
 
+	private final Random random = new Random();
+	/** Containers opened already: not opened again. */
+	private final Set<BlockPos> looted = new HashSet<>();
 	private AbstractContainerMenu active;
 	private int activeSlots;
 	private int cooldown;
 	private volatile BlockPos clickedPos;
 	private volatile long clickedAt;
+	/** The container being turned to, and when the last open was sent. */
+	private BlockPos target;
+	private long openedAt;
 
 	public BarrelGrabModule() {
-		super("Barrel Grab", "Automatically takes everything out of a barrel when you open it", Category.AUTO);
+		super("Barrel Grab", "Turns to barrels, chests and shulkers, opens them and takes everything out, best first", Category.AUTO);
 	}
 
 	private int randomDelay() {
@@ -58,6 +89,19 @@ public class BarrelGrabModule extends Module {
 	protected void onEnable() {
 		active = null;
 		cooldown = 0;
+		target = null;
+		openedAt = 0;
+	}
+
+	@Override
+	protected void onDisable() {
+		looted.clear();
+		target = null;
+	}
+
+	/** Whether it's opening or emptying a container right now; Spawner Beam's mining waits for it. */
+	public boolean busy() {
+		return isEnabled() && (active != null || target != null || System.currentTimeMillis() - openedAt < OPEN_WAIT_MILLIS);
 	}
 
 	@Override
@@ -74,20 +118,23 @@ public class BarrelGrabModule extends Module {
 
 	@Override
 	public void onTick() {
-		if (mc.player == null || mc.gameMode == null) return;
+		if (mc.player == null || mc.gameMode == null || mc.level == null) return;
 		AbstractContainerMenu handler = mc.player.containerMenu;
 		boolean isGeneric = handler instanceof ChestMenu;
 		boolean isShulker = handler instanceof ShulkerBoxMenu;
 		if (!isGeneric && !isShulker) {
 			active = null;
+			if (handler == mc.player.inventoryMenu && Mc.screen() == null) tickOpen();
 			return;
 		}
+		target = null;
 		if (handler != active) {
 			boolean barrel = isGeneric && isContainerNamed("container.barrel");
 			boolean chest = isGeneric && (isContainerNamed("container.chest") || isContainerNamed("container.chestDouble"));
 			if ((barrel || (chest || isShulker) && grabChests.get()) && openedByMe()) {
 				active = handler;
 				activeSlots = isGeneric ? ((ChestMenu) handler).getRowCount() * 9 : 27;
+				markLooted(clickedPos);
 			} else {
 				active = null;
 			}
@@ -100,13 +147,13 @@ public class BarrelGrabModule extends Module {
 		}
 		if (priorityItems.get()) {
 			int bestSlot = -1;
-			int bestRank = Integer.MAX_VALUE;
+			int bestScore = Integer.MIN_VALUE;
 			for (int i = 0; i < activeSlots; i++) {
 				Slot slot = active.getSlot(i);
-				if (!slot.hasItem()) continue;
-				int rank = priorityRank(slot.getItem());
-				if (rank < bestRank) {
-					bestRank = rank;
+				if (!slot.hasItem() || LootDropModule.skipped(slot.getItem())) continue;
+				int score = priorityScore(slot.getItem());
+				if (score > bestScore) {
+					bestScore = score;
 					bestSlot = i;
 				}
 			}
@@ -118,7 +165,7 @@ public class BarrelGrabModule extends Module {
 		}
 		for (int i = 0; i < activeSlots; i++) {
 			Slot slot = active.getSlot(i);
-			if (slot.hasItem()) {
+			if (slot.hasItem() && !LootDropModule.skipped(slot.getItem())) {
 				mc.gameMode.handleInventoryMouseClick(active.containerId, i, 0, ClickType.QUICK_MOVE, mc.player);
 				cooldown = randomDelay();
 				return;
@@ -128,7 +175,89 @@ public class BarrelGrabModule extends Module {
 		active = null;
 	}
 
-	/** Whether this menu came from a barrel, chest or shulker box you just right-clicked. */
+	// ---------------------------------------------------------------- opening
+
+	/**
+	 * Turns to the nearest container in reach and opens it once the server's look is on it. Armor
+	 * Stand Grab goes first: nothing's opened while a stand still has an elytra, dragon head or
+	 * netherite for it to take.
+	 */
+	private void tickOpen() {
+		ArmorStandGrabModule standGrab = FemboyWare.getModules().get(ArmorStandGrabModule.class);
+		if (!autoOpen.get() || System.currentTimeMillis() - openedAt < OPEN_WAIT_MILLIS || mc.player.getInventory().getFreeSlot() < 0
+			|| standGrab != null && standGrab.busy()) {
+			target = null;
+			return;
+		}
+		Vec3 eyes = mc.player.getEyePosition();
+		BlockPos best = null;
+		Vec3 bestAim = null;
+		double bestDist = Double.MAX_VALUE;
+		int cx = Mc.chunkX(mc.player.chunkPosition()), cz = Mc.chunkZ(mc.player.chunkPosition());
+		for (int dx = -1; dx <= 1; dx++) {
+			for (int dz = -1; dz <= 1; dz++) {
+				if (!mc.level.getChunkSource().hasChunk(cx + dx, cz + dz)) continue;
+				LevelChunk chunk = mc.level.getChunk(cx + dx, cz + dz);
+				for (BlockEntity be : chunk.getBlockEntities().values()) {
+					if (!wanted(be)) continue;
+					BlockPos pos = be.getBlockPos();
+					if (looted.contains(pos)) continue;
+					Vec3 aim = nearestPoint(new AABB(pos).deflate(0.1), eyes);
+					double dist = eyes.distanceTo(aim);
+					if (dist > reach() || dist >= bestDist || blockedAbove(pos)) continue;
+					// Only what you can see: the line to it hits it before anything else
+					BlockHitResult hit = mc.level.clip(new ClipContext(eyes, aim, ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
+					if (hit.getType() == HitResult.Type.BLOCK && !hit.getBlockPos().equals(pos)) continue;
+					best = pos.immutable();
+					bestAim = aim;
+					bestDist = dist;
+				}
+			}
+		}
+		target = best;
+		if (best == null) return;
+		float speed = (float) (turnSpeed.get() * (0.85 + random.nextDouble() * 0.3));
+		FemboyWare.getRotations().request(Rotation.between(eyes, bestAim), ROTATION_PRIORITY, speed, false);
+		// Crouching with an item in hand would use the item instead of opening it
+		if (mc.player.isShiftKeyDown()) return;
+		Vec3 look = FemboyWare.getRotations().getServerRotation().toVector();
+		BlockHitResult hit = mc.level.clip(new ClipContext(eyes, eyes.add(look.scale(reach())), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));
+		if (hit.getType() != HitResult.Type.BLOCK || !hit.getBlockPos().equals(best)) return;
+		mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, hit);
+		mc.player.swing(InteractionHand.MAIN_HAND);
+		markLooted(best);
+		openedAt = System.currentTimeMillis();
+		target = null;
+	}
+
+	private boolean wanted(BlockEntity be) {
+		return be instanceof BarrelBlockEntity || grabChests.get() && (be instanceof ChestBlockEntity || be instanceof ShulkerBoxBlockEntity);
+	}
+
+	/** A chest with a solid block on it won't open. */
+	private boolean blockedAbove(BlockPos pos) {
+		return mc.level.getBlockState(pos).getBlock() instanceof ChestBlock && mc.level.getBlockState(pos.above()).isRedstoneConductor(mc.level, pos.above());
+	}
+
+	/** Marks a container done, and the other half of a double chest with it. */
+	private void markLooted(BlockPos pos) {
+		if (pos == null || mc.level == null) return;
+		looted.add(pos.immutable());
+		BlockState state = mc.level.getBlockState(pos);
+		if (state.getBlock() instanceof ChestBlock && state.getValue(ChestBlock.TYPE) != ChestType.SINGLE) {
+			looted.add(pos.relative(ChestBlock.getConnectedDirection(state)));
+		}
+	}
+
+	private double reach() {
+		return Math.min(openRange.get(), mc.player.blockInteractionRange());
+	}
+
+	private static Vec3 nearestPoint(AABB box, Vec3 point) {
+		return new Vec3(Math.clamp(point.x, box.minX, box.maxX), Math.clamp(point.y, box.minY, box.maxY), Math.clamp(point.z, box.minZ, box.maxZ));
+	}
+
+	/** Whether this menu came from a barrel, chest or shulker box just right-clicked. */
 	private boolean openedByMe() {
 		BlockPos pos = clickedPos;
 		if (pos == null || System.currentTimeMillis() - clickedAt > OPEN_WINDOW_MILLIS || mc.level == null) return false;
@@ -136,24 +265,35 @@ public class BarrelGrabModule extends Module {
 		return be instanceof BarrelBlockEntity || be instanceof ChestBlockEntity || be instanceof ShulkerBoxBlockEntity;
 	}
 
-	private int priorityRank(ItemStack stack) {
-		if (stack.is(Items.ELYTRA)) return 0;
-		if (stack.is(Items.DRAGON_HEAD)) return 1;
-		if (stack.is(Items.NETHERITE_BLOCK)) return 2;
-		if (stack.is(Items.NETHERITE_INGOT)) return 3;
-		if (stack.is(Items.SPAWNER)) return 4;
-		if (isNetheriteArmor(stack)) return 5;
-		if (stack.is(Items.MACE)) return 6;
-		if (stack.is(Items.ANCIENT_DEBRIS)) return 7;
-		if (stack.is(Items.GILDED_BLACKSTONE)) return 8;
-		if (stack.is(Items.ENCHANTED_GOLDEN_APPLE)) return 9;
-		if (stack.is(Items.PIGLIN_HEAD)) return 10;
-		if (stack.is(Items.ZOMBIE_HEAD)) return 11;
-		if (stack.is(Items.SKELETON_SKULL)) return 12;
-		return stack.is(Items.NETHER_STAR) ? 13 : Integer.MAX_VALUE;
+	// ---------------------------------------------------------------- priority
+
+	/**
+	 * Your value table with the addon's fixed list worked in: elytra, dragon head, netherite block,
+	 * netherite armour, spawner, netherite ingot, other netherite, mace, ancient debris, gilded
+	 * blackstone, god apple, golden apple, mob heads, nether star, then everything else by the value
+	 * table (beacons, shulkers, diamond gear and so on). Higher goes first.
+	 */
+	static int priorityScore(ItemStack stack) {
+		String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
+		if (stack.is(Items.ELYTRA)) return 140;
+		if (stack.is(Items.DRAGON_HEAD)) return 130;
+		if (stack.is(Items.NETHERITE_BLOCK)) return 128;
+		if (isNetheriteArmor(stack)) return 120;
+		if (stack.is(Items.SPAWNER) || stack.is(Items.TRIAL_SPAWNER)) return 114;
+		if (stack.is(Items.NETHERITE_INGOT)) return 110;
+		if (id.contains("netherite")) return 108;
+		if (stack.is(Items.MACE)) return 102;
+		if (stack.is(Items.ANCIENT_DEBRIS)) return 100;
+		if (stack.is(Items.GILDED_BLACKSTONE)) return 98;
+		if (stack.is(Items.ENCHANTED_GOLDEN_APPLE)) return 97;
+		if (stack.is(Items.GOLDEN_APPLE)) return 96;
+		if (stack.is(Items.PIGLIN_HEAD) || stack.is(Items.ZOMBIE_HEAD) || stack.is(Items.SKELETON_SKULL) || stack.is(Items.WITHER_SKELETON_SKULL)
+			|| stack.is(Items.CREEPER_HEAD) || stack.is(Items.PLAYER_HEAD)) return 90;
+		if (stack.is(Items.NETHER_STAR)) return 86;
+		return Math.min(85, LootDropModule.value(stack));
 	}
 
-	private boolean isNetheriteArmor(ItemStack stack) {
+	private static boolean isNetheriteArmor(ItemStack stack) {
 		return stack.is(Items.NETHERITE_HELMET) || stack.is(Items.NETHERITE_CHESTPLATE) || stack.is(Items.NETHERITE_LEGGINGS) || stack.is(Items.NETHERITE_BOOTS);
 	}
 

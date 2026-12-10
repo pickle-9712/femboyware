@@ -47,6 +47,8 @@ public class ArmorStandGrabModule extends Module {
 	private final ColorSetting elytraTracerColor = add(new ColorSetting("Tracer Elytra Color", "Tracer color for armor stands with an elytra", 0xFFFF0000)).visibleWhen(showTraces::get);
 
 	private int cooldown;
+	/** The last tick a stand had something to take and a hand was free for it. */
+	private int busyTick = Integer.MIN_VALUE;
 	private double spinProgress;
 	private double spinYaw;
 
@@ -91,6 +93,7 @@ public class ArmorStandGrabModule extends Module {
 		else spinProgress = 0.0;
 
 		if (bestStand == null) return;
+		if (mc.player.getMainHandItem().isEmpty() || InventoryUtil.findHotbar(ItemStack::isEmpty) != -1) busyTick = mc.player.tickCount;
 		if (cooldown > 0) {
 			cooldown--;
 			return;
@@ -102,6 +105,11 @@ public class ArmorStandGrabModule extends Module {
 		}
 		grab(bestStand, bestSlot);
 		cooldown = (int) Math.round(delay.get());
+	}
+
+	/** Whether it has a stand to take from right now; Spawner Beam's mining waits for it. */
+	public boolean busy() {
+		return isEnabled() && mc.player != null && mc.player.tickCount - busyTick <= 2;
 	}
 
 	@Override
@@ -147,14 +155,18 @@ public class ArmorStandGrabModule extends Module {
 
 	private void grab(ArmorStand stand, EquipmentSlot slot) {
 		boolean small = stand.isSmall();
+		// The stand reads the slot from the click's height over its size, feet first, then chest, legs
+		// and head, each only if that slot holds something. A small stand's feet reach up to 0.45 and
+		// its chest to 0.95, so its legs sit in between at 0.45-0.6 and its head above 0.95; 0.4 and
+		// 0.9 would land on its boots and chestplate instead.
 		double y = switch (slot) {
-			case HEAD -> small ? 0.9 : 1.7;
+			case HEAD -> small ? 0.975 : 1.7;
 			case CHEST -> small ? 0.7 : 1.2;
-			case LEGS -> small ? 0.4 : 0.8;
+			case LEGS -> small ? 0.52 : 0.8;
 			case FEET -> small ? 0.1 : 0.2;
 			default -> small ? 0.7 : 1.2;
 		};
-		Vec3 hitPos = new Vec3(stand.getX(), stand.getY() + y, stand.getZ());
+		Vec3 hitPos = new Vec3(stand.getX(), stand.getY() + y * stand.getScale(), stand.getZ());
 		EntityHitResult hit = new EntityHitResult(stand, hitPos);
 		//? if >=26.1 {
 		/*mc.gameMode.interact(mc.player, stand, hit, InteractionHand.MAIN_HAND);

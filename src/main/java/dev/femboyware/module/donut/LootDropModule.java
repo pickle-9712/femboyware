@@ -275,6 +275,17 @@ public class LootDropModule extends Module {
 		act(plan);
 	}
 
+	/** Whether Spawner Mine is on here, so other modules leave spawners to it. */
+	public boolean minesSpawners() {
+		return isEnabled() && spawnerMine.get();
+	}
+
+	/** Whether it's grabbing, mining or looting right now; Spawner Beam's mining waits for it. */
+	public boolean busy() {
+		if (!isEnabled() || mc.player == null || mc.level == null) return false;
+		return breaking != null || opening != null || mc.player.containerMenu != mc.player.inventoryMenu || !quickTargets().isEmpty();
+	}
+
 	// ---------------------------------------------------------------- choosing
 
 	/** The most valuable thing that can be got from here, and how. */
@@ -975,7 +986,7 @@ public class LootDropModule extends Module {
 		beams = foundBeams;
 	}
 
-	private static boolean isLootContainer(BlockEntity be) {
+	static boolean isLootContainer(BlockEntity be) {
 		return be instanceof ChestBlockEntity || be instanceof BarrelBlockEntity || be instanceof ShulkerBoxBlockEntity;
 	}
 
@@ -1012,7 +1023,7 @@ public class LootDropModule extends Module {
 	}
 
 	/** Never taken: totems aren't worth a slot. */
-	private static boolean skipped(ItemStack stack) {
+	static boolean skipped(ItemStack stack) {
 		return stack.is(Items.TOTEM_OF_UNDYING);
 	}
 
@@ -1039,7 +1050,7 @@ public class LootDropModule extends Module {
 	}
 
 	/** A beam colour for a spawner's mob. */
-	private static int mobColor(String mob) {
+	static int mobColor(String mob) {
 		return switch (mob) {
 			case "skeleton", "stray" -> 0xFFE8E8E8;
 			case "zombie", "husk", "drowned" -> 0xFF3FAF4F;
