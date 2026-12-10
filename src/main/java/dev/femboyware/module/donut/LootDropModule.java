@@ -87,6 +87,8 @@ public class LootDropModule extends Module {
 	private static final long OPEN_WAIT_MILLIS = 1500;
 	/** Rotation priority: above idle look modules, below combat. */
 	private static final int ROTATION_PRIORITY = 80;
+	/** Every spawner beam's colour, placed or dropped: purple, deeper and bluer than a dragon head's. */
+	static final int SPAWNER_COLOR = 0xFF8A2BE2;
 	/** Chests can't be seen into: ranked like decent loot. */
 	private static final int CONTAINER_VALUE = 55;
 	/** Ticks between one block breaking and the next starting, as the game waits. */
@@ -111,7 +113,7 @@ public class LootDropModule extends Module {
 	private final BoolSetting spawnerMine = add(new BoolSetting("Spawner Mine", "Mine spawners you can reach with your silk touch pickaxe (only while there's room in your inventory for them)", true)).visibleWhen(() -> page.is(Page.SPAWNERS));
 	private final BoolSetting crouchMine = add(new BoolSetting("Crouch Mine", "Crouch while mining a spawner: on DonutSMP that breaks the whole stack at once", true)).visibleWhen(() -> page.is(Page.SPAWNERS));
 	private final NumberSetting mineRange = add(new NumberSetting("Mine Range", "How far to mine from (vanilla reach is 4.5)", 4.5, 1, 4.5, 0.1)).visibleWhen(() -> page.is(Page.SPAWNERS));
-	private final BoolSetting spawnerBeams = add(new BoolSetting("Spawner Beams", "A beacon beam over every spawner, coloured by its mob, with its name", true)).visibleWhen(() -> page.is(Page.SPAWNERS));
+	private final BoolSetting spawnerBeams = add(new BoolSetting("Spawner Beams", "A purple beacon beam over every spawner, with its name", true)).visibleWhen(() -> page.is(Page.SPAWNERS));
 	private final NumberSetting beamRange = add(new NumberSetting("Beam Range", "Furthest spawner to beam, in blocks", 96, 16, 256, 8)).visibleWhen(() -> page.is(Page.SPAWNERS));
 
 	private final BoolSetting openContainers = add(new BoolSetting("Loot Containers", "Open the chests, barrels and shulkers you're looking at and empty them, best items first", true)).visibleWhen(() -> page.is(Page.CHESTS));
@@ -974,7 +976,7 @@ public class LootDropModule extends Module {
 						if (distanceSq > beamMax * beamMax) continue;
 						Entity mob = spawner.getSpawner().getOrCreateDisplayEntity(mc.level, pos);
 						String name = mob == null ? "Empty" : mob.getType().getDescription().getString();
-						int color = mob == null ? 0xFFAAAAAA : mobColor(BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getPath());
+						int color = SPAWNER_COLOR;
 						foundBeams.add(new Beam(pos, name + " Spawner", color));
 					} else if (isLootContainer(be) && distanceSq < 48 * 48) {
 						foundContainers.add(new Container(pos, looted.contains(pos)));
@@ -1033,7 +1035,7 @@ public class LootDropModule extends Module {
 		if (stack.is(Items.ELYTRA)) return 0xFFC9B8FF;
 		if (stack.is(Items.DRAGON_HEAD) || stack.is(Items.DRAGON_EGG)) return 0xFFB040FF;
 		if (id.contains("netherite") || stack.is(Items.ANCIENT_DEBRIS)) return 0xFFFF5A46;
-		if (stack.is(Items.SPAWNER) || stack.is(Items.TRIAL_SPAWNER)) return 0xFF3CB4FF;
+		if (stack.is(Items.SPAWNER) || stack.is(Items.TRIAL_SPAWNER)) return SPAWNER_COLOR;
 		if (stack.is(Items.MACE) || stack.is(Items.HEAVY_CORE)) return 0xFFB8C4D0;
 		if (stack.is(Items.ENCHANTED_GOLDEN_APPLE) || stack.is(Items.GOLDEN_APPLE)) return 0xFFFFD84A;
 		if (id.endsWith("_head") || id.endsWith("_skull")) return 0xFF6CFF5A;
@@ -1047,29 +1049,6 @@ public class LootDropModule extends Module {
 			|| stack.is(Items.COBBLED_DEEPSLATE) || stack.is(Items.GRAVEL) || stack.is(Items.SAND) || stack.is(Items.ANDESITE)
 			|| stack.is(Items.DIORITE) || stack.is(Items.GRANITE) || stack.is(Items.TUFF) || stack.is(Items.STRING)
 			|| stack.is(Items.SPIDER_EYE) || stack.is(Items.POISONOUS_POTATO) || stack.is(Items.BONE) || stack.is(Items.WHEAT_SEEDS);
-	}
-
-	/** A beam colour for a spawner's mob. */
-	static int mobColor(String mob) {
-		return switch (mob) {
-			case "skeleton", "stray" -> 0xFFE8E8E8;
-			case "zombie", "husk", "drowned" -> 0xFF3FAF4F;
-			case "creeper" -> 0xFF62FF4A;
-			case "spider", "cave_spider" -> 0xFFB0263A;
-			case "blaze", "magma_cube" -> 0xFFFF9A1F;
-			case "iron_golem" -> 0xFFC8D2DC;
-			case "pig", "zombified_piglin", "piglin" -> 0xFFFF8FB8;
-			case "cow", "mooshroom" -> 0xFF9A6A3C;
-			case "chicken" -> 0xFFFFF4C2;
-			case "sheep" -> 0xFFFFFFFF;
-			case "slime" -> 0xFF7CE37A;
-			case "enderman" -> 0xFFB25CFF;
-			case "witch" -> 0xFF8A3FD1;
-			case "wither_skeleton" -> 0xFF3A3A3A;
-			case "guardian", "elder_guardian" -> 0xFF4FD6C2;
-			case "rabbit" -> 0xFFD8B48A;
-			default -> 0xFF000000 | java.awt.Color.HSBtoRGB((mob.hashCode() & 0xFFFF) / 65535f, 0.65f, 1f);
-		};
 	}
 
 	private static double distanceTo(AABB box, Vec3 point) {

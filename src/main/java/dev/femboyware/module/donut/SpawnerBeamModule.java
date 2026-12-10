@@ -29,14 +29,12 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.tags.ItemTags;
@@ -58,7 +56,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * A beacon beam on every mob spawner, coloured by its mob and labelled with its type. Spawners it
+ * A purple beacon beam on every mob spawner, labelled with its type. Spawners it
  * has seen are saved per server and dimension, so their beams stay up after their chunks unload
  * (from a friend's Meteor addon, with their permission). Spawner Mine breaks spawners in reach with
  * your silk touch pickaxe while crouching (DonutSMP then takes the whole stack), looking at each
@@ -77,6 +75,7 @@ public class SpawnerBeamModule extends Module {
 	/** Longest it waits on other modules in a row before mining anyway (a stand that never gives). */
 	private static final long MAX_WAIT_MILLIS = 10_000;
 
+	private final ColorSetting beamColor = add(new ColorSetting("Beam Color", "Color of the spawner beams", LootDropModule.SPAWNER_COLOR));
 	private final BoolSetting showLabel = add(new BoolSetting("Show Spawner Type", "Show the spawner type above each spawner", true));
 	private final NumberSetting labelScale = add(new NumberSetting("Text Size", "Size of the text", 1.2, 0.5, 4.0, 0.1)).visibleWhen(showLabel::get);
 	private final ColorSetting labelColor = add(new ColorSetting("Text Color", "Color of the text", 0xFFFFFFFF)).visibleWhen(showLabel::get);
@@ -113,8 +112,6 @@ public class SpawnerBeamModule extends Module {
 
 	private Map<String, Map<String, String>> saved = new HashMap<>();
 	private final Map<BlockPos, String> known = new LinkedHashMap<>();
-	/** Mob ids of the spawners seen this session, for their beam colour. */
-	private final Map<BlockPos, String> mobIds = new HashMap<>();
 	private String currentKey;
 	private boolean dirty;
 	private int saveTimer;
@@ -134,7 +131,7 @@ public class SpawnerBeamModule extends Module {
 	private int idleTicks;
 
 	public SpawnerBeamModule() {
-		super("Spawner Beam", "Beacon beams on spawners coloured by their mob, and mines them with silk touch once there's nothing better to grab", Category.ESP);
+		super("Spawner Beam", "Purple beacon beams on spawners, and mines them with silk touch once there's nothing better to grab", Category.ESP);
 	}
 
 	@Override
@@ -142,7 +139,6 @@ public class SpawnerBeamModule extends Module {
 		loadFile();
 		currentKey = null;
 		known.clear();
-		mobIds.clear();
 		idleTicks = 0;
 		waitingSince = -1;
 	}
@@ -151,7 +147,6 @@ public class SpawnerBeamModule extends Module {
 	protected void onDisable() {
 		saveFile();
 		known.clear();
-		mobIds.clear();
 		currentKey = null;
 		if (breaking != null && breaking.finishedAt < 0 && mc.getConnection() != null) sendAction(breaking, ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK);
 		breaking = null;
@@ -174,8 +169,7 @@ public class SpawnerBeamModule extends Module {
 			saveFile();
 			currentKey = key;
 			known.clear();
-			mobIds.clear();
-			Map<String, String> map = saved.get(key);
+				Map<String, String> map = saved.get(key);
 			if (map != null) {
 				for (Map.Entry<String, String> e : map.entrySet()) {
 					BlockPos pos = parsePos(e.getKey());
@@ -195,7 +189,6 @@ public class SpawnerBeamModule extends Module {
 					BlockPos pos = blockEntity.getBlockPos().immutable();
 					Entity mob = spawner.getSpawner().getOrCreateDisplayEntity(mc.level, pos);
 					String type = mob == null ? UNKNOWN : mob.getType().getDescription().getString();
-					if (mob != null) mobIds.put(pos, BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getPath());
 					String old = known.get(pos);
 					if (old == null || !type.equals(UNKNOWN) && !type.equals(old)) {
 						known.put(pos, type);
@@ -210,7 +203,6 @@ public class SpawnerBeamModule extends Module {
 			BlockPos pos = it.next();
 			if (mc.level.getChunkSource().hasChunk(pos.getX() >> 4, pos.getZ() >> 4) && !mc.level.getBlockState(pos).is(Blocks.SPAWNER)) {
 				it.remove();
-				mobIds.remove(pos);
 				dirty = true;
 			}
 		}
@@ -565,7 +557,7 @@ public class SpawnerBeamModule extends Module {
 		for (Map.Entry<BlockPos, String> entry : known.entrySet()) {
 			BlockPos pos = entry.getKey();
 			if (!inRange(pos)) continue;
-			int color = color(pos, entry.getValue());
+			int color = beamColor.get() | 0xFF000000;
 			RenderUtil.drawBeaconBeam(event, Vec3.atBottomCenterOf(pos.above()), color, (float) Math.max(1, top - pos.getY() - 1));
 			if (showLabel.get()) {
 				Vec3 labelPos = new Vec3(pos.getX() + 0.5, pos.getY() + 1.6, pos.getZ() + 0.5);
@@ -574,16 +566,6 @@ public class SpawnerBeamModule extends Module {
 				RenderUtil.drawText(event, entry.getValue() + " Spawner", labelPos, labelColor.get(), scale);
 			}
 		}
-	}
-
-	/** The spawner's mob colour: from its id when it's been seen, else from its saved name. */
-	private int color(BlockPos pos, String type) {
-		String id = mobIds.get(pos);
-		if (id == null) {
-			if (type.equals(UNKNOWN)) return 0xFFAAAAAA;
-			id = type.toLowerCase(Locale.ROOT).replace(' ', '_');
-		}
-		return LootDropModule.mobColor(id);
 	}
 
 	private boolean inRange(BlockPos pos) {
