@@ -8,7 +8,6 @@ import dev.femboyware.setting.NumberSetting;
 import dev.femboyware.util.VoidRender;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
-import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.resources.Identifier;
 import org.joml.Matrix4f;
@@ -16,13 +15,13 @@ import org.joml.Matrix4f;
 import java.awt.Color;
 
 /**
- * Every entity's skin is cut out of the world and filled with a moving void: deep space, an end
- * portal, a spiral galaxy, neon wireframe, falling code or flat colour, in your colours. The void is
- * fixed to the screen, not the body, so a mob reads as a hole into somewhere else as it moves. Its
- * shape is kept exactly (see-through pixels stay see-through), and its features (eyes, clothes,
- * armour seams) can glow faintly through as lines. Hurt mobs still flash red. Your screen only.
+ * Players' armour (and trims and elytra) is cut out of the world and filled with a moving void: deep
+ * space, an end portal, a spiral galaxy, neon wireframe, falling code or flat colour, in your colours.
+ * Skins, held items and every other entity stay as they are. The void is fixed to the screen, not
+ * the body, so the armour reads as a window into somewhere else as they move. Its shape is kept
+ * exactly, and the armour's own seams can glow faintly through as lines. Your screen only.
  */
-public class VoidEntitiesModule extends FxModule {
+public class AstralArmorModule extends FxModule {
 	public enum Style { VOID, PORTAL, GALAXY, NEON, DIGITAL, SOLID }
 
 	private final EnumSetting<Style> style = add(new EnumSetting<>("Style", "Void: deep space. Portal: end portal layers. Galaxy: a spiral galaxy. Neon: black with glowing lines. Digital: falling code. Solid: flat colour", Style.VOID));
@@ -30,30 +29,25 @@ public class VoidEntitiesModule extends FxModule {
 	private final ColorSetting second = add(new ColorSetting("Second Color", "The colour it swirls into", 0xFF20D8FF));
 	private final BoolSetting rainbow = add(new BoolSetting("Rainbow", "Cycle the colours round the rainbow", false));
 	private final NumberSetting rainbowSpeed = add(new NumberSetting("Rainbow Speed", "How fast the colours cycle", 0.3, 0.05, 2, 0.05)).visibleWhen(rainbow::get);
-	private final NumberSetting detail = add(new NumberSetting("Detail", "How much of the mob's own features glow through as lines", 0.25, 0, 1, 0.05));
+	private final NumberSetting detail = add(new NumberSetting("Detail", "How much of the armour's own features glow through as lines", 0.25, 0, 1, 0.05));
 	private final ColorSetting detailColor = add(new ColorSetting("Detail Color", "The colour of those lines", 0xFFD9C8FF)).visibleWhen(() -> detail.get() > 0);
 	private final NumberSetting stars = add(new NumberSetting("Stars", "How many stars glint in it", 0.6, 0, 1, 0.05));
 	private final NumberSetting scale = add(new NumberSetting("Scale", "How big the pattern is", 1, 0.3, 3, 0.05));
 	private final NumberSetting speed = add(new NumberSetting("Speed", "How fast it moves", 1, 0, 4, 0.05));
 	private final NumberSetting brightness = add(new NumberSetting("Brightness", "How bright the void is", 1, 0.2, 2, 0.05));
 
-	private final BoolSetting players = add(new BoolSetting("Players", "Other players", true));
-	private final BoolSetting self = add(new BoolSetting("Yourself", "You, in third person and the inventory", true));
-	private final BoolSetting hand = add(new BoolSetting("Hand", "Your arm in first person", true));
-	private final BoolSetting mobs = add(new BoolSetting("Mobs", "Animals, monsters, villagers, armour stands", true));
-	private final BoolSetting others = add(new BoolSetting("Other Entities", "Boats, minecarts, crystals, arrows, tridents", true));
-	private final BoolSetting armor = add(new BoolSetting("Armor", "Armour goes void too (off keeps it as it is)", true));
-	private final BoolSetting blockEntities = add(new BoolSetting("Block Entities", "Chests, signs, beds, banners, heads", false));
+	private final BoolSetting players = add(new BoolSetting("Players", "Other players' armour", true));
+	private final BoolSetting self = add(new BoolSetting("Yourself", "Your own armour, in third person and the inventory", true));
 
-	private static VoidEntitiesModule instance;
+	private static AstralArmorModule instance;
 
 	/** Whether the thing being handed in to be drawn right now goes void, with the outer ones saved. */
 	private static boolean scoped;
 	private static final boolean[] saved = new boolean[32];
 	private static int depth;
 
-	public VoidEntitiesModule() {
-		super("Void Entities", "Replaces every entity's skin with a moving void in your colours", Category.EFFECTS);
+	public AstralArmorModule() {
+		super("Astral Armor", "Players' armour becomes a moving void in your colours", Category.EFFECTS);
 		instance = this;
 		VoidRender.setParams(this::params);
 	}
@@ -77,14 +71,6 @@ public class VoidEntitiesModule extends FxModule {
 		push(on() && instance.covers(state));
 	}
 
-	public static void beginBlockEntity() {
-		push(on() && instance.blockEntities.get());
-	}
-
-	public static void beginHand() {
-		push(on() && instance.hand.get());
-	}
-
 	public static void end() {
 		if (depth > 0) scoped = saved[--depth];
 		else scoped = false;
@@ -99,17 +85,21 @@ public class VoidEntitiesModule extends FxModule {
 
 	private boolean covers(EntityRenderState state) {
 		if (state instanceof AvatarRenderState avatar) return avatar.id == mc.player.getId() ? self.get() : players.get();
-		if (state instanceof LivingEntityRenderState) return mobs.get();
-		return others.get();
+		return false;
 	}
 
-	/** Called for every model handed in to be drawn: the void version while an entity that should go void is drawing. */
+	/** Called for every model handed in to be drawn: the void version for armour while a covered player is drawing. */
 	public static RenderType swap(RenderType type) {
 		if (!scoped || type == null) return type;
 		Identifier texture = VoidRender.textureOf(type);
 		if (texture == null) return type;
-		if (!instance.armor.get() && texture.getPath().contains("/equipment/")) return type;
+		if (!isArmor(texture.getPath())) return type;
 		return VoidRender.type(texture);
+	}
+
+	/** Worn equipment layers (armour, elytra, so their wings too) and the armour trim atlas. */
+	private static boolean isArmor(String path) {
+		return path.contains("/equipment/") || path.contains("armor_trims");
 	}
 
 	/**

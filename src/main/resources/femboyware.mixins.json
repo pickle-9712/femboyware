@@ -10,8 +10,6 @@
 		"TextureBindingAccessor",
 		"VoidSubmitMixin",
 		"VoidEntityScopeMixin",
-		"VoidBlockEntityScopeMixin",
-		"VoidHandScopeMixin",
 		"BiomeColorMixin",
 		"ThemeBlockModelMixin",
 		"FoliageColorMixin",

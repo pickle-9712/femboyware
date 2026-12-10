@@ -454,7 +454,7 @@ public class ModuleManager {
 		register(new dev.femboyware.module.effects.WetGroundModule());
 		register(new dev.femboyware.module.effects.FogModule());
 		register(new dev.femboyware.module.effects.WorldColorModule());
-		register(new dev.femboyware.module.effects.VoidEntitiesModule());
+		register(new dev.femboyware.module.effects.AstralArmorModule());
 		register(new dev.femboyware.module.effects.PlayerTrailModule());
 		register(new dev.femboyware.module.effects.CelestialWeatherModule());
 		register(new dev.femboyware.module.effects.SkyShaderModule());
