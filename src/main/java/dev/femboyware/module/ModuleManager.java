@@ -579,6 +579,7 @@ public class ModuleManager {
 		register(new dev.femboyware.module.donut.AhSellModule());
 		register(new dev.femboyware.module.donut.AhSniperModule());
 		register(new dev.femboyware.module.donut.TorchFlipModule());
+		register(new dev.femboyware.module.donut.LootDropModule());
 		register(new dev.femboyware.module.donut.OrderAhSellerModule());
 		register(new dev.femboyware.module.utility.PlayerBypassModule());
 		register(new dev.femboyware.module.client.NoInvLeakModule());
