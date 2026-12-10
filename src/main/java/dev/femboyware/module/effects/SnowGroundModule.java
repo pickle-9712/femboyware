@@ -6,12 +6,14 @@ import dev.femboyware.event.Render3DEvent;
 import dev.femboyware.module.Category;
 import dev.femboyware.module.larp.LarpLight;
 import dev.femboyware.setting.BoolSetting;
+import dev.femboyware.setting.EnumSetting;
 import dev.femboyware.setting.NumberSetting;
 import dev.femboyware.util.FxRender;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Snow lying on the ground around you, on your screen only. It lies in soft drifts rather than a
+ * Snow lying on the ground around you, on your screen only. Blocks: a layer of real Minecraft snow
+ * on top of every block that could hold one, as if it had snowed. Drifts: it lies in soft drifts rather than a
  * flat sheet: its depth rises and falls smoothly across blocks, it's lit by the sun on the slopes
  * that face it and a cold blue in the hollows, it slumps over the edges of steps, and ice crystals
  * glint here and there.
@@ -20,22 +22,34 @@ public class SnowGroundModule extends FxModule {
 	/** Each block's snow is split this many ways each side, so the drifts can roll. */
 	private static final int GRID = 3;
 
+	public enum Look { BLOCKS, DRIFTS }
+
+	private final EnumSetting<Look> look = add(new EnumSetting<>("Look", "Blocks: Minecraft snow layers on top of every block. Drifts: soft rolling drifts", Look.BLOCKS));
+	private final NumberSetting layers = add(new NumberSetting("Layers", "How many snow layers deep (8 is a full block)", 1, 1, 8, 1)).visibleWhen(() -> look.get() == Look.BLOCKS);
 	private final NumberSetting radius = add(new NumberSetting("Radius", "How far round you it snows", 48, 6, 128, 1));
-	private final NumberSetting depth = add(new NumberSetting("Depth", "How deep the snow lies", 0.1, 0.02, 0.4, 0.01));
-	private final NumberSetting drifts = add(new NumberSetting("Drifts", "How much the depth rolls", 1.3, 0, 2, 0.05));
-	private final NumberSetting cover = add(new NumberSetting("Cover", "How completely it covers the ground", 1, 0.3, 1, 0.05));
-	private final BoolSetting glints = add(new BoolSetting("Glints", "Ice crystals catching the light", true));
+	private final NumberSetting depth = add(new NumberSetting("Depth", "How deep the snow lies", 0.1, 0.02, 0.4, 0.01)).visibleWhen(this::drifting);
+	private final NumberSetting drifts = add(new NumberSetting("Drifts", "How much the depth rolls", 1.3, 0, 2, 0.05)).visibleWhen(this::drifting);
+	private final NumberSetting cover = add(new NumberSetting("Cover", "How completely it covers the ground", 1, 0.3, 1, 0.05)).visibleWhen(this::drifting);
+	private final BoolSetting glints = add(new BoolSetting("Glints", "Ice crystals catching the light", true)).visibleWhen(this::drifting);
 	private final BoolSetting falling = add(new BoolSetting("Snowfall", "Flakes falling round you", true));
 
 	/** The ground under trees too: a thinner dusting there, where the branches caught most of it. */
 	private final GroundTops ground = new GroundTops(true);
 
 	public SnowGroundModule() {
-		super("Snow Ground", "Snow lies in drifts on the ground around you", Category.SKY);
+		super("Snow Ground", "Snow lies on the ground around you, as Minecraft snow layers or drifts", Category.SKY);
 	}
+
+	private boolean drifting() {
+		return look.get() == Look.DRIFTS;
+	}
+
+	/** The Blocks look: snow layers, built from the same ground. */
+	private final SnowLayers blocks = new SnowLayers();
 
 	@Override
 	protected void onDisable() {
+		blocks.clear();
 		ground.clear();
 		vertices = 0;
 		glintSpots = new float[0];
@@ -47,6 +61,11 @@ public class SnowGroundModule extends FxModule {
 		var tops = ground.around(r);
 		if (tops.isEmpty()) return;
 		Vec3 cam = event.camera().pos;
+		if (!drifting()) {
+			blocks.render(event, tops, ground.version(), layers.getInt());
+			if (falling.get()) snowfall(event, cam);
+			return;
+		}
 		String settings = r + ";" + depth.get() + ";" + drifts.get() + ";" + cover.get();
 		if (ground.version() != builtVersion || !settings.equals(builtSettings)) build(tops, r, settings);
 		recolour();

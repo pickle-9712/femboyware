@@ -60,7 +60,7 @@ public class WinterThemeModule extends ThemeModule {
 
 	@Override
 	protected void build(Preset preset) {
-		preset.on(SnowGroundModule.class).set("Radius", 72).set("Depth", 0.12).set("Drifts", 1.3).set("Cover", 1).set("Glints", true).set("Snowfall", false);
+		preset.on(SnowGroundModule.class).set("Look", SnowGroundModule.Look.BLOCKS).set("Layers", 1).set("Radius", 72).set("Snowfall", false);
 		preset.on(PetalRainModule.class).set("Mode", PetalRainModule.Mode.SNOW).set("Amount", 700).set("Radius", 26).set("Fall Speed", 0.6).set("Size", 0.8).set("Outdoors Only", true);
 		preset.on(PinkSkyModule.class).set("Color", 0xFFC4DCF5).set("Strength", tinted(0.6))
 			.set("Everything", true).set("Everything Strength", tinted(0.22))
