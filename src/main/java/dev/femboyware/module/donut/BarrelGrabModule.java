@@ -17,7 +17,10 @@ import java.io.IOException;
 import java.lang.reflect.Type;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -25,10 +28,12 @@ import java.util.Random;
 import net.fabricmc.loader.api.FabricLoader;
 import java.util.concurrent.ThreadLocalRandom;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.ClickType;
@@ -60,7 +65,8 @@ import net.minecraft.world.phys.Vec3;
  * Armor Stand Grab goes before it, and spawner mining after it. Containers it's emptied, and ones
  * it sees anyone else open (a barrel's open front, a chest or shulker's lid), are remembered per
  * server and dimension, across restarts, and never opened again; a container broken and placed
- * again where one was is new, and they're forgotten after Forget After.
+ * again where one was is new, and they're forgotten after Forget After. With Drop Trash, a full
+ * inventory throws out its cheapest trash for anything worth more.
  */
 public class BarrelGrabModule extends Module {
 	/** How long after right-clicking a container block its menu may open. */
@@ -82,6 +88,8 @@ public class BarrelGrabModule extends Module {
 	private final NumberSetting maxDelay = add(new NumberSetting("Max Delay", "Highest possible ticks between each item taken", 2, 1, 20, 1));
 	private final BoolSetting priorityItems = add(new BoolSetting("Priority Items", "Takes the more expensive instead of the cheaper items", true));
 	private final BoolSetting closeWhenEmpty = add(new BoolSetting("Close When Empty", "Close the container once everything has been taken out", true));
+	private final BoolSetting dropTrash = add(new BoolSetting("Drop Trash", "When the next item won't fit, throw out your cheapest trash to make room, but only for something worth more (never tools, weapons, armour, food, totems or other gear)", true));
+	private final NumberSetting trashValue = add(new NumberSetting("Trash Value", "Most a stack may be worth on the value table to count as trash (10: plain blocks and the like, 20: iron, 30: gold and emeralds, 60: diamonds); junk like cobblestone always counts", 20, 0, 60, 5)).visibleWhen(dropTrash::get);
 	private final BoolSetting markOthers = add(new BoolSetting("Mark Others' Opens", "Count a container as grabbed when you see anyone else open it (a barrel's front opening, a chest or shulker's lid lifting)", true));
 	private final BoolSetting logOthers = add(new BoolSetting("Log Others' Opens", "Say in chat when someone else opens a container", false)).visibleWhen(markOthers::get);
 	private final NumberSetting forgetAfter = add(new NumberSetting("Forget After", "Hours before a grabbed container may be opened again (0: never)", 12, 0, 168, 1));
@@ -188,34 +196,81 @@ public class BarrelGrabModule extends Module {
 			cooldown--;
 			return;
 		}
-		if (priorityItems.get()) {
-			int bestSlot = -1;
-			int bestScore = Integer.MIN_VALUE;
-			for (int i = 0; i < activeSlots; i++) {
-				Slot slot = active.getSlot(i);
-				if (!slot.hasItem() || LootDropModule.skipped(slot.getItem())) continue;
-				int score = priorityScore(slot.getItem());
-				if (score > bestScore) {
-					bestScore = score;
-					bestSlot = i;
-				}
-			}
-			if (bestSlot != -1) {
-				mc.gameMode.handleInventoryMouseClick(active.containerId, bestSlot, 0, ClickType.QUICK_MOVE, mc.player);
-				cooldown = randomDelay();
-				return;
-			}
-		}
+		// The container's items, best first (or in slot order): the first that fits is taken, and
+		// for one that doesn't, trash worth less than it is thrown out to make room
+		List<Integer> order = new ArrayList<>();
 		for (int i = 0; i < activeSlots; i++) {
 			Slot slot = active.getSlot(i);
-			if (slot.hasItem() && !LootDropModule.skipped(slot.getItem())) {
+			if (slot.hasItem() && !LootDropModule.skipped(slot.getItem())) order.add(i);
+		}
+		if (priorityItems.get()) order.sort(Comparator.comparingInt((Integer i) -> -priorityScore(active.getSlot(i).getItem())));
+		for (int i : order) {
+			ItemStack stack = active.getSlot(i).getItem();
+			if (fits(stack)) {
 				mc.gameMode.handleInventoryMouseClick(active.containerId, i, 0, ClickType.QUICK_MOVE, mc.player);
 				cooldown = randomDelay();
 				return;
 			}
+			int trash = dropTrash.get() && !LootDropModule.isJunk(stack) ? worstTrash(priorityScore(stack)) : -1;
+			if (trash >= 0) {
+				// Thrown from the open container screen, as Ctrl+Q over the slot would
+				int menuSlot = activeSlots + (trash < Inventory.SELECTION_SIZE ? 27 + trash : trash - Inventory.SELECTION_SIZE);
+				mc.gameMode.handleInventoryMouseClick(active.containerId, menuSlot, 1, ClickType.THROW, mc.player);
+				cooldown = randomDelay();
+				return;
+			}
 		}
+		// Empty, or nothing left that fits or is worth making room for
 		if (closeWhenEmpty.get()) mc.player.closeContainer();
 		active = null;
+	}
+
+	/** Whether some of {@code stack} goes into your inventory: an empty slot, or a stack of it with room. */
+	private boolean fits(ItemStack stack) {
+		Inventory inventory = mc.player.getInventory();
+		for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) {
+			ItemStack have = inventory.getItem(slot);
+			if (have.isEmpty() || ItemStack.isSameItemSameComponents(have, stack) && have.getCount() < have.getMaxStackSize()) return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Your least valuable stack that may be thrown out for something worth {@code worth}: junk
+	 * (cobblestone, dirt, rotten flesh and the like) first, then anything at or under Trash Value,
+	 * so long as it's worth less. Never gear: tools, weapons, armour, food, totems, pearls, potions,
+	 * rockets, shulker boxes, nor the slot in your hand. -1 if there's none.
+	 */
+	private int worstTrash(int worth) {
+		Inventory inventory = mc.player.getInventory();
+		int worst = -1, worstScore = Integer.MAX_VALUE;
+		for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) {
+			if (slot == inventory.getSelectedSlot()) continue;
+			ItemStack stack = inventory.getItem(slot);
+			if (stack.isEmpty()) continue;
+			boolean junk = LootDropModule.isJunk(stack);
+			if (!junk && (kept(stack) || priorityScore(stack) > trashValue.get())) continue;
+			int score = junk ? Integer.MIN_VALUE / 2 : priorityScore(stack);
+			if (score >= worth || score >= worstScore) continue;
+			worst = slot;
+			worstScore = score;
+		}
+		return worst;
+	}
+
+	/** Never thrown out as trash, whatever it's worth on the value table. */
+	private static boolean kept(ItemStack stack) {
+		String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
+		return stack.isDamageableItem() || stack.has(DataComponents.FOOD) || stack.has(DataComponents.POTION_CONTENTS)
+			|| LootDropModule.skipped(stack) || id.endsWith("shulker_box")
+			|| stack.is(Items.ENDER_PEARL) || stack.is(Items.FIREWORK_ROCKET) || stack.is(Items.WIND_CHARGE) || stack.is(Items.END_CRYSTAL)
+			|| stack.is(Items.OBSIDIAN) || stack.is(Items.RESPAWN_ANCHOR) || stack.is(Items.GLOWSTONE) || stack.is(Items.EXPERIENCE_BOTTLE)
+			|| stack.is(Items.TOTEM_OF_UNDYING) || stack.is(Items.COBWEB);
+	}
+
+	/** Whether there's trash to throw out for loot, so a container is worth opening with a full inventory. */
+	private boolean hasTrash() {
+		return dropTrash.get() && worstTrash(Integer.MAX_VALUE) >= 0;
 	}
 
 	// ---------------------------------------------------------------- opening
@@ -227,7 +282,7 @@ public class BarrelGrabModule extends Module {
 	 */
 	private void tickOpen() {
 		ArmorStandGrabModule standGrab = FemboyWare.getModules().get(ArmorStandGrabModule.class);
-		if (!autoOpen.get() || System.currentTimeMillis() - openedAt < OPEN_WAIT_MILLIS || mc.player.getInventory().getFreeSlot() < 0
+		if (!autoOpen.get() || System.currentTimeMillis() - openedAt < OPEN_WAIT_MILLIS || mc.player.getInventory().getFreeSlot() < 0 && !hasTrash()
 			|| standGrab != null && standGrab.busy()) {
 			target = null;
 			return;

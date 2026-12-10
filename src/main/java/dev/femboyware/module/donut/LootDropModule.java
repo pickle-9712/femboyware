@@ -1044,7 +1044,7 @@ public class LootDropModule extends Module {
 		return 0xFFFFD84A;
 	}
 
-	private static boolean isJunk(ItemStack stack) {
+	static boolean isJunk(ItemStack stack) {
 		return stack.is(Items.COBBLESTONE) || stack.is(Items.DIRT) || stack.is(Items.NETHERRACK) || stack.is(Items.ROTTEN_FLESH)
 			|| stack.is(Items.COBBLED_DEEPSLATE) || stack.is(Items.GRAVEL) || stack.is(Items.SAND) || stack.is(Items.ANDESITE)
 			|| stack.is(Items.DIORITE) || stack.is(Items.GRANITE) || stack.is(Items.TUFF) || stack.is(Items.STRING)
