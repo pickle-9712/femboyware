@@ -1463,8 +1463,10 @@ public class LootDropModule extends Module {
 
 		float tickDelta = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 		if (valuableBeams.get()) {
+			LootBeamsModule lootBeams = FemboyWare.getModules().get(LootBeamsModule.class);
 			for (Entity entity : mc.level.entitiesForRendering()) {
-				if (!(entity instanceof ItemEntity item) || value(item.getItem()) < 75) continue;
+				// Loot Beams already has the best ones: one beam each, not two
+				if (!(entity instanceof ItemEntity item) || value(item.getItem()) < 75 || lootBeams != null && lootBeams.beams(item)) continue;
 				Vec3 pos = entity.getPosition(tickDelta);
 				ItemStack stack = item.getItem();
 				int beamColor = beamColor(stack);

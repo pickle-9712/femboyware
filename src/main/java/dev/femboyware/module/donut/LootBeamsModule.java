@@ -169,6 +169,13 @@ public class LootBeamsModule extends Module {
 		}
 	}
 
+	/** Whether this module is beaming {@code item}, so Loot Drop's Valuable Beams leaves it be instead of drawing a second beam. */
+	public boolean beams(ItemEntity item) {
+		if (!isEnabled() || !droppedItems.get() || mc.player == null || !good(item.getItem())) return false;
+		double max = range.get();
+		return item.distanceToSqr(mc.player) <= max * max;
+	}
+
 	/** Good enough for a beam: elytras, dragon heads, netherite and the like; never totems. */
 	private static boolean good(ItemStack stack) {
 		return !stack.isEmpty() && !LootDropModule.skipped(stack) && LootDropModule.value(stack) >= MIN_VALUE;
