@@ -34,4 +34,12 @@ public final class ChatUtil {
 	public static String coords(BlockPos pos) {
 		return pos.getX() + ", " + pos.getY() + ", " + pos.getZ();
 	}
+
+	/** Which way something {@code dx}, {@code dz} away points, as on a compass: north, north-east and so on. */
+	public static String compass(double dx, double dz) {
+		String[] names = {"south", "south-west", "west", "north-west", "north", "north-east", "east", "south-east"};
+		// Minecraft's yaw: 0 is south (+z), 90 west (-x)
+		double yaw = Math.toDegrees(Math.atan2(-dx, dz));
+		return names[(int) Math.floorMod(Math.round(yaw / 45.0), 8)];
+	}
 }

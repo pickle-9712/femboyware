@@ -31,7 +31,8 @@ import net.minecraft.world.phys.Vec3;
  * Beacon beams over valuable loot: armor stands and item frames holding something good (elytras,
  * dragon heads, netherite and the like, never just any gear), placed netherite blocks and dragon
  * heads, and good items lying on the ground. Each beam is coloured by what's there and labelled
- * with it and how far it is.
+ * with a big picture of the item and its name. With Alerts on, chat says when new loot shows up:
+ * what it is, where it is, how far and which way.
  */
 public class LootBeamsModule extends Module {
 	/** Worth a beam: other netherite and up on the value table (elytra, dragon head, netherite blocks and armour, spawners, netherite). */
@@ -51,6 +52,17 @@ public class LootBeamsModule extends Module {
 	private final BoolSetting dragonHeads = add(new BoolSetting("Dragon Heads", "Beams on placed dragon heads", true));
 	private final NumberSetting range = add(new NumberSetting("Range", "Furthest loot to beam, in blocks", 96, 16, 256, 8));
 	private final BoolSetting labels = add(new BoolSetting("Labels", "A big picture of what's there and its name, up each beam", true));
+	private final BoolSetting alerts = add(new BoolSetting("Alerts", "Say in chat when good loot first shows up: what, how far, which way and where", true));
+	private final BoolSetting alertSound = add(new BoolSetting("Alert Sound", "A ping with each alert", true)).visibleWhen(alerts::get);
+
+	/** Ticks between looks for new loot to alert about. */
+	private static final int ALERT_EVERY_TICKS = 10;
+	/** Most alerts in one go; the rest are counted in one line. */
+	private static final int MAX_ALERTS = 3;
+	/** Loot already alerted about in this world: an entity and what it held, or a block's spot. */
+	private final java.util.Set<Object> alerted = new java.util.HashSet<>();
+	private Object alertedLevel;
+	private int alertTimer;
 
 	private record Beam(Vec3 base, int color, String label, ItemStack icon) {}
 
@@ -71,15 +83,81 @@ public class LootBeamsModule extends Module {
 	protected void onEnable() {
 		scanTimer = SCAN_EVERY_TICKS;
 		blocks = List.of();
+		alerted.clear();
+		alertedLevel = null;
 	}
 
 	@Override
 	public void onTick() {
 		if (mc.level == null || mc.player == null) return;
-		if (++scanTimer < SCAN_EVERY_TICKS) return;
-		scanTimer = 0;
-		blocks = (netheriteBlocks.get() || dragonHeads.get()) ? scanBlocks() : List.of();
+		if (++scanTimer >= SCAN_EVERY_TICKS) {
+			scanTimer = 0;
+			blocks = (netheriteBlocks.get() || dragonHeads.get()) ? scanBlocks() : List.of();
+		}
+		if (alerts.get() && ++alertTimer >= ALERT_EVERY_TICKS) {
+			alertTimer = 0;
+			alertNew();
+		}
 	}
+
+	/** One piece of loot to alert about: what it is, on what, and where. */
+	private record Find(Object key, String what, String on, Vec3 at) {}
+
+	/**
+	 * Says in chat what good loot has shown up since the last look: the first time each stand,
+	 * frame, dropped item or block is seen in this world, with its distance, compass direction and
+	 * spot. A few at most at once, the nearest first; the rest are counted.
+	 */
+	private void alertNew() {
+		if (mc.level != alertedLevel) {
+			alerted.clear();
+			alertedLevel = mc.level;
+		}
+		double max = range.get();
+		List<Find> found = new ArrayList<>();
+		for (Entity entity : mc.level.entitiesForRendering()) {
+			if (entity.distanceToSqr(mc.player) > max * max) continue;
+			ItemStack best = ItemStack.EMPTY;
+			String on = null;
+			if (entity instanceof ArmorStand stand && armorStands.get() && !stand.isMarker()) {
+				for (EquipmentSlot slot : EquipmentSlot.values()) {
+					ItemStack stack = stand.getItemBySlot(slot);
+					if (good(stack) && (best.isEmpty() || LootDropModule.value(stack) > LootDropModule.value(best))) best = stack;
+				}
+				on = "on an armor stand";
+			} else if (entity instanceof ItemFrame frame && itemFrames.get()) {
+				if (good(frame.getItem())) best = frame.getItem();
+				on = "in an item frame";
+			} else if (entity instanceof ItemEntity item && droppedItems.get()) {
+				if (good(item.getItem())) best = item.getItem();
+				on = "on the ground";
+			}
+			if (best.isEmpty()) continue;
+			Object key = entity.getUUID() + "|" + net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(best.getItem());
+			if (!alerted.contains(key)) found.add(new Find(key, best.getHoverName().getString() + (best.getCount() > 1 ? " x" + best.getCount() : ""), on, entity.position()));
+		}
+		for (BlockPos pos : blocks) {
+			boolean dragon = isDragon(pos);
+			if (!dragon && mc.level.getBlockState(pos).getBlock() != Blocks.NETHERITE_BLOCK) continue;
+			if (!alerted.contains(pos)) found.add(new Find(pos, dragon ? "Dragon Head" : "Netherite Block", "placed", Vec3.atCenterOf(pos)));
+		}
+		if (found.isEmpty()) return;
+		Vec3 you = mc.player.position();
+		found.sort(Comparator.comparingDouble(find -> find.at.distanceToSqr(you)));
+		for (int i = 0; i < found.size(); i++) {
+			Find find = found.get(i);
+			alerted.add(find.key);
+			if (i >= MAX_ALERTS) continue;
+			int distance = (int) Math.round(find.at.distanceTo(you));
+			dev.femboyware.util.ChatUtil.info("Loot: " + find.what + " " + find.on + ", " + distance + "m " + dev.femboyware.util.ChatUtil.compass(find.at.x - you.x, find.at.z - you.z)
+				+ " at " + dev.femboyware.util.ChatUtil.coords(BlockPos.containing(find.at)));
+		}
+		if (found.size() > MAX_ALERTS) dev.femboyware.util.ChatUtil.info("Loot: and " + (found.size() - MAX_ALERTS) + " more nearby");
+		if (alertSound.get()) {
+			mc.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.sounds.SoundEvents.NOTE_BLOCK_PLING.value(), 1.4f, 0.8f));
+		}
+	}
+
 
 	@Override
 	public void onBlockChange(BlockPos pos, BlockState previous, BlockState state) {

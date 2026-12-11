@@ -1132,6 +1132,72 @@ public class LootDropModule extends Module {
 	// ---------------------------------------------------------------- memory
 
 	/**
+	 * {@code .spawners [how many|all|clear]}: the spawners remembered on this server and dimension,
+	 * nearest first, with their mob, distance, direction and coordinates. Works with Loot Drop off
+	 * too, from what it saved.
+	 */
+	public void spawnersCommand(String[] args) {
+		if (mc.player == null || mc.level == null) return;
+		String key = worldKey();
+		if (key == null) {
+			ChatUtil.info("Can't tell which server this is, so there are no remembered spawners.");
+			return;
+		}
+		boolean live = isEnabled() && key.equals(currentKey);
+		if (!live) loadFiles();
+		Map<BlockPos, String> list = new LinkedHashMap<>();
+		if (live) list.putAll(spawners);
+		else for (Map.Entry<String, String> e : savedSpawners.getOrDefault(key, Map.of()).entrySet()) {
+			BlockPos pos = parsePos(e.getKey());
+			if (pos != null && e.getValue() != null) list.put(pos, e.getValue());
+		}
+		String arg = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "";
+		if (arg.equals("clear")) {
+			if (live) {
+				spawners.clear();
+				spawnersDirty = true;
+				saveFiles();
+			} else if (savedSpawners.remove(key) != null) {
+				write(file("lootdrop-spawners.json"), savedSpawners, SPAWNERS_TYPE);
+			}
+			ChatUtil.info("Forgot " + list.size() + " spawner" + (list.size() == 1 ? "" : "s") + " here.");
+			return;
+		}
+		if (list.isEmpty()) {
+			ChatUtil.info("No spawners remembered here yet. Loot Drop remembers every spawner it sees while it's on.");
+			return;
+		}
+		int show = 10;
+		if (arg.equals("all")) show = Integer.MAX_VALUE;
+		else if (!arg.isEmpty()) {
+			try {
+				show = Math.max(1, Integer.parseInt(arg));
+			} catch (NumberFormatException e) {
+				ChatUtil.info("Usage: .spawners [how many|all|clear]");
+				return;
+			}
+		}
+		double px = mc.player.getX(), pz = mc.player.getZ();
+		List<Map.Entry<BlockPos, String>> sorted = new ArrayList<>(list.entrySet());
+		sorted.sort(java.util.Comparator.comparingDouble(e -> {
+			double dx = e.getKey().getX() + 0.5 - px, dz = e.getKey().getZ() + 0.5 - pz;
+			return dx * dx + dz * dz;
+		}));
+		Map<String, Integer> types = new java.util.TreeMap<>();
+		for (String type : list.values()) types.merge(type.equals(UNKNOWN) ? "unknown" : type, 1, Integer::sum);
+		StringBuilder counts = new StringBuilder();
+		types.forEach((type, n) -> counts.append(counts.isEmpty() ? "" : ", ").append(n).append(" ").append(type));
+		ChatUtil.info(list.size() + " spawner" + (list.size() == 1 ? "" : "s") + " remembered here (" + counts + ")" + (sorted.size() > show ? ", nearest " + show + ":" : ":"));
+		for (int i = 0; i < Math.min(show, sorted.size()); i++) {
+			BlockPos pos = sorted.get(i).getKey();
+			String type = sorted.get(i).getValue();
+			double dx = pos.getX() + 0.5 - px, dz = pos.getZ() + 0.5 - pz;
+			ChatUtil.info((type.equals(UNKNOWN) ? "Spawner" : type + " Spawner") + ": " + Math.round(Math.sqrt(dx * dx + dz * dz)) + "m "
+				+ ChatUtil.compass(dx, dz) + " at " + ChatUtil.coords(pos));
+		}
+	}
+
+	/**
 	 * Keeps the looted and spawner lists: switches them with the server or dimension, forgets old
 	 * containers and ones that are gone, marks containers anyone else has open, and saves now and then.
 	 */
