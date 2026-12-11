@@ -69,6 +69,7 @@ public class CommandManager {
 			case "config", "configs", "cfg", "profile" -> FemboyWare.getModules().get(dev.femboyware.module.client.ConfigsModule.class).command(args);
 			case "ledger", "wallet" -> FemboyWare.getModules().get(dev.femboyware.module.larp.LedgerModule.class).command(args);
 			case "cosmetics", "cos" -> FemboyWare.getModules().get(dev.femboyware.module.render.CosmeticsModule.class).command(args);
+			case "nbt", "itemdata", "data" -> FemboyWare.getModules().get(dev.femboyware.module.utility.ItemDataModule.class).command(args);
 			case "spawners", "spawnerlist" -> FemboyWare.getModules().get(dev.femboyware.module.donut.LootDropModule.class).spawnersCommand(args);
 			case "fakespawner", "fakespawners", "spawner" -> FemboyWare.getModules().get(dev.femboyware.module.larp.FakeSpawnerModule.class).command(args);
 			case "swordmodel", "knife" -> FemboyWare.getModules().get(dev.femboyware.module.render.SwordModelsModule.class).command(args);
@@ -150,6 +151,7 @@ public class CommandManager {
 		ChatUtil.info(PREFIX + "fp formation <name|off|here|list>  (fake players stand in a shape, built in or one you made)");
 		ChatUtil.info(PREFIX + "fp maker  (draw and save your own formations)");
 		ChatUtil.info(PREFIX + "sb <lines|value <label> <value>|replace <find> <with>|line <label> <text>|title <text>|list|remove|clear>  (Scoreboard Edit: change the sidebar on your screen)");
+		ChatUtil.info(PREFIX + "nbt [hand|offhand|look|copy]  (an item's whole data in chat: in your hand, or on what you look at; copy puts it on your clipboard)");
 		ChatUtil.info(PREFIX + "spawners [how many|all|clear]  (spawners Loot Drop remembers on this server and dimension, nearest first)");
 		ChatUtil.info(PREFIX + "fakespawner <add <mob> [stacks]|stack <n>|remove|list|clear>  (DonutSMP spawners on the block you look at, only you see them)");
 		ChatUtil.info(PREFIX + "fakepay <player|random> <amount> [times]  (someone paying you, on your screen and fake balance)");

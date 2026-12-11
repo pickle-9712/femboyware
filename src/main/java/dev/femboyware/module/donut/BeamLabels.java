@@ -17,9 +17,9 @@ import net.minecraft.world.phys.Vec3;
  * the world while the beams are drawn, then drawn on the HUD, so they're the same size at any
  * distance.
  */
-final class BeamLabels {
+public final class BeamLabels {
 	/** A label to draw this frame: where on the beam, the item to show, its name and the beam's colour. */
-	record Label(Vec3 at, ItemStack icon, String name, int color) {}
+	public record Label(Vec3 at, ItemStack icon, String name, int color) {}
 
 	/** The item picture is this many times a hotbar icon. */
 	private static final float ICON_SCALE = 2.5f;
@@ -45,14 +45,14 @@ final class BeamLabels {
 	}
 
 	/** Queues a label while the beams are drawn; it's drawn with the HUD this frame. */
-	static void add(Label label) {
+	public static void add(Label label) {
 		// Nothing drew the last frame's (HUD hidden): don't let them pile up
 		if (pending.size() > 512) pending.clear();
 		pending.add(label);
 	}
 
 	/** Draws every label queued this frame, then forgets them; the first module to call it draws all. */
-	static void flush(GuiGraphics context) {
+	public static void flush(GuiGraphics context) {
 		if (pending.isEmpty()) return;
 		List<Label> labels = List.copyOf(pending);
 		pending.clear();
@@ -60,7 +60,7 @@ final class BeamLabels {
 	}
 
 	/** Where on a beam from {@code base} up to {@code beamTop} its label goes, seen from {@code camera}. */
-	static Vec3 anchor(Vec3 camera, Vec3 base, double beamTop) {
+	public static Vec3 anchor(Vec3 camera, Vec3 base, double beamTop) {
 		double dx = base.x - camera.x, dz = base.z - camera.z;
 		double low = base.y + 2.4;
 		double y = Math.min(Math.max(low, camera.y + Math.sqrt(dx * dx + dz * dz) * SLOPE), Math.max(low, beamTop));
