@@ -1072,9 +1072,17 @@ public class PhoneModule extends Module {
 	}
 
 	/** Your own posts pick up likes as they go round. Called each tick. */
+	/** Most likes one of your X posts climbs to by itself. */
+	private static final int MAX_LIKES = 2_500_000;
+
 	private void tickX() {
 		for (XPost post : xPosts) {
-			if (post.author.equals(selfName()) && random.nextInt(30) == 0) post.likes += 1 + random.nextInt(post.likes / 6 + 1);
+			// Grows by up to a sixth, but slower past a point and never past the cap: unchecked, it ran
+			// past the biggest int in minutes and went negative
+			if (post.author.equals(selfName()) && random.nextInt(30) == 0 && post.likes < MAX_LIKES) {
+				int more = 1 + random.nextInt(Math.clamp(post.likes / 6, 0, 2_000) + 1);
+				post.likes = (int) Math.min((long) Math.max(post.likes, 0) + more, MAX_LIKES);
+			}
 		}
 	}
 

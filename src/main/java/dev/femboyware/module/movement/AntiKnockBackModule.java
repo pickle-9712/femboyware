@@ -218,12 +218,21 @@ public class AntiKnockBackModule extends Module {
 		}
 	}
 
+	/** On 26.x an attack is its own packet, not an interact one. */
+	private static boolean isAttack(Packet<?> packet) {
+		//? if >=26.1 {
+		/*return packet instanceof net.minecraft.network.protocol.game.ServerboundAttackPacket;
+		*///?} else {
+		return false;
+		//?}
+	}
+
 	@Override
 	public void onPacketSend(PacketEvent event) {
 		if (!mode.is(Mode.GRIM)) return;
 		Packet<?> packet = event.getPacket();
 		if (packet.type().flow() != PacketFlow.SERVERBOUND) return;
-		if (packet instanceof ServerboundInteractPacket || packet instanceof ServerboundUseItemOnPacket) shouldSkip = true;
+		if (packet instanceof ServerboundInteractPacket || packet instanceof ServerboundUseItemOnPacket || isAttack(packet)) shouldSkip = true;
 		else if (packet instanceof ServerboundMovePlayerPacket move && move.hasPosition() && waitForUpdate) event.cancel();
 		else if (packet instanceof ServerboundPongPacket && waitForPing) {
 			waitForUpdate = false;

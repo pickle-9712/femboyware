@@ -659,10 +659,15 @@ public class ServerLarpModule extends Module {
 		if (passesThrough(event.getPacket())) return;
 		event.cancel();
 		// Modules like Auto Crystal break crystals with a bare attack packet; ours blow up here instead
-		if (event.getPacket() instanceof ServerboundInteractPacket interact) {
-			int[] target = attackTarget(interact);
-			if (target != null) mc.execute(() -> {
-				Entity entity = mc.level == null ? null : mc.level.getEntity(target[0]);
+		int[] target = event.getPacket() instanceof ServerboundInteractPacket interact ? attackTarget(interact) : null;
+		//? if >=26.1 {
+		/*// On 26.x an attack is its own packet
+		if (event.getPacket() instanceof net.minecraft.network.protocol.game.ServerboundAttackPacket attack) target = new int[]{attack.entityId()};
+		*///?}
+		if (target != null) {
+			int id = target[0];
+			mc.execute(() -> {
+				Entity entity = mc.level == null ? null : mc.level.getEntity(id);
 				if (entity != null) onAttack(entity);
 			});
 		}
@@ -670,6 +675,9 @@ public class ServerLarpModule extends Module {
 
 	/** The entity id an attack packet is for, or null if it isn't an attack. */
 	private static int[] attackTarget(ServerboundInteractPacket packet) {
+		//? if >=26.1 {
+		/*return null; // attacks have their own packet on 26.x, and this one's second field is the hand
+		*///?} else {
 		FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
 		try {
 			ServerboundInteractPacket.STREAM_CODEC.encode(buf, packet);
@@ -680,6 +688,7 @@ public class ServerLarpModule extends Module {
 		} finally {
 			buf.release();
 		}
+		//?}
 	}
 
 	/** Called from ClientPlayerInteractionManagerMixin: hitting one of our crystals blows it up here; true if it was one. */

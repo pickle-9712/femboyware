@@ -917,8 +917,14 @@ public class AutoCrystalModule extends Module {
 		return hit;
 	}
 
-	/** Attack packet for a bare entity id. The constructor is private, so it goes through the codec. */
-	static ServerboundInteractPacket attackPacket(int id, boolean sneaking) {
+	/**
+	 * Attack packet for a bare entity id. On 26.x attacks have a packet of their own; before, the
+	 * interact packet's constructor is private, so it goes through the codec.
+	 */
+	static net.minecraft.network.protocol.Packet<?> attackPacket(int id, boolean sneaking) {
+		//? if >=26.1 {
+		/*return new net.minecraft.network.protocol.game.ServerboundAttackPacket(id);
+		*///?} else {
 		FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
 		try {
 			buf.writeVarInt(id);
@@ -928,6 +934,7 @@ public class AutoCrystalModule extends Module {
 		} finally {
 			buf.release();
 		}
+		//?}
 	}
 
 	private void predictIds(BlockPos base) {
