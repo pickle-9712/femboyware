@@ -27,6 +27,9 @@ public class SpamModule extends Module {
 	private final BoolSetting uppercase = add(new BoolSetting("Uppercase", "Bypass letters can be capitals", true));
 	private final NumberSetting length = add(new NumberSetting("Bypass Length", "How many random letters", 16, 1, 64, 1));
 	private final BoolSetting offOnLeave = add(new BoolSetting("Off On Leave", "Turn off when you leave or switch worlds", true));
+	private final BoolSetting muteSounds = add(new BoolSetting("Mute Sounds", "Mute the sound the server plays back each time it sends (the ding right after a request or message)", true));
+	/** When the last message went out, for Mute Sounds. */
+	private volatile long sentAt;
 
 	private int index, timer, piece;
 	private String text;
@@ -89,6 +92,11 @@ public class SpamModule extends Module {
 		text = null;
 	}
 
+	@Override
+	public void onPacketReceive(dev.femboyware.event.PacketEvent event) {
+		if (muteSounds.get() && dev.femboyware.util.CommandSounds.isReply(event.getPacket(), sentAt)) event.cancel();
+	}
+
 	private static String letters(int n, boolean upper) {
 		String pool = upper ? "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ" : "abcdefghijklmnopqrstuvwxyz";
 		StringBuilder out = new StringBuilder(n);
@@ -98,6 +106,7 @@ public class SpamModule extends Module {
 
 	private void send(String message) {
 		Mc.chat().addRecentChat(message);
+		sentAt = System.currentTimeMillis();
 		if (message.startsWith("/")) mc.getConnection().sendCommand(message.substring(1));
 		else mc.getConnection().sendChat(message);
 	}

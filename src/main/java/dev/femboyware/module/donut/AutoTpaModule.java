@@ -21,9 +21,12 @@ public class AutoTpaModule extends Module {
 	private final EnumSetting<Mode> mode = add(new EnumSetting<>("Mode", "TPA goes to them; TPAHere brings them to you", Mode.TPA));
 	private final NumberSetting interval = add(new NumberSetting("Interval", "Seconds between requests (min 1)", 5, 1, 60, 1));
 	private final BoolSetting stopOnAccept = add(new BoolSetting("Stop On Accept", "Turn off when a server message contains the accept phrase (not the one saying your request was sent, nor players' chat)", true));
+	private final BoolSetting muteSounds = add(new BoolSetting("Mute Sounds", "Mute the sound the server plays back each time it sends (the ding right after a request or message)", true));
 	private final StringSetting acceptPhrase = add(new StringSetting("Accept Phrase", "Text that appears in the accept message (e.g. teleport)", "teleport"));
 
 	private int ticks;
+	/** When the last request went out, for Mute Sounds. */
+	private volatile long sentAt;
 
 	public AutoTpaModule() {
 		super("Auto Tpa", "Repeatedly sends /tpa or /tpahere to a target until you stop it (or it's accepted)", Category.AUTO);
@@ -44,12 +47,17 @@ public class AutoTpaModule extends Module {
 			return;
 		}
 		String command = (mode.get() == Mode.TPAHere ? "tpahere " : "tpa ") + name;
+		sentAt = System.currentTimeMillis();
 		mc.getConnection().sendCommand(command);
 		ticks = (int) Math.max(20, interval.get() * 20);
 	}
 
 	@Override
 	public void onPacketReceive(PacketEvent event) {
+		if (muteSounds.get() && dev.femboyware.util.CommandSounds.isReply(event.getPacket(), sentAt)) {
+			event.cancel();
+			return;
+		}
 		// Server messages only: another player typing the phrase in chat isn't an accept
 		if (!(event.getPacket() instanceof ClientboundSystemChatPacket p) || p.overlay() || !stopOnAccept.get()) return;
 		String text = p.content().getString().toLowerCase(Locale.ROOT);

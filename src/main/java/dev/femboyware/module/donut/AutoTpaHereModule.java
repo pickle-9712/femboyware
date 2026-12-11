@@ -100,6 +100,9 @@ public final class AutoTpaHereModule extends Module {
 	private final BoolSetting autoRespawn = add(new BoolSetting("Auto Respawn", "Auto Respawn", true));
 	private final StringSetting respawnCommand = add(new StringSetting("Respawn Command", "e.g. /home", ""));
 	private final BoolSetting autoSell = add(new BoolSetting("Auto Sell", "Auto Sell", true));
+	private final BoolSetting muteSounds = add(new BoolSetting("Mute Sounds", "Mute the sound the server plays back each time it sends (the ding right after a request or message)", true));
+	/** When the last request went out, for Mute Sounds. */
+	private volatile long sentAt;
 	private final StringListSetting neverSell = add(new StringListSetting("Never Sell", "Never Sell", "diamond_sword", "golden_apple", "totem_of_undying"));
 	private final SellRoutine sell = new SellRoutine(this, this.neverSell, this::keepForBot, this::onSellCommand);
 	private final TeleportConfirm teleportConfirm = new TeleportConfirm(this);
@@ -291,6 +294,10 @@ public final class AutoTpaHereModule extends Module {
 
 	@Override
 	public void onPacketReceive(PacketEvent event) {
+		if (this.muteSounds.get() && dev.femboyware.util.CommandSounds.isReply(event.getPacket(), this.sentAt)) {
+			event.cancel();
+			return;
+		}
 		if (event.getPacket() instanceof ClientboundSystemChatPacket chat && chat.content() != null && this.chatLines.size() < 256) {
 			this.chatLines.offer(chat.content().getString());
 		}
@@ -616,6 +623,7 @@ public final class AutoTpaHereModule extends Module {
 		this.lastTarget = name;
 		this.lastTargetAt = now;
 		this.lastTargetCounted = false;
+		this.sentAt = System.currentTimeMillis();
 		connection.sendCommand(this.command.get() + " " + name);
 		this.teleportConfirm.sent();
 		this.lastSendAt = now;

@@ -28,6 +28,9 @@ public class TpMacroModule extends Module {
 	private final EnumSetting<Command> command = add(new EnumSetting<>("Command", "/tpa (you go to them) or /tpahere (they come to you)", Command.TPA));
 	private final StringSetting target = add(new StringSetting("Player", "Who to send it to", ""));
 	private final NumberSetting interval = add(new NumberSetting("Interval", "Seconds between requests", 1, 0.25, 60, 0.25));
+	private final dev.femboyware.setting.BoolSetting muteSounds = add(new dev.femboyware.setting.BoolSetting("Mute Sounds", "Mute the sound the server plays back each time it sends (the ding right after a request or message)", true));
+	/** When the last request went out, for Mute Sounds. */
+	private volatile long sentAt;
 
 	private volatile long holdUntil;
 	private long nextAt;
@@ -61,6 +64,10 @@ public class TpMacroModule extends Module {
 
 	@Override
 	public void onPacketReceive(PacketEvent event) {
+		if (muteSounds.get() && dev.femboyware.util.CommandSounds.isReply(event.getPacket(), sentAt)) {
+			event.cancel();
+			return;
+		}
 		if (!(event.getPacket() instanceof ClientboundSystemChatPacket chat) || chat.content() == null) return;
 		Matcher wait = RATE_LIMIT.matcher(chat.content().getString().toLowerCase(Locale.ROOT));
 		if (!wait.find()) return;
@@ -75,6 +82,7 @@ public class TpMacroModule extends Module {
 		if (mc.player == null || mc.getConnection() == null || mc.player.isDeadOrDying()) return;
 		long now = System.currentTimeMillis();
 		if (now < nextAt || now < holdUntil) return;
+		sentAt = now;
 		mc.getConnection().sendCommand(line());
 		sent++;
 		nextAt = now + (long) (interval.get() * 1000);
