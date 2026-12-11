@@ -173,7 +173,12 @@ public final class RenderUtil {
 		matrices.popPose();
 	}
 
-	private static final Identifier BEACON_BEAM = Identifier.withDefaultNamespace("textures/entity/beacon/beacon_beam.png");
+	// 26.x moved the beam's texture into a beacon folder; with the wrong path it draws as the missing-texture checkers
+	//? if >=26.1 {
+	/*private static final Identifier BEACON_BEAM = Identifier.withDefaultNamespace("textures/entity/beacon/beacon_beam.png");
+	*///?} else {
+	private static final Identifier BEACON_BEAM = Identifier.withDefaultNamespace("textures/entity/beacon_beam.png");
+	//?}
 
 	/**
 	 * A beacon beam rising {@code height} blocks from {@code base}, drawn the way the game draws a
