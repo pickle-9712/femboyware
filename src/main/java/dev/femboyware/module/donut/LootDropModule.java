@@ -124,6 +124,11 @@ public class LootDropModule extends Module {
 	private static final int ROTATION_PRIORITY = 80;
 	/** Every spawner beam's colour, placed or dropped: purple, deeper and bluer than a dragon head's. */
 	static final int SPAWNER_COLOR = 0xFF8A2BE2;
+	/**
+	 * Least an item is worth to get a beam: elytras, dragon heads, anything netherite and spawners.
+	 * Not golden apples, heads, maces, shulkers and the like.
+	 */
+	static final int BEAM_VALUE = 108;
 	/** Chests can't be seen into: ranked like decent loot. */
 	private static final int CONTAINER_VALUE = 55;
 	/** Ticks between one block breaking and the next starting, as the game waits. */
@@ -166,7 +171,7 @@ public class LootDropModule extends Module {
 	private final BoolSetting logOthers = add(new BoolSetting("Log Others' Opens", "Say in chat when someone else opens a container", false)).visibleWhen(() -> page.is(Page.CHESTS) && markOthers.get());
 	private final NumberSetting forgetAfter = add(new NumberSetting("Forget After", "Hours before a looted container may be opened again (0: never)", 12, 0, 168, 1)).visibleWhen(() -> page.is(Page.CHESTS));
 
-	private final BoolSetting valuableBeams = add(new BoolSetting("Valuable Beams", "Beacon beams over dropped elytras, dragon heads, netherite, spawners and other big loot, coloured by the item", true)).visibleWhen(() -> page.is(Page.VISUALS));
+	private final BoolSetting valuableBeams = add(new BoolSetting("Valuable Beams", "Beacon beams over dropped elytras, dragon heads, netherite and spawners (only those), coloured by the item", true)).visibleWhen(() -> page.is(Page.VISUALS));
 	private final BoolSetting lootEsp = add(new BoolSetting("Loot Esp", "Boxes and labels on loaded armor stands, full item frames and containers you haven't looted", true)).visibleWhen(() -> page.is(Page.VISUALS));
 	private final BoolSetting tracer = add(new BoolSetting("Nearest Tracer", "A line to the nearest loot", true)).visibleWhen(() -> page.is(Page.VISUALS));
 	private final ColorSetting lootColor = add(new ColorSetting("Loot Color", "Colour of loot boxes and the tracer", 0xFFFFC23D)).visibleWhen(() -> page.is(Page.VISUALS));
@@ -1466,7 +1471,7 @@ public class LootDropModule extends Module {
 			LootBeamsModule lootBeams = FemboyWare.getModules().get(LootBeamsModule.class);
 			for (Entity entity : mc.level.entitiesForRendering()) {
 				// Loot Beams already has the best ones: one beam each, not two
-				if (!(entity instanceof ItemEntity item) || value(item.getItem()) < 75 || lootBeams != null && lootBeams.beams(item)) continue;
+				if (!(entity instanceof ItemEntity item) || value(item.getItem()) < BEAM_VALUE || lootBeams != null && lootBeams.beams(item)) continue;
 				Vec3 pos = entity.getPosition(tickDelta);
 				ItemStack stack = item.getItem();
 				int beamColor = beamColor(stack);

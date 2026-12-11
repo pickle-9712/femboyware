@@ -34,7 +34,7 @@ import net.minecraft.world.phys.Vec3;
  */
 public class LootBeamsModule extends Module {
 	/** Worth a beam: other netherite and up on the value table (elytra, dragon head, netherite blocks and armour, spawners, netherite). */
-	private static final int MIN_VALUE = 108;
+	private static final int MIN_VALUE = LootDropModule.BEAM_VALUE;
 	private static final int BEAM_HEIGHT = 160;
 	private static final int NETHERITE_COLOR = 0xFFFF5A46;
 	private static final int DRAGON_COLOR = 0xFFB040FF;
