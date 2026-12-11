@@ -42,7 +42,9 @@ public class BlockEspModule extends Module {
 	private final ColorSetting lineColor = add(new ColorSetting("Line", "Box outline colour", 0xFFFF77C8));
 	private final BoolSetting throughWalls = add(new BoolSetting("Through Walls", "Draw every edge and see blocks behind terrain", true));
 	private final BoolSetting tracers = add(new BoolSetting("Tracers", "Draw a line from the crosshair to each block", false));
-	private final BoolSetting hideVisible = add(new BoolSetting("Hide When Visible", "Hide a block's box and tracer while you can see it yourself", true));
+	// A new name so configs saved with the old "Hide When Visible" (on by default) start off: with it on,
+	// a block you were looking right at showed nothing and Block Esp looked broken
+	private final BoolSetting hideVisible = add(new BoolSetting("Only Hidden Blocks", "Only box blocks you can't see yourself (behind walls or off screen); off boxes every one, in view or not", false));
 	private final ColorSetting tracerColor = add(new ColorSetting("Tracer Color", "Tracer colour", 0xC0FF77C8)).visibleWhen(tracers::get);
 
 	/** Matching blocks per chunk, from the last scan of that chunk. */
