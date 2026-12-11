@@ -19,6 +19,7 @@ import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -49,9 +50,14 @@ public class LootBeamsModule extends Module {
 	private final BoolSetting netheriteBlocks = add(new BoolSetting("Netherite Blocks", "Beams on placed netherite blocks (one per column)", true));
 	private final BoolSetting dragonHeads = add(new BoolSetting("Dragon Heads", "Beams on placed dragon heads", true));
 	private final NumberSetting range = add(new NumberSetting("Range", "Furthest loot to beam, in blocks", 96, 16, 256, 8));
-	private final BoolSetting labels = add(new BoolSetting("Labels", "What's there and how far, above each one", true));
+	private final BoolSetting labels = add(new BoolSetting("Labels", "A big picture of what's there and its name, up each beam", true));
 
-	private record Beam(Vec3 base, int color, String label) {}
+	private record Beam(Vec3 base, int color, String label, ItemStack icon) {}
+
+	@Override
+	public void onRender2D(net.minecraft.client.gui.GuiGraphics context, float tickDelta) {
+		BeamLabels.flush(context);
+	}
 
 	/** Placed netherite blocks and dragon heads found in the last scan: the top one of each column. */
 	private List<BlockPos> blocks = List.of();
@@ -152,20 +158,17 @@ public class LootBeamsModule extends Module {
 			}
 			if (best.isEmpty()) continue;
 			String label = best.getHoverName().getString() + (best.getCount() > 1 ? " x" + best.getCount() : "");
-			beams.add(new Beam(entity.getPosition(tickDelta), LootDropModule.beamColor(best), label));
+			beams.add(new Beam(entity.getPosition(tickDelta), LootDropModule.beamColor(best), label, best));
 		}
 		for (BlockPos pos : blocks) {
 			boolean dragon = isDragon(pos);
 			if (!dragon && mc.level.getBlockState(pos).getBlock() != Blocks.NETHERITE_BLOCK) continue;
-			beams.add(new Beam(Vec3.atBottomCenterOf(pos), dragon ? DRAGON_COLOR : NETHERITE_COLOR, dragon ? "Dragon Head" : "Netherite Block"));
+			beams.add(new Beam(Vec3.atBottomCenterOf(pos), dragon ? DRAGON_COLOR : NETHERITE_COLOR, dragon ? "Dragon Head" : "Netherite Block",
+				new ItemStack(dragon ? Items.DRAGON_HEAD : Items.NETHERITE_BLOCK)));
 		}
-		Vec3 player = mc.player.position();
 		for (Beam beam : beams) {
 			RenderUtil.drawBeaconBeam(event, beam.base, beam.color, BEAM_HEIGHT);
-			if (labels.get()) {
-				int distance = (int) Math.round(player.distanceTo(beam.base));
-				RenderUtil.drawText(event, beam.label + "  " + distance + "m", beam.base.add(0, 2.4, 0), beam.color | 0xFF000000, 0.5f);
-			}
+			if (labels.get()) BeamLabels.add(new BeamLabels.Label(BeamLabels.anchor(event.camera().pos, beam.base, beam.base.y + BEAM_HEIGHT), beam.icon, beam.label, beam.color));
 		}
 	}
 

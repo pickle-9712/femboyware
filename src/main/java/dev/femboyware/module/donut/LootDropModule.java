@@ -1417,7 +1417,7 @@ public class LootDropModule extends Module {
 	/** A beam colour for a dropped item: what the item looks like, more or less. */
 	static int beamColor(ItemStack stack) {
 		String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
-		if (stack.is(Items.ELYTRA)) return 0xFFC9B8FF;
+		if (stack.is(Items.ELYTRA)) return 0xFF2F7BFF;
 		if (stack.is(Items.DRAGON_HEAD) || stack.is(Items.DRAGON_EGG)) return 0xFFB040FF;
 		if (id.contains("netherite") || stack.is(Items.ANCIENT_DEBRIS)) return 0xFFFF5A46;
 		if (stack.is(Items.SPAWNER) || stack.is(Items.TRIAL_SPAWNER)) return SPAWNER_COLOR;
@@ -1448,21 +1448,23 @@ public class LootDropModule extends Module {
 	// ---------------------------------------------------------------- drawing
 
 	@Override
+	public void onRender2D(net.minecraft.client.gui.GuiGraphics context, float tickDelta) {
+		BeamLabels.flush(context);
+	}
+
+	@Override
 	public void onRender3D(Render3DEvent event) {
 		if (mc.player == null || mc.level == null) return;
+		Vec3 camera = event.camera().pos;
 		if (spawnerBeams.get()) {
+			ItemStack spawnerIcon = new ItemStack(Items.SPAWNER);
 			double top = mc.level.getMinY() + mc.level.getHeight();
-			Vec3 camera = event.camera().pos;
 			for (Beam beam : beams) {
 				// Up to the top of the world, so a remembered one shows from far off
 				RenderUtil.drawBeaconBeam(event, Vec3.atBottomCenterOf(beam.pos.above()), beam.color, (float) Math.max(1, top - beam.pos.getY() - 1));
 				Vec3 center = Vec3.atCenterOf(beam.pos);
 				RenderUtil.drawBox(event, new AABB(beam.pos), (beam.color & 0x00FFFFFF) | 0x30000000, beam.color, 1.5f, true);
-				int distance = (int) Math.round(mc.player.position().distanceTo(center));
-				Vec3 label = center.add(0, 1.1, 0);
-				// Kept the same size on screen at any distance, like a nametag
-				float scale = (float) (0.5 * Math.max(1.0, camera.distanceTo(label) / 6.0));
-				RenderUtil.drawText(event, beam.label + "  " + distance + "m", label, beam.color | 0xFF000000, scale);
+				BeamLabels.add(new BeamLabels.Label(BeamLabels.anchor(camera, Vec3.atBottomCenterOf(beam.pos.above()), top), spawnerIcon, beam.label, beam.color));
 			}
 		}
 
@@ -1476,7 +1478,8 @@ public class LootDropModule extends Module {
 				ItemStack stack = item.getItem();
 				int beamColor = beamColor(stack);
 				RenderUtil.drawBeaconBeam(event, pos, beamColor, BEAM_HEIGHT);
-				RenderUtil.drawText(event, stack.getHoverName().getString() + (stack.getCount() > 1 ? " x" + stack.getCount() : ""), pos.add(0, 0.8, 0), beamColor | 0xFF000000, 0.5f);
+				String name = stack.getHoverName().getString() + (stack.getCount() > 1 ? " x" + stack.getCount() : "");
+				BeamLabels.add(new BeamLabels.Label(BeamLabels.anchor(camera, pos, pos.y + BEAM_HEIGHT), stack, name, beamColor));
 			}
 		}
 
