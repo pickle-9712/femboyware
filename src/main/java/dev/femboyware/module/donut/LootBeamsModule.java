@@ -61,11 +61,6 @@ public class LootBeamsModule extends Module {
 		super("Loot Beams", "Beacon beams over armor stands with good loot, netherite blocks, dragon heads and good dropped items", Category.ESP);
 	}
 
-	/** Whether it's beaming armor stands, so Armor Stand Grab leaves its own beams off. */
-	public boolean coversStands() {
-		return isEnabled() && armorStands.get();
-	}
-
 	@Override
 	protected void onEnable() {
 		scanTimer = SCAN_EVERY_TICKS;

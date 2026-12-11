@@ -1,7 +1,6 @@
 package dev.femboyware.mixin;
 
 import dev.femboyware.FemboyWare;
-import dev.femboyware.module.donut.AntiLagModule;
 import dev.femboyware.module.utility.NoRenderModule;
 import net.minecraft.client.renderer.WeatherEffectRenderer;
 //? if >=26.1 {
@@ -28,6 +27,6 @@ public class WeatherRenderingMixin {
 
 	@Inject(method = {"render", PARTICLES}, at = @At("HEAD"), cancellable = true)
 	private void femboyware$noWeather(CallbackInfo ci) {
-		if (FemboyWare.getModules() != null && FemboyWare.getModules().get(NoRenderModule.class).weather() || AntiLagModule.hideWeather()) ci.cancel();
+		if (FemboyWare.getModules() != null && FemboyWare.getModules().get(NoRenderModule.class).weather()) ci.cancel();
 	}
 }

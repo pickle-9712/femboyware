@@ -3,6 +3,7 @@ package dev.femboyware.module.utility;
 import dev.femboyware.module.Category;
 import dev.femboyware.module.Module;
 import dev.femboyware.setting.BoolSetting;
+import dev.femboyware.setting.NumberSetting;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.resources.sounds.SoundInstance;
@@ -13,10 +14,12 @@ import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LightningBolt;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -57,6 +60,12 @@ public class NoRenderModule extends Module {
 	private final BoolSetting blockParticles = add(new BoolSetting("Block Particles", "No bits flying off blocks being broken, walked or landed on", false));
 	private final BoolSetting campfireSmoke = add(new BoolSetting("Campfire Smoke", "No campfire smoke columns", true));
 	private final BoolSetting lightning = add(new BoolSetting("Lightning", "Hide lightning bolts", false));
+	private final BoolSetting signText = add(new BoolSetting("Sign Text", "Signs drawn without their writing: a lot of signs is a lot of lag", false));
+	private final BoolSetting farPlayers = add(new BoolSetting("Far Players", "Hide players further than Hide Distance, to cut lag", false));
+	private final BoolSetting farMobs = add(new BoolSetting("Far Mobs", "Hide mobs further than Hide Distance, to cut lag", false));
+	private final BoolSetting farItems = add(new BoolSetting("Far Items", "Hide dropped items further than Hide Distance, to cut lag", false));
+	private final NumberSetting hideDistance = add(new NumberSetting("Hide Distance", "How far players, mobs and items stay drawn with Far Players, Far Mobs or Far Items on (armor stands always are)", 24, 4, 128, 1))
+		.visibleWhen(() -> farPlayers.get() || farMobs.get() || farItems.get());
 
 	/** End crystals seen lately, to when: an explosion sound where one just was is its. */
 	private record Crystal(Vec3 pos, int tick) {}
@@ -107,6 +116,10 @@ public class NoRenderModule extends Module {
 
 	public boolean totemAnimation() {
 		return isEnabled() && totemAnimation.get();
+	}
+
+	public boolean signText() {
+		return isEnabled() && signText.get();
 	}
 
 	public boolean blockParticles() {
@@ -202,7 +215,16 @@ public class NoRenderModule extends Module {
 			|| (xpOrbs.get() && entity instanceof ExperienceOrb)
 			|| (armorStands.get() && entity instanceof ArmorStand)
 			|| (fallingBlocks.get() && entity instanceof FallingBlockEntity)
-			|| (lightning.get() && entity instanceof LightningBolt);
+			|| (lightning.get() && entity instanceof LightningBolt)
+			|| far(entity);
+	}
+
+	/** Far Players, Far Mobs and Far Items: past Hide Distance, never you or an armor stand. */
+	private boolean far(Entity entity) {
+		if (mc.player == null || entity == mc.player || entity instanceof ArmorStand) return false;
+		boolean hide = entity instanceof Player ? farPlayers.get() : entity instanceof ItemEntity ? farItems.get() : entity instanceof LivingEntity && farMobs.get();
+		double max = hideDistance.get();
+		return hide && entity.distanceToSqr(mc.player) > max * max;
 	}
 
 	/** Fog distances pushed far out of sight while Fog is on; read by EnvironmentAttributeInterpolatorMixin. */

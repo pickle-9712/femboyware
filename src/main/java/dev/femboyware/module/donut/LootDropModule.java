@@ -1,7 +1,12 @@
 package dev.femboyware.module.donut;
 
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.reflect.TypeToken;
 import dev.femboyware.FemboyWare;
+import dev.femboyware.event.PacketEvent;
 import dev.femboyware.event.Render3DEvent;
+import dev.femboyware.manager.WaypointManager;
 import dev.femboyware.module.Category;
 import dev.femboyware.module.Module;
 import dev.femboyware.module.utility.AutoToolModule;
@@ -16,19 +21,31 @@ import dev.femboyware.util.LocalMenu;
 import dev.femboyware.util.Mc;
 import dev.femboyware.util.RenderUtil;
 import dev.femboyware.util.Rotation;
+import java.io.IOException;
+import java.lang.reflect.Type;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
+import java.util.function.Consumer;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
@@ -47,9 +64,12 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.BarrelBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
+import net.minecraft.world.level.block.ShulkerBoxBlock;
 import net.minecraft.world.level.block.entity.BarrelBlockEntity;
+import net.minecraft.world.level.block.entity.BaseContainerBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
@@ -69,8 +89,11 @@ import net.minecraft.world.phys.Vec3;
  * the server has your look on it, and never past vanilla reach. Something in the way gets mined
  * first, with swings every tick like holding the mouse down; spawners are mined with your silk
  * touch pickaxe while crouching (DonutSMP then breaks the whole stack). Chests are emptied best
- * items first at a human pace. Spawners and dropped valuables get beacon beams, and what's left
- * gets boxes and a tracer.
+ * items first at a human pace (and ones you open yourself), throwing out trash for better loot
+ * when you're full. Containers it's emptied, and ones it sees anyone else open, are remembered per
+ * server and dimension across restarts and not opened again; so are spawners, whose purple beams
+ * stay up after their chunks unload. Dropped valuables get beacon beams, and what's left gets
+ * boxes and a tracer.
  */
 public class LootDropModule extends Module {
 	public enum Page { GRAB, SPAWNERS, CHESTS, VISUALS }
@@ -85,6 +108,18 @@ public class LootDropModule extends Module {
 	private static final int MAX_TRIES = 3;
 	/** How long a just-opened container gets to show up. */
 	private static final long OPEN_WAIT_MILLIS = 1500;
+	/** How long after right-clicking a container block its menu counts as one you opened. */
+	private static final long OPEN_WINDOW_MILLIS = 3000;
+	/** Ticks between looks for containers other players have open. */
+	private static final int WATCH_EVERY_TICKS = 5;
+	/** Ticks between scans of the whole render distance for spawners to remember. */
+	private static final int SPAWNER_SCAN_TICKS = 20;
+	/** How far containers are looked for (and boxed), in blocks. */
+	private static final int CONTAINER_RANGE = 48;
+	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+	private static final Type CONTAINERS_TYPE = new TypeToken<Map<String, Map<String, Long>>>() {}.getType();
+	private static final Type SPAWNERS_TYPE = new TypeToken<Map<String, Map<String, String>>>() {}.getType();
+	private static final String UNKNOWN = "Unknown";
 	/** Rotation priority: above idle look modules, below combat. */
 	private static final int ROTATION_PRIORITY = 80;
 	/** Every spawner beam's colour, placed or dropped: purple, deeper and bluer than a dragon head's. */
@@ -107,6 +142,10 @@ public class LootDropModule extends Module {
 	private final NumberSetting turnSpeed = add(new NumberSetting("Turn Speed", "Most degrees to turn each tick when looking at a spawner, block or chest", 30, 10, 90, 1)).visibleWhen(() -> page.is(Page.GRAB));
 	private final NumberSetting actionDelay = add(new NumberSetting("Action Delay", "Milliseconds between mining, opening and the like, roughly (each one varies a little)", 180, 50, 1000, 10)).visibleWhen(() -> page.is(Page.GRAB));
 	private final BoolSetting bestFirst = add(new BoolSetting("Best First", "Go for elytras, the dragon head, netherite and the like before the rest", true)).visibleWhen(() -> page.is(Page.GRAB));
+	private final BoolSetting takeElytra = add(new BoolSetting("Take Elytras & Dragon Heads", "Take elytras and dragon heads off stands and out of frames", true)).visibleWhen(() -> page.is(Page.GRAB));
+	private final BoolSetting takeNetherite = add(new BoolSetting("Take Netherite", "Take netherite armour, tools, ingots and blocks off stands and out of frames", true)).visibleWhen(() -> page.is(Page.GRAB));
+	private final BoolSetting takeHeads = add(new BoolSetting("Take Mob Heads", "Take mob heads and skulls (and player heads) off stands and out of frames", true)).visibleWhen(() -> page.is(Page.GRAB));
+	private final BoolSetting takeOther = add(new BoolSetting("Take Other Gear", "Take everything else stands and frames hold: diamond gear, golden apples, books and the rest", true)).visibleWhen(() -> page.is(Page.GRAB));
 	private final BoolSetting makeRoom = add(new BoolSetting("Make Room", "A stand only hands gear to an empty hand: move your hotbar's worst item up into your inventory when there's no empty slot", true)).visibleWhen(() -> page.is(Page.GRAB));
 	private final BoolSetting log = add(new BoolSetting("Log Grabs", "Say in chat what you took", false)).visibleWhen(() -> page.is(Page.GRAB));
 
@@ -114,12 +153,18 @@ public class LootDropModule extends Module {
 	private final BoolSetting crouchMine = add(new BoolSetting("Crouch Mine", "Crouch while mining a spawner: on DonutSMP that breaks the whole stack at once", true)).visibleWhen(() -> page.is(Page.SPAWNERS));
 	private final NumberSetting mineRange = add(new NumberSetting("Mine Range", "How far to mine from (vanilla reach is 4.5)", 4.5, 1, 4.5, 0.1)).visibleWhen(() -> page.is(Page.SPAWNERS));
 	private final BoolSetting spawnerBeams = add(new BoolSetting("Spawner Beams", "A purple beacon beam over every spawner, with its name", true)).visibleWhen(() -> page.is(Page.SPAWNERS));
-	private final NumberSetting beamRange = add(new NumberSetting("Beam Range", "Furthest spawner to beam, in blocks", 96, 16, 256, 8)).visibleWhen(() -> page.is(Page.SPAWNERS));
+	private final NumberSetting beamRange = add(new NumberSetting("Beam Range", "Furthest spawner to beam, in blocks; spawners you've seen are remembered per server, so their beams stay up after their chunks unload", 256, 16, 512, 8)).visibleWhen(() -> page.is(Page.SPAWNERS));
 
 	private final BoolSetting openContainers = add(new BoolSetting("Loot Containers", "Open the chests, barrels and shulkers you're looking at and empty them, best items first", true)).visibleWhen(() -> page.is(Page.CHESTS));
 	private final NumberSetting chestRange = add(new NumberSetting("Chest Range", "How far to open containers from (vanilla reach is 4.5)", 4.5, 1, 4.5, 0.1)).visibleWhen(() -> page.is(Page.CHESTS));
 	private final NumberSetting clickDelay = add(new NumberSetting("Click Delay", "Milliseconds between items taken from a container, roughly (each one varies)", 160, 50, 500, 10)).visibleWhen(() -> page.is(Page.CHESTS));
 	private final BoolSetting dropJunk = add(new BoolSetting("Drop Junk", "When you're full and there's loot left, throw out cobblestone, dirt, rotten flesh and the like (only while you stand still)", true)).visibleWhen(() -> page.is(Page.CHESTS));
+	private final BoolSetting dropTrash = add(new BoolSetting("Drop Trash", "In a container, when the next item won't fit, throw out your cheapest trash to make room, but only for something worth more (never tools, weapons, armour, food, totems or other gear)", true)).visibleWhen(() -> page.is(Page.CHESTS));
+	private final NumberSetting trashValue = add(new NumberSetting("Trash Value", "Most a stack may be worth to count as trash (10: plain blocks and the like, 20: iron, 30: gold and emeralds, 60: diamonds); junk like cobblestone always counts", 20, 0, 60, 5)).visibleWhen(() -> page.is(Page.CHESTS) && dropTrash.get());
+	private final BoolSetting lootOpened = add(new BoolSetting("Loot Ones You Open", "Also empty the barrels, chests and shulkers you open yourself, best items first", true)).visibleWhen(() -> page.is(Page.CHESTS));
+	private final BoolSetting markOthers = add(new BoolSetting("Mark Others' Opens", "Count a container as looted when you see anyone else open it (a barrel's front opening, a chest or shulker's lid lifting)", true)).visibleWhen(() -> page.is(Page.CHESTS));
+	private final BoolSetting logOthers = add(new BoolSetting("Log Others' Opens", "Say in chat when someone else opens a container", false)).visibleWhen(() -> page.is(Page.CHESTS) && markOthers.get());
+	private final NumberSetting forgetAfter = add(new NumberSetting("Forget After", "Hours before a looted container may be opened again (0: never)", 12, 0, 168, 1)).visibleWhen(() -> page.is(Page.CHESTS));
 
 	private final BoolSetting valuableBeams = add(new BoolSetting("Valuable Beams", "Beacon beams over dropped elytras, dragon heads, netherite, spawners and other big loot, coloured by the item", true)).visibleWhen(() -> page.is(Page.VISUALS));
 	private final BoolSetting lootEsp = add(new BoolSetting("Loot Esp", "Boxes and labels on loaded armor stands, full item frames and containers you haven't looted", true)).visibleWhen(() -> page.is(Page.VISUALS));
@@ -170,7 +215,24 @@ public class LootDropModule extends Module {
 	private final Map<Object, Integer> tries = new HashMap<>();
 	/** Hotbar slots a grab is filling, to when; the client doesn't see the item land until the server says. */
 	private final Map<Integer, Long> filling = new HashMap<>();
-	private final Set<BlockPos> looted = new HashSet<>();
+	/** Containers looted already (by you or someone else), to when: not opened again. Saved per server and dimension. */
+	private final Map<BlockPos, Long> looted = new LinkedHashMap<>();
+	/** Spawners seen, with their mob: saved per server and dimension, so beams outlive their chunks. */
+	private final Map<BlockPos, String> spawners = new LinkedHashMap<>();
+	private Map<String, Map<String, Long>> savedContainers = new HashMap<>();
+	private Map<String, Map<String, String>> savedSpawners = new HashMap<>();
+	private String currentKey;
+	private boolean containersDirty;
+	private boolean spawnersDirty;
+	private int saveTimer;
+	private int watchTimer;
+	private int spawnerScanTimer;
+	/** The last block right-clicked, by you or the module, and when. */
+	private volatile BlockPos clickedPos;
+	private volatile long clickedAt;
+	/** The container menu being emptied, and one that's been looked at and left alone. */
+	private AbstractContainerMenu looting;
+	private AbstractContainerMenu ignored;
 	/** Blocks the server wouldn't let us break (claims, protection): left alone. */
 	private final Set<BlockPos> unbreakable = new HashSet<>();
 	private final Map<BlockPos, Integer> breakFails = new HashMap<>();
@@ -210,6 +272,11 @@ public class LootDropModule extends Module {
 	protected void onEnable() {
 		grabbed = 0;
 		idleTicks = 0;
+		loadFiles();
+		currentKey = null;
+		looted.clear();
+		spawners.clear();
+		spawnerScanTimer = SPAWNER_SCAN_TICKS;
 	}
 
 	@Override
@@ -224,7 +291,12 @@ public class LootDropModule extends Module {
 		pending.clear();
 		tries.clear();
 		filling.clear();
+		saveFiles();
 		looted.clear();
+		spawners.clear();
+		currentKey = null;
+		looting = null;
+		ignored = null;
 		unbreakable.clear();
 		breakFails.clear();
 		current = null;
@@ -240,6 +312,7 @@ public class LootDropModule extends Module {
 		long now = System.currentTimeMillis();
 		pending.values().removeIf(time -> now - time > RETRY_MILLIS);
 		filling.entrySet().removeIf(entry -> now - entry.getValue() > RETRY_MILLIS || !mc.player.getInventory().getItem(entry.getKey()).isEmpty());
+		tickMemory();
 		scanBlocks();
 		scanEntities();
 
@@ -248,6 +321,8 @@ public class LootDropModule extends Module {
 			lootOpen(menu);
 			return;
 		}
+		looting = null;
+		ignored = null;
 		if (Mc.screen() != null) return;
 		if (opening != null && now - openedAt > OPEN_WAIT_MILLIS) opening = null;
 
@@ -277,15 +352,31 @@ public class LootDropModule extends Module {
 		act(plan);
 	}
 
-	/** Whether Spawner Mine is on here, so other modules leave spawners to it. */
-	public boolean minesSpawners() {
-		return isEnabled() && spawnerMine.get();
+	@Override
+	public void onPacketSend(PacketEvent event) {
+		if (event.getPacket() instanceof ServerboundUseItemOnPacket use) {
+			//? if >=26.3 {
+			/*clickedPos = use.hitResult().getBlockPos();
+			*///?} else {
+			clickedPos = use.getHitResult().getBlockPos();
+			//?}
+			clickedAt = System.currentTimeMillis();
+		}
 	}
 
-	/** Whether it's grabbing, mining or looting right now; Spawner Beam's mining waits for it. */
-	public boolean busy() {
-		if (!isEnabled() || mc.player == null || mc.level == null) return false;
-		return breaking != null || opening != null || mc.player.containerMenu != mc.player.inventoryMenu || !quickTargets().isEmpty();
+	@Override
+	public void onBlockChange(BlockPos pos, BlockState previous, BlockState state) {
+		// A container placed where there wasn't one is a new one, even where a looted one stood
+		if (looted.containsKey(pos) && !isContainerBlock(previous) && isContainerBlock(state)) {
+			looted.remove(pos);
+			containersDirty = true;
+		}
+		if (state.is(Blocks.SPAWNER) && !spawners.containsKey(pos)) {
+			spawners.put(pos.immutable(), UNKNOWN);
+			spawnersDirty = true;
+		} else if (!state.is(Blocks.SPAWNER) && spawners.remove(pos) != null) {
+			spawnersDirty = true;
+		}
 	}
 
 	// ---------------------------------------------------------------- choosing
@@ -303,7 +394,7 @@ public class LootDropModule extends Module {
 			if (pending.containsKey(target.key()) || tries.getOrDefault(target.key(), 0) >= MAX_TRIES) continue;
 			candidates.add(target);
 		}
-		if (openContainers.get() && room) {
+		if (openContainers.get() && (room || hasTrash())) {
 			for (Container container : containers) {
 				if (!container.looted) candidates.add(new Target(Kind.CONTAINER, null, null, container.pos, ItemStack.EMPTY, CONTAINER_VALUE));
 			}
@@ -896,41 +987,291 @@ public class LootDropModule extends Module {
 
 	/** Marks a container done, and the other half of a double chest with it. */
 	private void markLooted(BlockPos pos) {
-		looted.add(pos);
+		long now = System.currentTimeMillis();
+		looted.put(pos.immutable(), now);
 		BlockState state = mc.level.getBlockState(pos);
 		if (state.getBlock() instanceof ChestBlock && state.getValue(ChestBlock.TYPE) != ChestType.SINGLE) {
-			looted.add(pos.relative(ChestBlock.getConnectedDirection(state)));
+			looted.put(pos.relative(ChestBlock.getConnectedDirection(state)).immutable(), now);
+		}
+		containersDirty = true;
+	}
+
+	/**
+	 * Empties a container this module opened (or, with Loot Ones You Open, one you did), best items
+	 * first at a human pace, then closes it. The first item that fits is taken; for one that doesn't,
+	 * Drop Trash throws out trash worth less than it to make room. Only ever a container block just
+	 * right-clicked, so a server menu (shop, auction house, orders) is never clicked.
+	 */
+	private void lootOpen(AbstractContainerMenu menu) {
+		if (menu instanceof LocalMenu || !(menu instanceof ChestMenu || menu instanceof ShulkerBoxMenu)) return;
+		long now = System.currentTimeMillis();
+		if (menu != looting) {
+			if (menu == ignored) return;
+			if (opening == null) {
+				if (Mc.screen() == null) return;
+				BlockPos yours = openedByYou(menu);
+				if (yours == null) {
+					ignored = menu;
+					return;
+				}
+				opening = yours;
+				openedAt = now;
+				nextClickAt = now + 250 + random.nextInt(200);
+			}
+			looting = menu;
+			markLooted(opening);
+		}
+		if (now < nextClickAt) return;
+		int containerSlots = menu.slots.size() - 36;
+		List<Slot> order = new ArrayList<>();
+		for (int i = 0; i < containerSlots; i++) {
+			Slot slot = menu.slots.get(i);
+			if (slot.hasItem() && !skipped(slot.getItem())) order.add(slot);
+		}
+		order.sort(Comparator.comparingInt(slot -> -value(slot.getItem())));
+		for (Slot slot : order) {
+			ItemStack stack = slot.getItem();
+			if (fits(stack)) {
+				mc.gameMode.handleInventoryMouseClick(menu.containerId, slot.index, 0, ClickType.QUICK_MOVE, mc.player);
+				nextClick(now);
+				return;
+			}
+			int trash = dropTrash.get() && !isJunk(stack) ? worstTrash(value(stack)) : -1;
+			if (trash >= 0) {
+				// Thrown from the open container screen, as Ctrl+Q over the slot would
+				int menuSlot = containerSlots + (trash < Inventory.SELECTION_SIZE ? 27 + trash : trash - Inventory.SELECTION_SIZE);
+				mc.gameMode.handleInventoryMouseClick(menu.containerId, menuSlot, 1, ClickType.THROW, mc.player);
+				nextClick(now);
+				return;
+			}
+		}
+		// Empty, or nothing left that fits or is worth making room for
+		mc.player.closeContainer();
+		opening = null;
+		looting = null;
+		delay(actionDelay.get());
+	}
+
+	/** A person's clicks are uneven: mostly near the delay, now and then a longer pause. */
+	private void nextClick(long now) {
+		double wait = clickDelay.get() * (0.75 + random.nextDouble() * 0.5) + (random.nextInt(8) == 0 ? 120 + random.nextInt(180) : 0);
+		nextClickAt = now + (long) wait;
+	}
+
+	/**
+	 * The container you just right-clicked, if this menu is its: a barrel, chest or shulker box
+	 * clicked in the last few seconds, and a menu titled as one (a shulker box's menu is its own
+	 * kind). Null otherwise, or with Loot Ones You Open off.
+	 */
+	private BlockPos openedByYou(AbstractContainerMenu menu) {
+		BlockPos pos = clickedPos;
+		if (!lootOpened.get() || pos == null || System.currentTimeMillis() - clickedAt > OPEN_WINDOW_MILLIS) return null;
+		BlockEntity be = mc.level.getBlockEntity(pos);
+		if (be == null || !isLootContainer(be)) return null;
+		if (menu instanceof ShulkerBoxMenu) return pos;
+		String title = Mc.screen().getTitle().getString();
+		for (String key : new String[] {"container.barrel", "container.chest", "container.chestDouble"}) {
+			if (title.equals(Component.translatable(key).getString())) return pos;
+		}
+		return be instanceof BaseContainerBlockEntity named && title.equals(named.getDisplayName().getString()) ? pos : null;
+	}
+
+	/** Whether some of {@code stack} goes into your inventory: an empty slot, or a stack of it with room. */
+	private boolean fits(ItemStack stack) {
+		Inventory inventory = mc.player.getInventory();
+		for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) {
+			ItemStack have = inventory.getItem(slot);
+			if (have.isEmpty() || ItemStack.isSameItemSameComponents(have, stack) && have.getCount() < have.getMaxStackSize()) return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Your least valuable stack that may be thrown out for something worth {@code worth}: junk
+	 * (cobblestone, dirt, rotten flesh and the like) first, then anything at or under Trash Value,
+	 * so long as it's worth less. Never gear: tools, weapons, armour, food, totems, pearls, potions,
+	 * rockets, shulker boxes, nor the slot in your hand. -1 if there's none.
+	 */
+	private int worstTrash(int worth) {
+		Inventory inventory = mc.player.getInventory();
+		int worst = -1, worstScore = Integer.MAX_VALUE;
+		for (int slot = 0; slot < Inventory.INVENTORY_SIZE; slot++) {
+			if (slot == inventory.getSelectedSlot()) continue;
+			ItemStack stack = inventory.getItem(slot);
+			if (stack.isEmpty()) continue;
+			boolean junk = isJunk(stack);
+			if (!junk && (kept(stack) || value(stack) > trashValue.get())) continue;
+			int score = junk ? Integer.MIN_VALUE / 2 : value(stack);
+			if (score >= worth || score >= worstScore) continue;
+			worst = slot;
+			worstScore = score;
+		}
+		return worst;
+	}
+
+	/** Never thrown out as trash, whatever it's worth. */
+	private static boolean kept(ItemStack stack) {
+		String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
+		return stack.isDamageableItem() || stack.has(DataComponents.FOOD) || stack.has(DataComponents.POTION_CONTENTS)
+			|| skipped(stack) || id.endsWith("shulker_box")
+			|| stack.is(Items.ENDER_PEARL) || stack.is(Items.FIREWORK_ROCKET) || stack.is(Items.WIND_CHARGE) || stack.is(Items.END_CRYSTAL)
+			|| stack.is(Items.OBSIDIAN) || stack.is(Items.RESPAWN_ANCHOR) || stack.is(Items.GLOWSTONE) || stack.is(Items.EXPERIENCE_BOTTLE)
+			|| stack.is(Items.COBWEB);
+	}
+
+	/** Whether there's trash to throw out for loot, so a container is worth opening with a full inventory. */
+	private boolean hasTrash() {
+		return dropTrash.get() && worstTrash(Integer.MAX_VALUE) >= 0;
+	}
+
+	// ---------------------------------------------------------------- memory
+
+	/**
+	 * Keeps the looted and spawner lists: switches them with the server or dimension, forgets old
+	 * containers and ones that are gone, marks containers anyone else has open, and saves now and then.
+	 */
+	private void tickMemory() {
+		String key = worldKey();
+		if (key == null) return;
+		if (!key.equals(currentKey)) {
+			saveFiles();
+			currentKey = key;
+			looted.clear();
+			spawners.clear();
+			for (Map.Entry<String, Long> e : savedContainers.getOrDefault(key, Map.of()).entrySet()) {
+				BlockPos pos = parsePos(e.getKey());
+				if (pos != null && e.getValue() != null) looted.put(pos, e.getValue());
+			}
+			for (Map.Entry<String, String> e : savedSpawners.getOrDefault(key, Map.of()).entrySet()) {
+				BlockPos pos = parsePos(e.getKey());
+				if (pos != null && e.getValue() != null) spawners.put(pos, e.getValue());
+			}
+		}
+		if (++watchTimer >= WATCH_EVERY_TICKS) {
+			watchTimer = 0;
+			long now = System.currentTimeMillis();
+			long keep = (long) (forgetAfter.get() * 3_600_000L);
+			Iterator<Map.Entry<BlockPos, Long>> it = looted.entrySet().iterator();
+			while (it.hasNext()) {
+				Map.Entry<BlockPos, Long> e = it.next();
+				BlockPos pos = e.getKey();
+				boolean old = keep > 0 && now - e.getValue() > keep;
+				if (old || loaded(pos) && !isContainerBlock(mc.level.getBlockState(pos))) {
+					it.remove();
+					containersDirty = true;
+				}
+			}
+			if (spawners.keySet().removeIf(pos -> loaded(pos) && !mc.level.getBlockState(pos).is(Blocks.SPAWNER))) spawnersDirty = true;
+			if (markOthers.get()) watchOthers();
+		}
+		if ((containersDirty || spawnersDirty) && ++saveTimer >= 100) saveFiles();
+	}
+
+	private boolean loaded(BlockPos pos) {
+		return mc.level.getChunkSource().hasChunk(pos.getX() >> 4, pos.getZ() >> 4);
+	}
+
+	/** Marks every loaded container that's open right now: a barrel's open front, a chest or shulker's lid up. */
+	private void watchOthers() {
+		BlockPos mine = clickedPos;
+		boolean mineRecent = mine != null && System.currentTimeMillis() - clickedAt < OPEN_WINDOW_MILLIS * 3;
+		forBlockEntities(Math.min(mc.options.renderDistance().get(), 8), be -> {
+			if (!openNow(be)) return;
+			BlockPos pos = be.getBlockPos();
+			if (looted.containsKey(pos)) return;
+			markLooted(pos);
+			boolean byMe = mineRecent && (pos.equals(mine) || mc.player.containerMenu != mc.player.inventoryMenu && pos.distSqr(mine) <= 1);
+			if (logOthers.get() && !byMe) ChatUtil.info("Someone opened the " + be.getBlockState().getBlock().getName().getString().toLowerCase(Locale.ROOT) + " at " + ChatUtil.coords(pos) + ": marked as looted");
+		});
+	}
+
+	/** Whether a container is open right now, by anyone: how it looks from outside. */
+	private static boolean openNow(BlockEntity be) {
+		if (be instanceof BarrelBlockEntity) {
+			BlockState state = be.getBlockState();
+			return state.hasProperty(BarrelBlock.OPEN) && state.getValue(BarrelBlock.OPEN);
+		}
+		if (be instanceof ChestBlockEntity chest) return chest.getOpenNess(1f) > 0;
+		if (be instanceof ShulkerBoxBlockEntity shulker) return shulker.getProgress(1f) > 0;
+		return false;
+	}
+
+	private static boolean isContainerBlock(BlockState state) {
+		return state.getBlock() instanceof BarrelBlock || state.getBlock() instanceof ChestBlock || state.getBlock() instanceof ShulkerBoxBlock;
+	}
+
+	private String worldKey() {
+		String name = WaypointManager.currentWorld();
+		return name == null || name.isEmpty() || name.equals("unknown") ? null : name + "|" + mc.level.dimension().identifier();
+	}
+
+	private static BlockPos parsePos(String s) {
+		try {
+			String[] p = s.split(",");
+			return new BlockPos(Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2]));
+		} catch (Exception e) {
+			return null;
 		}
 	}
 
-	/** Empties a container this module opened, best items first at a human pace, then closes it. */
-	private void lootOpen(AbstractContainerMenu menu) {
-		if (opening == null || menu instanceof LocalMenu || !(menu instanceof ChestMenu || menu instanceof ShulkerBoxMenu)) return;
-		long now = System.currentTimeMillis();
-		if (now < nextClickAt) return;
-		int containerSlots = menu.slots.size() - 36;
-		Slot best = null;
-		int bestValue = Integer.MIN_VALUE;
-		for (int i = 0; i < containerSlots; i++) {
-			Slot slot = menu.slots.get(i);
-			if (!slot.hasItem() || skipped(slot.getItem())) continue;
-			int value = value(slot.getItem());
-			if (best == null || value > bestValue) {
-				best = slot;
-				bestValue = value;
-			}
+	private static String posKey(BlockPos p) {
+		return p.getX() + "," + p.getY() + "," + p.getZ();
+	}
+
+	private static Path file(String name) {
+		return FabricLoader.getInstance().getGameDir().resolve("femboyware").resolve(name);
+	}
+
+	private void loadFiles() {
+		// Containers Barrel Grab remembered carry over the first time
+		Path containersFile = file("lootdrop-containers.json");
+		Map<String, Map<String, Long>> loadedContainers = read(Files.exists(containersFile) ? containersFile : file("barrel-grab.json"), CONTAINERS_TYPE);
+		savedContainers = loadedContainers != null ? loadedContainers : new HashMap<>();
+		Map<String, Map<String, String>> loadedSpawners = read(file("lootdrop-spawners.json"), SPAWNERS_TYPE);
+		savedSpawners = loadedSpawners != null ? loadedSpawners : new HashMap<>();
+	}
+
+	private static <T> T read(Path path, Type type) {
+		if (!Files.exists(path)) return null;
+		try {
+			return GSON.fromJson(Files.readString(path), type);
+		} catch (Exception e) {
+			ChatUtil.info("Couldn't read Loot Drop's " + path.getFileName() + ".");
+			return null;
 		}
-		boolean full = mc.player.getInventory().getFreeSlot() < 0;
-		if (best == null || full) {
-			mc.player.closeContainer();
-			opening = null;
-			delay(actionDelay.get());
+	}
+
+	private void saveFiles() {
+		saveTimer = 0;
+		if (currentKey == null) {
+			containersDirty = spawnersDirty = false;
 			return;
 		}
-		mc.gameMode.handleInventoryMouseClick(menu.containerId, best.index, 0, ClickType.QUICK_MOVE, mc.player);
-		// A person's clicks are uneven: mostly near the delay, now and then a longer pause
-		double wait = clickDelay.get() * (0.75 + random.nextDouble() * 0.5) + (random.nextInt(8) == 0 ? 120 + random.nextInt(180) : 0);
-		nextClickAt = now + (long) wait;
+		if (containersDirty) {
+			containersDirty = false;
+			Map<String, Long> map = new LinkedHashMap<>();
+			looted.forEach((pos, time) -> map.put(posKey(pos), time));
+			if (map.isEmpty()) savedContainers.remove(currentKey);
+			else savedContainers.put(currentKey, map);
+			write(file("lootdrop-containers.json"), savedContainers, CONTAINERS_TYPE);
+		}
+		if (spawnersDirty) {
+			spawnersDirty = false;
+			Map<String, String> map = new LinkedHashMap<>();
+			spawners.forEach((pos, type) -> map.put(posKey(pos), type));
+			if (map.isEmpty()) savedSpawners.remove(currentKey);
+			else savedSpawners.put(currentKey, map);
+			write(file("lootdrop-spawners.json"), savedSpawners, SPAWNERS_TYPE);
+		}
+	}
+
+	private static void write(Path path, Object data, Type type) {
+		try {
+			Files.createDirectories(path.getParent());
+			Files.writeString(path, GSON.toJson(data, type));
+		} catch (IOException e) {
+			ChatUtil.info("Couldn't save Loot Drop's " + path.getFileName() + ".");
+		}
 	}
 
 	// ---------------------------------------------------------------- scanning
@@ -941,51 +1282,85 @@ public class LootDropModule extends Module {
 			if (entity instanceof ArmorStand stand && !stand.isMarker()) {
 				for (EquipmentSlot slot : STAND_SLOTS) {
 					ItemStack stack = stand.getItemBySlot(slot);
-					if (stack.isEmpty() || skipped(stack)) continue;
+					if (stack.isEmpty() || skipped(stack) || !wanted(stack)) continue;
 					// Hands can only be taken from a stand that shows its arms, and the off hand once the main is empty
 					if (slot.getType() == EquipmentSlot.Type.HAND && !stand.showArms()) continue;
 					if (slot == EquipmentSlot.OFFHAND && has(stand, EquipmentSlot.MAINHAND)) continue;
 					found.add(new Target(Kind.STAND, stand, slot, null, stack, value(stack)));
 				}
-			} else if (entity instanceof ItemFrame frame && !frame.getItem().isEmpty() && !skipped(frame.getItem())) {
+			} else if (entity instanceof ItemFrame frame && !frame.getItem().isEmpty() && !skipped(frame.getItem()) && wanted(frame.getItem())) {
 				found.add(new Target(Kind.FRAME, frame, null, null, frame.getItem(), value(frame.getItem())));
 			}
 		}
 		int spawnerValue = value(new ItemStack(Items.SPAWNER));
-		for (Beam beam : beams) {
-			if (!unbreakable.contains(beam.pos)) found.add(new Target(Kind.SPAWNER, null, null, beam.pos, ItemStack.EMPTY, spawnerValue));
+		Vec3 player = mc.player.position();
+		for (BlockPos pos : spawners.keySet()) {
+			if (unbreakable.contains(pos) || player.distanceToSqr(Vec3.atCenterOf(pos)) > 16 * 16 || !loaded(pos) || !mc.level.getBlockState(pos).is(Blocks.SPAWNER)) continue;
+			found.add(new Target(Kind.SPAWNER, null, null, pos, ItemStack.EMPTY, spawnerValue));
 		}
 		targets = found;
 	}
 
+	/** The Take settings: whether a stand's or frame's {@code stack} is wanted at all. */
+	private boolean wanted(ItemStack stack) {
+		String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
+		if (stack.is(Items.ELYTRA) || stack.is(Items.DRAGON_HEAD)) return takeElytra.get();
+		if (id.contains("netherite")) return takeNetherite.get();
+		if (stack.is(Items.PLAYER_HEAD) || stack.is(Items.ZOMBIE_HEAD) || stack.is(Items.SKELETON_SKULL) || stack.is(Items.WITHER_SKELETON_SKULL)
+			|| stack.is(Items.CREEPER_HEAD) || stack.is(Items.PIGLIN_HEAD)) return takeHeads.get();
+		return takeOther.get();
+	}
+
+	/**
+	 * Finds containers near enough to loot, remembers every spawner in render distance (each second,
+	 * with its mob once the client knows it), and picks the remembered spawners close enough to beam.
+	 */
 	private void scanBlocks() {
 		List<Container> foundContainers = new ArrayList<>();
-		List<Beam> foundBeams = new ArrayList<>();
 		Vec3 player = mc.player.position();
+		forBlockEntities(CONTAINER_RANGE / 16 + 1, be -> {
+			BlockPos pos = be.getBlockPos();
+			if (isLootContainer(be) && player.distanceToSqr(Vec3.atCenterOf(pos)) < CONTAINER_RANGE * CONTAINER_RANGE) {
+				foundContainers.add(new Container(pos, looted.containsKey(pos)));
+			}
+		});
+		containers = foundContainers;
+
+		if (++spawnerScanTimer >= SPAWNER_SCAN_TICKS) {
+			spawnerScanTimer = 0;
+			forBlockEntities(mc.options.renderDistance().get() + 1, be -> {
+				if (!(be instanceof SpawnerBlockEntity spawner)) return;
+				BlockPos pos = be.getBlockPos().immutable();
+				Entity mob = spawner.getSpawner().getOrCreateDisplayEntity(mc.level, pos);
+				String type = mob == null ? UNKNOWN : mob.getType().getDescription().getString();
+				String old = spawners.get(pos);
+				if (old == null || !type.equals(UNKNOWN) && !type.equals(old)) {
+					spawners.put(pos, type);
+					spawnersDirty = true;
+				}
+			});
+		}
+		List<Beam> foundBeams = new ArrayList<>();
 		double beamMax = beamRange.get();
-		int chunks = (int) Math.ceil(beamMax / 16) + 1;
+		for (Map.Entry<BlockPos, String> entry : spawners.entrySet()) {
+			BlockPos pos = entry.getKey();
+			double dx = pos.getX() + 0.5 - player.x, dz = pos.getZ() + 0.5 - player.z;
+			if (dx * dx + dz * dz > beamMax * beamMax) continue;
+			foundBeams.add(new Beam(pos, (entry.getValue().equals(UNKNOWN) ? "" : entry.getValue() + " ") + "Spawner", SPAWNER_COLOR));
+		}
+		beams = foundBeams;
+	}
+
+	/** Runs {@code action} on every block entity in loaded chunks up to {@code chunks} chunks away. */
+	private void forBlockEntities(int chunks, Consumer<BlockEntity> action) {
 		int cx = Mc.chunkX(mc.player.chunkPosition()), cz = Mc.chunkZ(mc.player.chunkPosition());
 		for (int dx = -chunks; dx <= chunks; dx++) {
 			for (int dz = -chunks; dz <= chunks; dz++) {
 				if (!mc.level.getChunkSource().hasChunk(cx + dx, cz + dz)) continue;
 				LevelChunk chunk = mc.level.getChunk(cx + dx, cz + dz);
-				for (BlockEntity be : chunk.getBlockEntities().values()) {
-					BlockPos pos = be.getBlockPos();
-					double distanceSq = player.distanceToSqr(Vec3.atCenterOf(pos));
-					if (be instanceof SpawnerBlockEntity spawner) {
-						if (distanceSq > beamMax * beamMax) continue;
-						Entity mob = spawner.getSpawner().getOrCreateDisplayEntity(mc.level, pos);
-						String name = mob == null ? "Empty" : mob.getType().getDescription().getString();
-						int color = SPAWNER_COLOR;
-						foundBeams.add(new Beam(pos, name + " Spawner", color));
-					} else if (isLootContainer(be) && distanceSq < 48 * 48) {
-						foundContainers.add(new Container(pos, looted.contains(pos)));
-					}
-				}
+				for (BlockEntity be : chunk.getBlockEntities().values()) action.accept(be);
 			}
 		}
-		containers = foundContainers;
-		beams = foundBeams;
 	}
 
 	static boolean isLootContainer(BlockEntity be) {
@@ -1000,21 +1375,26 @@ public class LootDropModule extends Module {
 		if (isJunk(stack)) return -10;
 		String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
 		int value;
-		// Elytra, the dragon head, netherite blocks, netherite armour, spawners, other netherite, maces,
-		// golden apples, mob heads, then the rest; tiers sit far enough apart that an enchantment never jumps one
+		// Elytra, the dragon head, netherite blocks, netherite armour, spawners, netherite ingots, other
+		// netherite, maces, ancient debris, gilded blackstone, golden apples, mob heads, then the rest; tiers sit far enough apart that an enchantment never jumps one
 		if (stack.is(Items.ELYTRA)) value = 140;
 		else if (stack.is(Items.DRAGON_HEAD)) value = 130;
 		else if (stack.is(Items.NETHERITE_BLOCK)) value = 128;
 		else if (id.startsWith("netherite_") && (id.endsWith("_helmet") || id.endsWith("_chestplate") || id.endsWith("_leggings") || id.endsWith("_boots"))) value = 120;
 		else if (stack.is(Items.SPAWNER) || stack.is(Items.TRIAL_SPAWNER)) value = 114;
+		else if (stack.is(Items.NETHERITE_INGOT)) value = 110;
 		else if (id.contains("netherite")) value = 108;
 		else if (stack.is(Items.MACE)) value = 102;
-		else if (stack.is(Items.ENCHANTED_GOLDEN_APPLE) || stack.is(Items.GOLDEN_APPLE)) value = 96;
+		else if (stack.is(Items.ANCIENT_DEBRIS)) value = 100;
+		else if (stack.is(Items.GILDED_BLACKSTONE)) value = 98;
+		else if (stack.is(Items.ENCHANTED_GOLDEN_APPLE)) value = 97;
+		else if (stack.is(Items.GOLDEN_APPLE)) value = 96;
 		else if (stack.is(Items.PLAYER_HEAD) || stack.is(Items.ZOMBIE_HEAD) || stack.is(Items.SKELETON_SKULL) || stack.is(Items.WITHER_SKELETON_SKULL)
 			|| stack.is(Items.CREEPER_HEAD) || stack.is(Items.PIGLIN_HEAD)) value = 90;
-		else if (stack.is(Items.NETHER_STAR) || stack.is(Items.BEACON) || stack.is(Items.DRAGON_EGG)) value = 85;
+		else if (stack.is(Items.NETHER_STAR)) value = 86;
+		else if (stack.is(Items.BEACON) || stack.is(Items.DRAGON_EGG)) value = 85;
 		else if (id.endsWith("shulker_box")) value = 80;
-		else if (stack.is(Items.ANCIENT_DEBRIS) || stack.is(Items.HEAVY_CORE)) value = 75;
+		else if (stack.is(Items.HEAVY_CORE)) value = 75;
 		else if (id.contains("diamond")) value = 60;
 		else if (stack.is(Items.ENCHANTED_BOOK) || stack.is(Items.END_CRYSTAL) || stack.is(Items.EXPERIENCE_BOTTLE)) value = 50;
 		else if (id.contains("emerald") || id.contains("gold")) value = 30;
@@ -1066,12 +1446,18 @@ public class LootDropModule extends Module {
 	public void onRender3D(Render3DEvent event) {
 		if (mc.player == null || mc.level == null) return;
 		if (spawnerBeams.get()) {
+			double top = mc.level.getMinY() + mc.level.getHeight();
+			Vec3 camera = event.camera().pos;
 			for (Beam beam : beams) {
-				RenderUtil.drawBeaconBeam(event, Vec3.atBottomCenterOf(beam.pos.above()), beam.color, BEAM_HEIGHT);
+				// Up to the top of the world, so a remembered one shows from far off
+				RenderUtil.drawBeaconBeam(event, Vec3.atBottomCenterOf(beam.pos.above()), beam.color, (float) Math.max(1, top - beam.pos.getY() - 1));
 				Vec3 center = Vec3.atCenterOf(beam.pos);
 				RenderUtil.drawBox(event, new AABB(beam.pos), (beam.color & 0x00FFFFFF) | 0x30000000, beam.color, 1.5f, true);
 				int distance = (int) Math.round(mc.player.position().distanceTo(center));
-				RenderUtil.drawText(event, beam.label + "  " + distance + "m", center.add(0, 1.1, 0), beam.color | 0xFF000000, 0.5f);
+				Vec3 label = center.add(0, 1.1, 0);
+				// Kept the same size on screen at any distance, like a nametag
+				float scale = (float) (0.5 * Math.max(1.0, camera.distanceTo(label) / 6.0));
+				RenderUtil.drawText(event, beam.label + "  " + distance + "m", label, beam.color | 0xFF000000, scale);
 			}
 		}
 
