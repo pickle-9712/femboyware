@@ -14,6 +14,7 @@ import dev.femboyware.util.MouseTurner;
 import dev.femboyware.util.TargetUtil;
 import java.util.Random;
 import java.util.function.Predicate;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.util.Mth;
@@ -26,10 +27,11 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Elytra mace, done the way a player does it: rockets up on the elytra, glides over the target,
- * swaps the chestplate back on (a right click, which ends the glide, since a mace only smashes when
- * you're not gliding), falls onto them with the mace out and smashes, then swaps the elytra back on,
- * opens it and goes again.
+ * Elytra mace, done the way a player does it: rockets up on the elytra, then rockets straight down
+ * at the target still gliding (steep enough that the whole drop counts as fall), swaps the chestplate
+ * back on (a right click, which ends the glide, since a mace only smashes when you're not gliding)
+ * timed so the glide ends as they come into reach, steers onto them through the air with WASD and
+ * smashes, then swaps the elytra back on, opens it and goes again.
  *
  * <p>With no elytra to fly (Auto) or in Wind Charge mode, it walks up to them instead, looks straight
  * down, throws a wind charge at its feet, switches to the mace on the way up and smashes on the way
@@ -43,7 +45,7 @@ import net.minecraft.world.phys.Vec3;
  * where the fall will land and lets go of the glide at the right moment.
  */
 public class ElytraMaceAuraModule extends Module {
-	private enum Stage { IDLE, TAKE_OFF, CLIMB, DROP, RECOVER, APPROACH, LAUNCH }
+	private enum Stage { IDLE, TAKE_OFF, CLIMB, DIVE, DROP, RECOVER, APPROACH, LAUNCH }
 
 	/** How it gets up: Auto flies the elytra when it can and uses wind charges when it can't. */
 	public enum Mode { AUTO, ELYTRA, WIND_CHARGE, WIND_ELYTRA }
@@ -61,6 +63,8 @@ public class ElytraMaceAuraModule extends Module {
 	private final BoolSetting rockets = add(new BoolSetting("Rockets", "Fire rockets to take off and climb (they need to be in your hotbar)", true));
 	private final BoolSetting packetDrop = add(new BoolSetting("Packet Drop", "With no chestplate in your hotbar, end the glide with a packet instead of a swap (less legit)", false));
 	private final BoolSetting catchFall = add(new BoolSetting("Catch Misses", "Open the elytra again when a dive misses, so you don't eat the fall", true));
+	private final BoolSetting airSteer = add(new BoolSetting("Air Steer", "Once the glide ends, steer through the air with WASD onto where they'll be when you come down, in case they move", true));
+	private final BoolSetting hitAssist = add(new BoolSetting("Hit Assist", "While falling: snappier aim that leads them when they move, and a hit counts with the crosshair just off their hitbox", true));
 	private final BoolSetting freeLook = add(new BoolSetting("Free Look", "While it flies, your mouse turns the camera instead of you, so moving it can't throw off the aim", true));
 	private final BoolSetting thirdPerson = add(new BoolSetting("Third Person", "Switch to third person while Free Look is on", true)).visibleWhen(freeLook::get);
 
@@ -74,6 +78,8 @@ public class ElytraMaceAuraModule extends Module {
 	private float aimYaw = Float.NaN, aimPitch;
 	private int wait, stageTicks, rocketCooldown, jumpTicks, jumpGap;
 	private boolean pressingJump, pressingForward;
+	/** Which of W, S, A, D we're holding down. */
+	private final boolean[] moving = new boolean[4];
 	private long lastFrame;
 	/** Smashes landed since it was turned on, and how far the last one fell. */
 	private int smashes;
@@ -83,9 +89,14 @@ public class ElytraMaceAuraModule extends Module {
 	/** This run goes up on a wind charge, not the elytra. */
 	private boolean windRun;
 	private boolean thrown;
+	/** This dive: rocket fired, chestplate swapped on, and the tick it was swapped. */
+	private boolean diveRocket, diveSwapped;
+	private int swapTicks;
+	/** Ticks from the chestplate swap until the glide actually ended last time (your ping, roughly). */
+	private int glideEndTicks = 2;
 
 	public ElytraMaceAuraModule() {
-		super("Elytra Mace Aura", "Semi-legit elytra mace: rockets up, glides over them, chestplate swap to drop, mace smash, elytra back on and again; or with no elytra, walks up and launches off wind charges", Category.LEGIT);
+		super("Elytra Mace Aura", "Semi-legit elytra mace: rockets up, rocket dives at them, chestplate swap to drop, steers onto them, mace smash, elytra back on and again; or with no elytra, walks up and launches off wind charges", Category.LEGIT);
 	}
 
 	@Override
@@ -112,8 +123,8 @@ public class ElytraMaceAuraModule extends Module {
 
 	private void letGo() {
 		if (pressingJump) KeyUtil.sync(mc.options.keyJump);
-		if (pressingForward) KeyUtil.sync(mc.options.keyUp);
-		pressingJump = pressingForward = false;
+		releaseMove();
+		pressingJump = false;
 	}
 
 	// ---------------------------------------------------------------- hands
@@ -186,10 +197,7 @@ public class ElytraMaceAuraModule extends Module {
 		if (rocketCooldown > 0) rocketCooldown--;
 		stageTicks++;
 		aimYaw = Float.NaN;
-		if (pressingForward && stage != Stage.DROP && stage != Stage.APPROACH) {
-			KeyUtil.sync(mc.options.keyUp);
-			pressingForward = false;
-		}
+		if (pressingForward && stage != Stage.DROP && stage != Stage.APPROACH) releaseMove();
 
 		pickTarget();
 		if (target == null) {
@@ -215,16 +223,14 @@ public class ElytraMaceAuraModule extends Module {
 			case LAUNCH -> launch();
 			case TAKE_OFF -> takeOff();
 			case CLIMB -> climb();
+			case DIVE -> dive();
 			case DROP -> drop();
 			case RECOVER -> recover();
 		}
 	}
 
 	private void go(Stage next) {
-		if (pressingForward) {
-			KeyUtil.sync(mc.options.keyUp);
-			pressingForward = false;
-		}
+		if (pressingForward) releaseMove();
 		stage = next;
 		stageTicks = 0;
 	}
@@ -234,7 +240,7 @@ public class ElytraMaceAuraModule extends Module {
 		Player now = TargetUtil.closestPlayer(range.get());
 		// Keep the one we're diving on while they're still valid
 		if (target != null && target.isAlive() && !target.isRemoved() && target.distanceTo(mc.player) <= range.get() + 16
-			&& (stage == Stage.DROP || stage == Stage.CLIMB || stage == Stage.LAUNCH)) now = target;
+			&& (stage == Stage.DROP || stage == Stage.CLIMB || stage == Stage.DIVE || stage == Stage.LAUNCH)) now = target;
 		if (now != target) targetLast = null;
 		target = now;
 		if (target == null) return;
@@ -256,10 +262,63 @@ public class ElytraMaceAuraModule extends Module {
 	}
 
 	private void pressForward(boolean forward) {
-		if (forward == pressingForward) return;
-		mc.options.keyUp.setDown(forward);
-		pressingForward = forward;
-		if (!forward) KeyUtil.sync(mc.options.keyUp);
+		steer(forward ? 1 : 0, 0);
+	}
+
+	private KeyMapping[] moveKeys() {
+		return new KeyMapping[] {mc.options.keyUp, mc.options.keyDown, mc.options.keyLeft, mc.options.keyRight};
+	}
+
+	/** Holds W or S ({@code forward} 1 or -1) and A or D ({@code strafe} 1 left, -1 right), real key presses. */
+	private void steer(int forward, int strafe) {
+		boolean[] want = {forward > 0, forward < 0, strafe > 0, strafe < 0};
+		KeyMapping[] keys = moveKeys();
+		boolean any = false;
+		for (int i = 0; i < 4; i++) {
+			if (want[i] != moving[i]) {
+				keys[i].setDown(want[i]);
+				moving[i] = want[i];
+				if (!want[i]) KeyUtil.sync(keys[i]);
+			}
+			any |= want[i];
+		}
+		pressingForward = any;
+	}
+
+	private void releaseMove() {
+		KeyMapping[] keys = moveKeys();
+		for (int i = 0; i < 4; i++) {
+			if (moving[i]) KeyUtil.sync(keys[i]);
+			moving[i] = false;
+		}
+		pressingForward = false;
+	}
+
+	/**
+	 * WASD towards a spot, from where the head faces: keys for whichever of the eight directions is
+	 * closest, nothing once you're on it.
+	 */
+	private void steerTowards(double dx, double dz, double deadZone) {
+		double length = Math.hypot(dx, dz);
+		if (length < deadZone) {
+			steer(0, 0);
+			return;
+		}
+		double yaw = Math.toRadians(mc.player.getYRot());
+		double ahead = (-Math.sin(yaw) * dx + Math.cos(yaw) * dz) / length;
+		double left = (Math.cos(yaw) * dx + Math.sin(yaw) * dz) / length;
+		steer(ahead > 0.38 ? 1 : ahead < -0.38 ? -1 : 0, left > 0.38 ? 1 : left < -0.38 ? -1 : 0);
+	}
+
+	/** Ticks of falling (from now) until your eyes are down at the top of their head, at most 30. */
+	private int ticksToHead() {
+		double y = mc.player.getEyeY(), vy = mc.player.getDeltaMovement().y, top = target.getBoundingBox().maxY;
+		for (int t = 1; t <= 30; t++) {
+			vy = (vy - 0.08) * 0.98;
+			y += vy;
+			if (y <= top + 0.5) return t;
+		}
+		return 30;
 	}
 
 	/** Wind charge run: walk up to them (hopping anything in the way), wind charge in hand once close. */
@@ -358,10 +417,10 @@ public class ElytraMaceAuraModule extends Module {
 				rocketCooldown = 25;
 			}
 		}
-		// High enough: let go once the fall from here lands on them
-		if (above >= climbTo - 1 && landsOn(velocity)) {
-			plannedFall = above;
-			go(Stage.DROP);
+		// High enough and close enough to come down on them steeply: dive
+		if (above >= climbTo - 1 && flat <= above * 1.1) {
+			diveRocket = diveSwapped = false;
+			go(Stage.DIVE);
 		}
 	}
 
@@ -379,27 +438,81 @@ public class ElytraMaceAuraModule extends Module {
 	}
 
 	/**
-	 * Whether letting go of the glide now would bring you down onto them: the fall worked out tick by
-	 * tick (gravity, air drag) against where they'll be by then.
+	 * Rockets straight down at them still gliding (a dive this steep keeps the fall distance counting,
+	 * so the whole drop goes into the smash), and swaps the chestplate on just in time for the glide
+	 * to end as they come into reach: then the mace is already out and the hit lands at full speed.
 	 */
-	private boolean landsOn(Vec3 velocity) {
-		double x = mc.player.getX(), y = mc.player.getY(), z = mc.player.getZ();
-		double vx = velocity.x, vy = velocity.y, vz = velocity.z;
-		double top = target.getBoundingBox().maxY;
-		for (int t = 1; t < 120; t++) {
-			vy = (vy - 0.08) * 0.98;
-			vx *= 0.91;
-			vz *= 0.91;
-			x += vx;
-			y += vy;
-			z += vz;
-			// The eyes reach their head: in smashing range
-			if (y + mc.player.getEyeHeight() <= top + 1.5) {
-				Vec3 then = target.position().add(targetVelocity.scale(t));
-				return Math.hypot(then.x - x, then.z - z) < 1.6;
+	private void dive() {
+		if (!mc.player.isFallFlying()) {
+			if (diveSwapped) glideEndTicks = Mth.clamp(swapTicks, 1, 6);
+			plannedFall = Math.max(mc.player.fallDistance, MaceDamage.MIN_FALL + 1);
+			go(Stage.DROP);
+			drop();
+			return;
+		}
+		if (diveSwapped) swapTicks++;
+		AABB box = target.getBoundingBox();
+		Vec3 eye = mc.player.getEyePosition();
+		lookAt(new Vec3(target.getX(), box.minY + box.getYsize() * 0.6, target.getZ()));
+		double above = mc.player.getY() - target.getY();
+		Vec3 to = target.position().subtract(mc.player.position());
+		Vec3 v = mc.player.getDeltaMovement();
+		boolean passed = v.x * to.x + v.z * to.z < 0 && Math.hypot(to.x, to.z) > 3;
+		if (!diveSwapped && (above < 2.5 || passed || stageTicks > 80)) {
+			// Too low or gone past without committing: pull up and come round again
+			go(Stage.CLIMB);
+			return;
+		}
+		if (wait > 0) return;
+		// Rocket first, for the speed down
+		if (!diveRocket && rockets.get() && stageTicks < 12) {
+			int rocket = hotbar(s -> s.is(Items.FIREWORK_ROCKET));
+			if (rocket >= 0) {
+				if (hold(rocket)) {
+					rightClick();
+					diveRocket = true;
+				}
+				return;
 			}
 		}
-		return false;
+		if (diveSwapped) {
+			// Mace out while the glide winds down, so the hit can land the tick it ends
+			hold(MaceDamage.bestMace(mc.player, target, Math.max(above, MaceDamage.MIN_FALL + 1)));
+			return;
+		}
+		int plate = hotbar(ElytraMaceAuraModule::chestplate);
+		if (plate < 0 && !packetDrop.get()) {
+			// Nothing to end the glide with
+			go(Stage.CLIMB);
+			return;
+		}
+		if (plate >= 0 && !hold(plate)) return;
+		int reachIn = ticksToReach();
+		if (reachIn < 0 || reachIn > glideEndTicks + 1) return;
+		if (plate >= 0) rightClick();
+		else {
+			mc.getConnection().send(new ServerboundPlayerCommandPacket(mc.player, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
+			mc.player.stopFallFlying();
+		}
+		diveSwapped = true;
+		swapTicks = 0;
+	}
+
+	/**
+	 * Ticks until they're in reach on this line: still gliding straight for as long as the glide takes
+	 * to end, then falling free. -1 if it doesn't get there soon.
+	 */
+	private int ticksToReach() {
+		Vec3 p = mc.player.getEyePosition();
+		Vec3 v = mc.player.getDeltaMovement();
+		AABB box = target.getBoundingBox();
+		double reach = mc.player.entityInteractionRange() - 0.3;
+		for (int t = 1; t <= 14; t++) {
+			if (t > glideEndTicks) v = new Vec3(v.x * 0.91, (v.y - 0.08) * 0.98, v.z * 0.91);
+			p = p.add(v);
+			if (box.move(targetVelocity.scale(t)).distanceToSqr(p) <= reach * reach) return t;
+		}
+		return -1;
 	}
 
 	/** Chestplate on (ending the glide), mace out, drift onto them, smash. */
@@ -423,14 +536,24 @@ public class ElytraMaceAuraModule extends Module {
 			}
 			return;
 		}
-		// Falling: mace out, eyes on them, drifting over with W
+		// Falling: mace out, eyes on them, steering onto them
 		int mace = MaceDamage.bestMace(mc.player, target, Math.max(plannedFall, MaceDamage.MIN_FALL + 1));
 		if (wait == 0) hold(mace);
 		AABB box = target.getBoundingBox();
 		Vec3 eye = mc.player.getEyePosition();
-		lookAt(new Vec3(Mth.clamp(eye.x, box.minX + 0.15, box.maxX - 0.15), Mth.clamp(eye.y, box.minY + 0.3, box.maxY - 0.2), Mth.clamp(eye.z, box.minZ + 0.15, box.maxZ - 0.15)));
-		double flat = Math.hypot(target.getX() - mc.player.getX(), target.getZ() - mc.player.getZ());
-		pressForward(flat > 0.6);
+		int toHead = ticksToHead();
+		// Aim where they'll be in a moment, not where they were
+		AABB aimBox = hitAssist.get() ? box.move(targetVelocity.scale(Math.min(toHead, 3))) : box;
+		lookAt(new Vec3(Mth.clamp(eye.x, aimBox.minX + 0.15, aimBox.maxX - 0.15), Mth.clamp(eye.y, aimBox.minY + 0.3, aimBox.maxY - 0.2), Mth.clamp(eye.z, aimBox.minZ + 0.15, aimBox.maxZ - 0.15)));
+		if (airSteer.get()) {
+			// Where they'll be when we're down at their head, against where our own drift takes us by then
+			Vec3 them = target.position().add(targetVelocity.scale(toHead));
+			Vec3 v = mc.player.getDeltaMovement();
+			double coast = (1 - Math.pow(0.91, toHead)) / 0.09;
+			steerTowards(them.x - (mc.player.getX() + v.x * coast), them.z - (mc.player.getZ() + v.z * coast), 0.35);
+		} else {
+			pressForward(Math.hypot(target.getX() - mc.player.getX(), target.getZ() - mc.player.getZ()) > 0.6);
+		}
 		if (smash()) {
 			go(Stage.RECOVER);
 			return;
@@ -447,7 +570,8 @@ public class ElytraMaceAuraModule extends Module {
 		AABB box = target.getBoundingBox();
 		if (box.distanceToSqr(eye) > reach * reach) return false;
 		Vec3 end = eye.add(mc.player.getViewVector(1).scale(reach));
-		if (mc.crosshairPickEntity != target && box.clip(eye, end).isEmpty() && !box.contains(eye)) return false;
+		AABB aimed = hitAssist.get() ? box.inflate(0.3) : box;
+		if (mc.crosshairPickEntity != target && aimed.clip(eye, end).isEmpty() && !aimed.contains(eye)) return false;
 		if (windRun && moreFallComing(eye, box, reach)) return false;
 		lastSmashFall = mc.player.fallDistance;
 		smashes++;
@@ -486,7 +610,7 @@ public class ElytraMaceAuraModule extends Module {
 			go(Stage.IDLE);
 			return;
 		}
-		lookAtTargetFlat(-30);
+		if (target != null) lookAtTargetFlat(-30);
 		if (!elytraOn()) return;
 		if (canPressJump() && wait == 0) pressJump(true);
 	}
@@ -516,7 +640,7 @@ public class ElytraMaceAuraModule extends Module {
 		float yawDelta = Mth.wrapDegrees(aimYaw - mc.player.getYRot());
 		float pitchDelta = Mth.clamp(aimPitch, -90, 90) - mc.player.getXRot();
 		// Faster while dropping: the crosshair has to be on them for the moment they're in reach
-		float follow = 1 - (float) Math.exp(-aimSpeed.get() * (stage == Stage.DROP ? 2.2 : 1) * seconds);
+		float follow = 1 - (float) Math.exp(-aimSpeed.get() * (stage == Stage.DROP || stage == Stage.DIVE ? hitAssist.get() ? 3.5 : 2.2 : 1) * seconds);
 		float wobble = 0.85f + random.nextFloat() * 0.3f;
 		mouse.turn(yawDelta * follow * wobble, pitchDelta * follow * wobble);
 	}
