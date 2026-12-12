@@ -407,14 +407,22 @@ public class ElytraMaceAuraModule extends Module {
 		double speed = velocity.length();
 		double climbTo = climbHeight();
 		boolean high = above >= climbTo;
-		// Climbing steep while low, levelling off up there, slowing down (nose up a touch) once close
-		float pitch = !high ? -38 : flat < 20 ? -6 : 2;
-		lookAtTargetFlat(pitch);
-		if (rockets.get() && wait == 0 && rocketCooldown == 0 && (!high && speed < 1.6 || high && speed < 0.55 && flat > 12)) {
+		boolean overThem = !high && flat < 16;
+		if (overThem) {
+			// Low and close (right after a hit): straight up on rockets. Steering at them from here
+			// just circles them low, turning round every time it passes over
+			lookAtTargetFlat(-72);
+			if (flat < 4) aimYaw = mc.player.getYRot();
+		} else {
+			// Climbing steep while low, levelling off up there, slowing down (nose up a touch) once close
+			lookAtTargetFlat(!high ? -38 : flat < 20 ? -6 : 2);
+		}
+		boolean slow = overThem ? speed < 1.2 || velocity.y < 0.6 : speed < 1.6;
+		if (rockets.get() && wait == 0 && rocketCooldown == 0 && (!high && slow || high && speed < 0.55 && flat > 12)) {
 			int rocket = hotbar(s -> s.is(Items.FIREWORK_ROCKET));
 			if (rocket >= 0 && hold(rocket)) {
 				rightClick();
-				rocketCooldown = 25;
+				rocketCooldown = overThem ? 12 : 25;
 			}
 		}
 		// High enough and close enough to come down on them steeply: dive
@@ -457,7 +465,7 @@ public class ElytraMaceAuraModule extends Module {
 		double above = mc.player.getY() - target.getY();
 		Vec3 to = target.position().subtract(mc.player.position());
 		Vec3 v = mc.player.getDeltaMovement();
-		boolean passed = v.x * to.x + v.z * to.z < 0 && Math.hypot(to.x, to.z) > 3;
+		boolean passed = v.y < 0 && v.x * to.x + v.z * to.z < 0 && Math.hypot(to.x, to.z) > 3;
 		if (!diveSwapped && (above < 2.5 || passed || stageTicks > 80)) {
 			// Too low or gone past without committing: pull up and come round again
 			go(Stage.CLIMB);
