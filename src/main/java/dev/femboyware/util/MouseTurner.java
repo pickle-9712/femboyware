@@ -27,6 +27,6 @@ public final class MouseTurner {
 		long pitchCounts = Math.round(pitchStep / degreesPerCount);
 		yawCarry = yawStep - yawCounts * degreesPerCount;
 		pitchCarry = pitchStep - pitchCounts * degreesPerCount;
-		if (yawCounts != 0 || pitchCounts != 0) mc.player.turn(yawCounts * perCount, pitchCounts * perCount);
+		if (yawCounts != 0 || pitchCounts != 0) FreeLook.turnHead(yawCounts * perCount, pitchCounts * perCount);
 	}
 }

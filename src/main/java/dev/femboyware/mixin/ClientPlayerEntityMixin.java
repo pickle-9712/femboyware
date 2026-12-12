@@ -37,6 +37,7 @@ public class ClientPlayerEntityMixin {
 	private void femboyware$fixMovementInput(CallbackInfo ci) {
 		FemboyWare.getModules().onInput();
 		if (dev.femboyware.util.FreeLook.active()) {
+			if (!dev.femboyware.util.FreeLook.remapKeys()) return;
 			// Real Look: the head faces the build, WASD still walks where the camera points
 			LocalPlayer self = (LocalPlayer) (Object) this;
 			MoveFix.fixInput(self, dev.femboyware.util.FreeLook.yaw(), self.getYRot());

@@ -71,7 +71,7 @@ public class EntityMixin {
 	/** Free Look and Free Cam take the mouse instead of the player. */
 	@Inject(method = "turn", at = @At("HEAD"), cancellable = true)
 	private void femboyware$freeLook(double cursorDeltaX, double cursorDeltaY, CallbackInfo ci) {
-		if (!isLocalPlayer()) return;
+		if (!isLocalPlayer() || dev.femboyware.util.FreeLook.turningHead()) return;
 		FreeCamModule freeCam = FemboyWare.getModules().get(FreeCamModule.class);
 		if (freeCam.isEnabled()) {
 			freeCam.changeLook(cursorDeltaX, cursorDeltaY);

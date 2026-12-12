@@ -422,6 +422,7 @@ public class ModuleManager {
 		register(new HoleEspModule());
 		register(new LogoutSpotsModule());
 		register(new NametagsModule());
+		register(new dev.femboyware.module.render.MaceDamageModule());
 		register(new StorageEspModule());
 		register(new TracersModule());
 		register(new dev.femboyware.module.render.XRayModule());

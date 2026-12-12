@@ -6,7 +6,9 @@ import dev.femboyware.setting.BoolSetting;
 import dev.femboyware.setting.NumberSetting;
 import dev.femboyware.util.InventoryUtil;
 import dev.femboyware.util.KeyUtil;
+import dev.femboyware.util.MaceDamage;
 import dev.femboyware.util.Mc;
+import dev.femboyware.util.FreeLook;
 import dev.femboyware.util.MouseTurner;
 import dev.femboyware.util.TargetUtil;
 import java.util.Random;
@@ -37,12 +39,15 @@ public class ElytraMaceAuraModule extends Module {
 	private enum Stage { IDLE, TAKE_OFF, CLIMB, DROP, RECOVER }
 
 	private final NumberSetting range = add(new NumberSetting("Range", "How far away a target can be", 48, 8, 128, 1));
-	private final NumberSetting height = add(new NumberSetting("Height", "Blocks above them to climb to before diving: higher hits harder", 18, 6, 40, 1));
+	private final NumberSetting height = add(new NumberSetting("Height", "Blocks above them to climb to before diving (the most it climbs, with Kill Height on): higher hits harder", 18, 6, 40, 1));
+	private final BoolSetting killHeight = add(new BoolSetting("Kill Height", "Climb only as high as a no-crit smash needs to kill them (from their armor and health), never above Height", true));
 	private final NumberSetting aimSpeed = add(new NumberSetting("Aim Speed", "How quickly the camera turns", 8, 1, 20, 0.5));
 	private final NumberSetting actionDelay = add(new NumberSetting("Action Delay", "Ticks between switches, swaps and rockets, so it's never faster than hands", 1, 0, 5, 1));
 	private final BoolSetting rockets = add(new BoolSetting("Rockets", "Fire rockets to take off and climb (they need to be in your hotbar)", true));
 	private final BoolSetting packetDrop = add(new BoolSetting("Packet Drop", "With no chestplate in your hotbar, end the glide with a packet instead of a swap (less legit)", false));
 	private final BoolSetting catchFall = add(new BoolSetting("Catch Misses", "Open the elytra again when a dive misses, so you don't eat the fall", true));
+	private final BoolSetting freeLook = add(new BoolSetting("Free Look", "While it flies, your mouse turns the camera instead of you, so moving it can't throw off the aim", true));
+	private final BoolSetting thirdPerson = add(new BoolSetting("Third Person", "Switch to third person while Free Look is on", true)).visibleWhen(freeLook::get);
 
 	private final MouseTurner mouse = new MouseTurner();
 	private final Random random = new Random();
@@ -58,6 +63,8 @@ public class ElytraMaceAuraModule extends Module {
 	/** Smashes landed since it was turned on, and how far the last one fell. */
 	private int smashes;
 	private double lastSmashFall;
+	/** How far above them this dive was let go, for picking the mace. */
+	private double plannedFall;
 
 	public ElytraMaceAuraModule() {
 		super("Elytra Mace Aura", "Semi-legit elytra mace: rockets up, glides over them, chestplate swap to drop, mace smash, elytra back on and again", Category.LEGIT);
@@ -148,6 +155,12 @@ public class ElytraMaceAuraModule extends Module {
 	@Override
 	public void onTick() {
 		if (mc.player == null || mc.level == null) return;
+		step();
+		// Flying a run: the head is the aura's, the mouse moves a camera of your own
+		if (freeLook.get() && stage != Stage.IDLE) FreeLook.hold(thirdPerson.get(), true);
+	}
+
+	private void step() {
 		// A press is held one tick, then let go for a tick, so the next press counts as new
 		if (pressingJump && ++jumpTicks >= 1) pressJump(false);
 		else if (jumpGap > 0) jumpGap--;
@@ -241,7 +254,8 @@ public class ElytraMaceAuraModule extends Module {
 		double above = me.y - them.y, flat = Math.hypot(them.x - me.x, them.z - me.z);
 		Vec3 velocity = mc.player.getDeltaMovement();
 		double speed = velocity.length();
-		boolean high = above >= height.get();
+		double climbTo = climbHeight();
+		boolean high = above >= climbTo;
 		// Climbing steep while low, levelling off up there, slowing down (nose up a touch) once close
 		float pitch = !high ? -38 : flat < 20 ? -6 : 2;
 		lookAtTargetFlat(pitch);
@@ -253,7 +267,23 @@ public class ElytraMaceAuraModule extends Module {
 			}
 		}
 		// High enough: let go once the fall from here lands on them
-		if (above >= height.get() - 1 && landsOn(velocity)) go(Stage.DROP);
+		if (above >= climbTo - 1 && landsOn(velocity)) {
+			plannedFall = above;
+			go(Stage.DROP);
+		}
+	}
+
+	/**
+	 * How far above them to climb: Height, or with Kill Height just what kills them plus a few blocks
+	 * (the hit lands a little before the full drop), worked out without a crit to be safe.
+	 */
+	private double climbHeight() {
+		if (!killHeight.get()) return height.get();
+		int mace = MaceDamage.bestMace(mc.player, target, height.get());
+		if (mace < 0) return height.get();
+		double fall = MaceDamage.fallToKill(mc.player, target, mc.player.getInventory().getItem(mace), false, height.get());
+		if (Double.isNaN(fall)) return height.get();
+		return Mth.clamp(Math.ceil(fall) + 4, 8, height.get());
 	}
 
 	/**
@@ -302,7 +332,7 @@ public class ElytraMaceAuraModule extends Module {
 			return;
 		}
 		// Falling: mace out, eyes on them, drifting over with W
-		int mace = hotbar(s -> s.is(Items.MACE));
+		int mace = MaceDamage.bestMace(mc.player, target, Math.max(plannedFall, MaceDamage.MIN_FALL + 1));
 		if (wait == 0) hold(mace);
 		AABB box = target.getBoundingBox();
 		Vec3 eye = mc.player.getEyePosition();

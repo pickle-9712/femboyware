@@ -17,7 +17,7 @@ public final class FreeLook {
 	private static final int RETURN_PRIORITY = -1000;
 	private static final float RETURN_SPEED = 40f;
 
-	private static boolean active, held, returning;
+	private static boolean active, held, returning, keysFollowHead, turningHead;
 	private static float yaw, pitch;
 	private static CameraType previousCamera;
 
@@ -30,7 +30,16 @@ public final class FreeLook {
 	 * @param thirdPerson switch to third person while it lasts
 	 */
 	public static void hold(boolean thirdPerson) {
+		hold(thirdPerson, false);
+	}
+
+	/**
+	 * @param keysFollowHead WASD moves the way the head faces, not the camera (for a module that
+	 *                       presses the keys itself, like Elytra Mace Aura's drift onto its target)
+	 */
+	public static void hold(boolean thirdPerson, boolean keysFollowHead) {
 		if (mc.player == null) return;
+		FreeLook.keysFollowHead = keysFollowHead;
 		if (!active) {
 			active = true;
 			yaw = mc.player.getYRot();
@@ -58,7 +67,10 @@ public final class FreeLook {
 			end();
 			return;
 		}
-		if (!held) returning = true;
+		if (!held) {
+			returning = true;
+			keysFollowHead = false;
+		}
 		held = false;
 		if (!returning) return;
 		Rotation camera = new Rotation(yaw, pitch);
@@ -74,13 +86,33 @@ public final class FreeLook {
 	}
 
 	private static void end() {
-		active = held = returning = false;
+		active = held = returning = keysFollowHead = false;
 		if (previousCamera != null) mc.options.setCameraType(previousCamera);
 		previousCamera = null;
 	}
 
 	public static boolean active() {
 		return active;
+	}
+
+	/** True while WASD should be remapped so it walks where the camera points. */
+	public static boolean remapKeys() {
+		return active && !keysFollowHead;
+	}
+
+	/** Turns the player's real head by mouse counts, even while free look has the mouse. */
+	public static void turnHead(double cursorDeltaX, double cursorDeltaY) {
+		turningHead = true;
+		try {
+			mc.player.turn(cursorDeltaX, cursorDeltaY);
+		} finally {
+			turningHead = false;
+		}
+	}
+
+	/** True inside {@link #turnHead}: that turn is the module's, not the mouse's. */
+	public static boolean turningHead() {
+		return turningHead;
 	}
 
 	/** Mouse movement, in the units vanilla uses for {@code Entity.turn}. */
