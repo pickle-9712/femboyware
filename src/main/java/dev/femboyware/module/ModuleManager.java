@@ -236,6 +236,7 @@ public class ModuleManager {
 		register(new AuraModule());
 		register(new TpAuraModule());
 		register(new LegitAuraModule());
+		register(new dev.femboyware.module.combat.ElytraMaceAuraModule());
 		register(new dev.femboyware.module.combat.BacktrackModule());
 		register(new LegitCrystalModule());
 		register(new dev.femboyware.module.combat.HitCrystalModule());
