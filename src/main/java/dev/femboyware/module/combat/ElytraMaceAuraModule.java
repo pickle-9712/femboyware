@@ -1,5 +1,6 @@
 package dev.femboyware.module.combat;
 
+import dev.femboyware.FemboyWare;
 import dev.femboyware.module.Category;
 import dev.femboyware.module.Module;
 import dev.femboyware.setting.BoolSetting;
@@ -19,7 +20,6 @@ import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.player.Player;
@@ -65,7 +65,7 @@ public class ElytraMaceAuraModule extends Module {
 	private final BoolSetting rockets = add(new BoolSetting("Rockets", "Fire rockets to take off and climb (they need to be in your hotbar)", true));
 	private final BoolSetting packetDrop = add(new BoolSetting("Packet Drop", "With no chestplate in your hotbar, end the glide with a packet instead of a swap (less legit)", false));
 	private final BoolSetting catchFall = add(new BoolSetting("Catch Misses", "Open the elytra again when a dive misses, so you don't eat the fall", true));
-	private final BoolSetting crystalAbort = add(new BoolSetting("Crystal Abort", "Fly back up instead of diving when there's an end crystal by them, and wait up there until it's gone", true));
+	private final BoolSetting crystalAbort = add(new BoolSetting("Crystal Abort", "Don't start a dive while an end crystal has been sitting by them (half a second or more: ones they place and blow straight away don't count), and pull up if one shows up while still high; once you're committed (chestplate going on, or 8 blocks off) the hit goes ahead", true));
 	private final NumberSetting crystalRange = add(new NumberSetting("Crystal Range", "How close to them a crystal has to be to call the dive off", 6, 2, 12, 0.5)).visibleWhen(crystalAbort::get);
 	private final BoolSetting airSteer = add(new BoolSetting("Air Steer", "Once the glide ends, steer through the air with WASD onto where they'll be when you come down, in case they move", true));
 	private final BoolSetting hitAssist = add(new BoolSetting("Hit Assist", "While falling: snappier aim that leads them when they move, and a hit counts with the crosshair just off their hitbox", true));
@@ -100,6 +100,14 @@ public class ElytraMaceAuraModule extends Module {
 	private int glideEndTicks = 2;
 	/** Dives called off for a crystal since it was turned on. */
 	private int crystalAborts;
+	/** Below this far above them a dive is committed: a crystal no longer calls it off. */
+	private static final double CRYSTAL_COMMIT = 8;
+	/** How long a crystal has to have been there before it calls a dive off: half a second. */
+	private static final int STANDING_CRYSTAL_TICKS = 10;
+	/** After a hit: who, their health before it, and ticks until their health is logged again. */
+	private Player hitTarget;
+	private float hitHealth;
+	private int hitCheck;
 
 	public ElytraMaceAuraModule() {
 		super("Elytra Mace Aura", "Semi-legit elytra mace: rockets up, rocket dives at them, chestplate swap to drop, steers onto them, mace smash, elytra back on and again; or with no elytra, walks up and launches off wind charges", Category.LEGIT);
@@ -196,6 +204,10 @@ public class ElytraMaceAuraModule extends Module {
 	}
 
 	private void step() {
+		if (hitCheck > 0 && --hitCheck == 0 && hitTarget != null) {
+			float now = hitTarget.getHealth() + hitTarget.getAbsorptionAmount();
+			log("after the smash: their health " + fmt(now) + " (was " + fmt(hitHealth) + ")" + (hitTarget.isAlive() ? "" : ", dead"));
+		}
 		// A press is held one tick, then let go for a tick, so the next press counts as new
 		if (pressingJump && ++jumpTicks >= 1) pressJump(false);
 		else if (jumpGap > 0) jumpGap--;
@@ -237,6 +249,7 @@ public class ElytraMaceAuraModule extends Module {
 
 	private void go(Stage next) {
 		if (pressingForward) releaseMove();
+		if (next != stage) log(stage + " -> " + next);
 		stage = next;
 		stageTicks = 0;
 	}
@@ -473,10 +486,12 @@ public class ElytraMaceAuraModule extends Module {
 		Vec3 to = target.position().subtract(mc.player.position());
 		Vec3 v = mc.player.getDeltaMovement();
 		boolean passed = v.y < 0 && v.x * to.x + v.z * to.z < 0 && Math.hypot(to.x, to.z) > 3;
-		if (crystalByThem()) {
-			// A crystal by them: back up. Committed to the drop already: elytra back on and up
+		if (!diveSwapped && above > CRYSTAL_COMMIT && crystalByThem()) {
+			// A crystal by them while still well up: pull up and wait it out. Once the chestplate's
+			// going on (or this close) the hit goes ahead: pulling out right on top of them is worse
 			crystalAborts++;
-			go(diveSwapped ? Stage.RECOVER : Stage.CLIMB);
+			log("crystal by them, pulling up from " + fmt(above));
+			go(Stage.CLIMB);
 			return;
 		}
 		if (!diveSwapped && (above < 2.5 || passed || stageTicks > 80)) {
@@ -519,10 +534,15 @@ public class ElytraMaceAuraModule extends Module {
 		swapTicks = 0;
 	}
 
-	/** An end crystal within Crystal Range of them, with Crystal Abort on. */
+	/**
+	 * An end crystal that's been sitting within Crystal Range of them for a while, with Crystal Abort
+	 * on. A crystal PvPer has crystals going down and blowing up by them all the time; those last a few
+	 * ticks and counting them would call off every dive. One left standing is waiting for you to land.
+	 */
 	private boolean crystalByThem() {
 		if (!crystalAbort.get() || target == null) return false;
-		return !mc.level.getEntitiesOfClass(EndCrystal.class, target.getBoundingBox().inflate(crystalRange.get()), Entity::isAlive).isEmpty();
+		return !mc.level.getEntitiesOfClass(EndCrystal.class, target.getBoundingBox().inflate(crystalRange.get()),
+			crystal -> crystal.isAlive() && crystal.tickCount >= STANDING_CRYSTAL_TICKS).isEmpty();
 	}
 
 	/**
@@ -546,12 +566,6 @@ public class ElytraMaceAuraModule extends Module {
 	private void drop() {
 		if (mc.player.onGround() || stageTicks > 140) {
 			go(Stage.IDLE);
-			return;
-		}
-		if (!windRun && crystalByThem()) {
-			// Falling onto a crystal: elytra back on and up
-			crystalAborts++;
-			go(Stage.RECOVER);
 			return;
 		}
 		if (mc.player.isFallFlying()) {
@@ -592,7 +606,10 @@ public class ElytraMaceAuraModule extends Module {
 			return;
 		}
 		// Gone past their feet without a hit: missed
-		if (eye.y < box.minY - 0.5 && (windRun || catchFall.get() && mc.player.fallDistance > 3)) go(Stage.RECOVER);
+		if (eye.y < box.minY - 0.5 && (windRun || catchFall.get() && mc.player.fallDistance > 3)) {
+			log("missed: fell past them, fall " + fmt(mc.player.fallDistance) + ", holding " + mc.player.getMainHandItem().getItem());
+			go(Stage.RECOVER);
+		}
 	}
 
 	/** Hits them if the mace is out, a smash is on, and they're under the crosshair in reach. */
@@ -608,6 +625,11 @@ public class ElytraMaceAuraModule extends Module {
 		if (windRun && moreFallComing(eye, box, reach)) return false;
 		lastSmashFall = mc.player.fallDistance;
 		smashes++;
+		hitTarget = target;
+		hitHealth = target.getHealth() + target.getAbsorptionAmount();
+		hitCheck = 10;
+		log("smash: fall " + fmt(mc.player.fallDistance) + ", gliding " + mc.player.isFallFlying() + ", holding " + mc.player.getMainHandItem().getItem()
+			+ ", their health " + fmt(hitHealth) + ", reach " + fmt(Math.sqrt(box.distanceToSqr(eye))) + ", ping " + ping());
 		mc.gameMode.attack(mc.player, target);
 		mc.player.swing(InteractionHand.MAIN_HAND);
 		return true;
@@ -646,6 +668,24 @@ public class ElytraMaceAuraModule extends Module {
 		if (target != null) lookAtTargetFlat(-30);
 		if (!elytraOn()) return;
 		if (canPressJump() && wait == 0) pressJump(true);
+	}
+
+	// ---------------------------------------------------------------- log
+
+	/** A line in latest.log, so a run on a real server can be gone through afterwards. */
+	private void log(String what) {
+		Vec3 me = mc.player == null ? Vec3.ZERO : mc.player.position();
+		String where = target == null || mc.player == null ? "" : " [" + fmt(me.y - target.getY()) + " up, " + fmt(Math.hypot(target.getX() - me.x, target.getZ() - me.z)) + " out]";
+		FemboyWare.LOGGER.info("[Elytra Mace Aura] " + what + where);
+	}
+
+	private static String fmt(double value) {
+		return String.format(java.util.Locale.ROOT, "%.1f", value);
+	}
+
+	private int ping() {
+		var info = mc.getConnection() == null ? null : mc.getConnection().getPlayerInfo(mc.player.getUUID());
+		return info == null ? -1 : info.getLatency();
 	}
 
 	// ---------------------------------------------------------------- aiming
