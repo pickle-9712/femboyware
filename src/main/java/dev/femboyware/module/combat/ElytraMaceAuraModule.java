@@ -33,7 +33,9 @@ import net.minecraft.world.phys.Vec3;
  *
  * <p>With no elytra to fly (Auto) or in Wind Charge mode, it walks up to them instead, looks straight
  * down, throws a wind charge at its feet, switches to the mace on the way up and smashes on the way
- * down. A wind charge launch doesn't hurt you when you land back at the same height.
+ * down. A wind charge launch doesn't hurt you when you land back at the same height. Wind Elytra
+ * takes off the same way (a wind charge at its feet, much higher and quicker than a jump) and opens
+ * the elytra near the top, then flies the elytra run.
  *
  * <p>Semi-legit: the camera turns the way a mouse does, every switch is a real hotbar switch, every
  * swap and rocket a real right click, take-offs real jump presses, drifting onto them real W, and
@@ -44,12 +46,12 @@ public class ElytraMaceAuraModule extends Module {
 	private enum Stage { IDLE, TAKE_OFF, CLIMB, DROP, RECOVER, APPROACH, LAUNCH }
 
 	/** How it gets up: Auto flies the elytra when it can and uses wind charges when it can't. */
-	public enum Mode { AUTO, ELYTRA, WIND_CHARGE }
+	public enum Mode { AUTO, ELYTRA, WIND_CHARGE, WIND_ELYTRA }
 
 	/** About how far a wind charge at your feet throws you, for picking the mace. */
 	private static final double WIND_FALL = 7;
 
-	private final EnumSetting<Mode> mode = add(new EnumSetting<>("Mode", "Elytra flies up on rockets; Wind Charge walks up to them and launches off a wind charge at your feet; Auto flies the elytra when it can (one worn or in the hotbar, and rockets) and uses wind charges when it can't", Mode.AUTO));
+	private final EnumSetting<Mode> mode = add(new EnumSetting<>("Mode", "Elytra flies up on rockets; Wind Charge walks up to them and launches off a wind charge at your feet; Wind Elytra takes off on a wind charge at your feet and opens the elytra at the top, then flies the elytra run; Auto flies the elytra when it can (one worn or in the hotbar, and rockets) and uses wind charges when it can't", Mode.AUTO));
 	private final NumberSetting launchDistance = add(new NumberSetting("Launch Distance", "How close to walk up to them before the wind charge", 2, 0.5, 5, 0.5)).visibleWhen(() -> !mode.is(Mode.ELYTRA));
 	private final NumberSetting range = add(new NumberSetting("Range", "How far away a target can be", 48, 8, 128, 1));
 	private final NumberSetting height = add(new NumberSetting("Height", "Blocks above them to climb to before diving (the most it climbs, with Kill Height on): higher hits harder", 18, 6, 40, 1));
@@ -318,6 +320,14 @@ public class ElytraMaceAuraModule extends Module {
 		if (!elytraOn()) return;
 		lookAtTargetFlat(-55);
 		if (mc.player.onGround()) {
+			int charge = mode.is(Mode.WIND_ELYTRA) && stageTicks < 60 ? hotbar(s -> s.is(Items.WIND_CHARGE)) : -1;
+			if (charge >= 0) {
+				// Wind Elytra: straight down at your feet; the elytra opens near the top of the launch
+				lookAtTargetFlat(90);
+				if (wait > 0 || !hold(charge) || mc.player.getCooldowns().isOnCooldown(mc.player.getMainHandItem())) return;
+				if (mc.player.getXRot() >= 84) rightClick();
+				return;
+			}
 			if (canPressJump()) pressJump(true);
 			return;
 		}
