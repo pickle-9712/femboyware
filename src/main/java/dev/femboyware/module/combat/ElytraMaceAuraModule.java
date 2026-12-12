@@ -19,7 +19,9 @@ import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.boss.enderdragon.EndCrystal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -63,6 +65,8 @@ public class ElytraMaceAuraModule extends Module {
 	private final BoolSetting rockets = add(new BoolSetting("Rockets", "Fire rockets to take off and climb (they need to be in your hotbar)", true));
 	private final BoolSetting packetDrop = add(new BoolSetting("Packet Drop", "With no chestplate in your hotbar, end the glide with a packet instead of a swap (less legit)", false));
 	private final BoolSetting catchFall = add(new BoolSetting("Catch Misses", "Open the elytra again when a dive misses, so you don't eat the fall", true));
+	private final BoolSetting crystalAbort = add(new BoolSetting("Crystal Abort", "Fly back up instead of diving when there's an end crystal by them, and wait up there until it's gone", true));
+	private final NumberSetting crystalRange = add(new NumberSetting("Crystal Range", "How close to them a crystal has to be to call the dive off", 6, 2, 12, 0.5)).visibleWhen(crystalAbort::get);
 	private final BoolSetting airSteer = add(new BoolSetting("Air Steer", "Once the glide ends, steer through the air with WASD onto where they'll be when you come down, in case they move", true));
 	private final BoolSetting hitAssist = add(new BoolSetting("Hit Assist", "While falling: snappier aim that leads them when they move, and a hit counts with the crosshair just off their hitbox", true));
 	private final BoolSetting freeLook = add(new BoolSetting("Free Look", "While it flies, your mouse turns the camera instead of you, so moving it can't throw off the aim", true));
@@ -94,6 +98,8 @@ public class ElytraMaceAuraModule extends Module {
 	private int swapTicks;
 	/** Ticks from the chestplate swap until the glide actually ended last time (your ping, roughly). */
 	private int glideEndTicks = 2;
+	/** Dives called off for a crystal since it was turned on. */
+	private int crystalAborts;
 
 	public ElytraMaceAuraModule() {
 		super("Elytra Mace Aura", "Semi-legit elytra mace: rockets up, rocket dives at them, chestplate swap to drop, steers onto them, mace smash, elytra back on and again; or with no elytra, walks up and launches off wind charges", Category.LEGIT);
@@ -341,6 +347,7 @@ public class ElytraMaceAuraModule extends Module {
 			return;
 		}
 		pressForward(false);
+		if (crystalByThem()) return;
 		thrown = false;
 		go(Stage.LAUNCH);
 	}
@@ -425,8 +432,8 @@ public class ElytraMaceAuraModule extends Module {
 				rocketCooldown = overThem ? 12 : 25;
 			}
 		}
-		// High enough and close enough to come down on them steeply: dive
-		if (above >= climbTo - 1 && flat <= above * 1.1) {
+		// High enough and close enough to come down on them steeply: dive (not onto a crystal)
+		if (above >= climbTo - 1 && flat <= above * 1.1 && !crystalByThem()) {
 			diveRocket = diveSwapped = false;
 			go(Stage.DIVE);
 		}
@@ -466,6 +473,12 @@ public class ElytraMaceAuraModule extends Module {
 		Vec3 to = target.position().subtract(mc.player.position());
 		Vec3 v = mc.player.getDeltaMovement();
 		boolean passed = v.y < 0 && v.x * to.x + v.z * to.z < 0 && Math.hypot(to.x, to.z) > 3;
+		if (crystalByThem()) {
+			// A crystal by them: back up. Committed to the drop already: elytra back on and up
+			crystalAborts++;
+			go(diveSwapped ? Stage.RECOVER : Stage.CLIMB);
+			return;
+		}
 		if (!diveSwapped && (above < 2.5 || passed || stageTicks > 80)) {
 			// Too low or gone past without committing: pull up and come round again
 			go(Stage.CLIMB);
@@ -506,6 +519,12 @@ public class ElytraMaceAuraModule extends Module {
 		swapTicks = 0;
 	}
 
+	/** An end crystal within Crystal Range of them, with Crystal Abort on. */
+	private boolean crystalByThem() {
+		if (!crystalAbort.get() || target == null) return false;
+		return !mc.level.getEntitiesOfClass(EndCrystal.class, target.getBoundingBox().inflate(crystalRange.get()), Entity::isAlive).isEmpty();
+	}
+
 	/**
 	 * Ticks until they're in reach on this line: still gliding straight for as long as the glide takes
 	 * to end, then falling free. -1 if it doesn't get there soon.
@@ -527,6 +546,12 @@ public class ElytraMaceAuraModule extends Module {
 	private void drop() {
 		if (mc.player.onGround() || stageTicks > 140) {
 			go(Stage.IDLE);
+			return;
+		}
+		if (!windRun && crystalByThem()) {
+			// Falling onto a crystal: elytra back on and up
+			crystalAborts++;
+			go(Stage.RECOVER);
 			return;
 		}
 		if (mc.player.isFallFlying()) {
