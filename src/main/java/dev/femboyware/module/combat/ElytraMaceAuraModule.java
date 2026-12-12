@@ -3,6 +3,7 @@ package dev.femboyware.module.combat;
 import dev.femboyware.module.Category;
 import dev.femboyware.module.Module;
 import dev.femboyware.setting.BoolSetting;
+import dev.femboyware.setting.EnumSetting;
 import dev.femboyware.setting.NumberSetting;
 import dev.femboyware.util.InventoryUtil;
 import dev.femboyware.util.KeyUtil;
@@ -30,14 +31,26 @@ import net.minecraft.world.phys.Vec3;
  * you're not gliding), falls onto them with the mace out and smashes, then swaps the elytra back on,
  * opens it and goes again.
  *
+ * <p>With no elytra to fly (Auto) or in Wind Charge mode, it walks up to them instead, looks straight
+ * down, throws a wind charge at its feet, switches to the mace on the way up and smashes on the way
+ * down. A wind charge launch doesn't hurt you when you land back at the same height.
+ *
  * <p>Semi-legit: the camera turns the way a mouse does, every switch is a real hotbar switch, every
  * swap and rocket a real right click, take-offs real jump presses, drifting onto them real W, and
  * hits only land on whoever is under the crosshair in reach. What it adds is timing: it works out
  * where the fall will land and lets go of the glide at the right moment.
  */
 public class ElytraMaceAuraModule extends Module {
-	private enum Stage { IDLE, TAKE_OFF, CLIMB, DROP, RECOVER }
+	private enum Stage { IDLE, TAKE_OFF, CLIMB, DROP, RECOVER, APPROACH, LAUNCH }
 
+	/** How it gets up: Auto flies the elytra when it can and uses wind charges when it can't. */
+	public enum Mode { AUTO, ELYTRA, WIND_CHARGE }
+
+	/** About how far a wind charge at your feet throws you, for picking the mace. */
+	private static final double WIND_FALL = 7;
+
+	private final EnumSetting<Mode> mode = add(new EnumSetting<>("Mode", "Elytra flies up on rockets; Wind Charge walks up to them and launches off a wind charge at your feet; Auto flies the elytra when it can (one worn or in the hotbar, and rockets) and uses wind charges when it can't", Mode.AUTO));
+	private final NumberSetting launchDistance = add(new NumberSetting("Launch Distance", "How close to walk up to them before the wind charge", 2, 0.5, 5, 0.5)).visibleWhen(() -> !mode.is(Mode.ELYTRA));
 	private final NumberSetting range = add(new NumberSetting("Range", "How far away a target can be", 48, 8, 128, 1));
 	private final NumberSetting height = add(new NumberSetting("Height", "Blocks above them to climb to before diving (the most it climbs, with Kill Height on): higher hits harder", 18, 6, 40, 1));
 	private final BoolSetting killHeight = add(new BoolSetting("Kill Height", "Climb only as high as a no-crit smash needs to kill them (from their armor and health), never above Height", true));
@@ -65,9 +78,12 @@ public class ElytraMaceAuraModule extends Module {
 	private double lastSmashFall;
 	/** How far above them this dive was let go, for picking the mace. */
 	private double plannedFall;
+	/** This run goes up on a wind charge, not the elytra. */
+	private boolean windRun;
+	private boolean thrown;
 
 	public ElytraMaceAuraModule() {
-		super("Elytra Mace Aura", "Semi-legit elytra mace: rockets up, glides over them, chestplate swap to drop, mace smash, elytra back on and again", Category.LEGIT);
+		super("Elytra Mace Aura", "Semi-legit elytra mace: rockets up, glides over them, chestplate swap to drop, mace smash, elytra back on and again; or with no elytra, walks up and launches off wind charges", Category.LEGIT);
 	}
 
 	@Override
@@ -168,7 +184,7 @@ public class ElytraMaceAuraModule extends Module {
 		if (rocketCooldown > 0) rocketCooldown--;
 		stageTicks++;
 		aimYaw = Float.NaN;
-		if (pressingForward && stage != Stage.DROP) {
+		if (pressingForward && stage != Stage.DROP && stage != Stage.APPROACH) {
 			KeyUtil.sync(mc.options.keyUp);
 			pressingForward = false;
 		}
@@ -184,8 +200,17 @@ public class ElytraMaceAuraModule extends Module {
 		}
 		switch (stage) {
 			case IDLE -> {
-				if (ready()) go(mc.player.isFallFlying() ? Stage.CLIMB : Stage.TAKE_OFF);
+				boolean elytra = !mode.is(Mode.WIND_CHARGE) && ready();
+				if (elytra) {
+					windRun = false;
+					go(mc.player.isFallFlying() ? Stage.CLIMB : Stage.TAKE_OFF);
+				} else if (!mode.is(Mode.ELYTRA) && windReady()) {
+					windRun = true;
+					go(Stage.APPROACH);
+				}
 			}
+			case APPROACH -> approach();
+			case LAUNCH -> launch();
 			case TAKE_OFF -> takeOff();
 			case CLIMB -> climb();
 			case DROP -> drop();
@@ -194,7 +219,7 @@ public class ElytraMaceAuraModule extends Module {
 	}
 
 	private void go(Stage next) {
-		if (stage == Stage.DROP && pressingForward) {
+		if (pressingForward) {
 			KeyUtil.sync(mc.options.keyUp);
 			pressingForward = false;
 		}
@@ -207,7 +232,7 @@ public class ElytraMaceAuraModule extends Module {
 		Player now = TargetUtil.closestPlayer(range.get());
 		// Keep the one we're diving on while they're still valid
 		if (target != null && target.isAlive() && !target.isRemoved() && target.distanceTo(mc.player) <= range.get() + 16
-			&& (stage == Stage.DROP || stage == Stage.CLIMB)) now = target;
+			&& (stage == Stage.DROP || stage == Stage.CLIMB || stage == Stage.LAUNCH)) now = target;
 		if (now != target) targetLast = null;
 		target = now;
 		if (target == null) return;
@@ -221,6 +246,63 @@ public class ElytraMaceAuraModule extends Module {
 		if (hotbar(s -> s.is(Items.MACE)) < 0) return false;
 		if (!wearing(s -> s.is(Items.ELYTRA)) && hotbar(s -> s.is(Items.ELYTRA)) < 0) return false;
 		return mc.player.isFallFlying() || !rockets.get() || hotbar(s -> s.is(Items.FIREWORK_ROCKET)) >= 0;
+	}
+
+	/** Has what a wind charge run needs: a mace and wind charges in the hotbar, and not up on the elytra. */
+	private boolean windReady() {
+		return !mc.player.isFallFlying() && hotbar(s -> s.is(Items.MACE)) >= 0 && hotbar(s -> s.is(Items.WIND_CHARGE)) >= 0;
+	}
+
+	private void pressForward(boolean forward) {
+		if (forward == pressingForward) return;
+		mc.options.keyUp.setDown(forward);
+		pressingForward = forward;
+		if (!forward) KeyUtil.sync(mc.options.keyUp);
+	}
+
+	/** Wind charge run: walk up to them (hopping anything in the way), wind charge in hand once close. */
+	private void approach() {
+		if (stageTicks > 300 || !windReady()) {
+			go(Stage.IDLE);
+			return;
+		}
+		lookAtTargetFlat(12);
+		double flat = Math.hypot(target.getX() - mc.player.getX(), target.getZ() - mc.player.getZ());
+		if (!mc.player.onGround()) {
+			// Off a ledge or a hop: keep going, launch once back down
+			pressForward(flat > launchDistance.get());
+			return;
+		}
+		if (flat > launchDistance.get()) {
+			pressForward(true);
+			if (mc.player.horizontalCollision && canPressJump()) pressJump(true);
+			if (flat < launchDistance.get() + 5 && wait == 0) hold(hotbar(s -> s.is(Items.WIND_CHARGE)));
+			return;
+		}
+		pressForward(false);
+		thrown = false;
+		go(Stage.LAUNCH);
+	}
+
+	/** Looks straight down and throws the wind charge at your feet; once it throws you up, the dive takes over. */
+	private void launch() {
+		if (!mc.player.onGround() && mc.player.getDeltaMovement().y > 0.5) {
+			plannedFall = WIND_FALL;
+			go(Stage.DROP);
+			return;
+		}
+		if (stageTicks > (thrown ? 15 : 40)) {
+			// Never got thrown (it hit something else, or they walked off): try again
+			go(Stage.APPROACH);
+			return;
+		}
+		lookAtTargetFlat(90);
+		if (thrown || !mc.player.onGround() || wait > 0) return;
+		int charge = hotbar(s -> s.is(Items.WIND_CHARGE));
+		if (!hold(charge) || mc.player.getCooldowns().isOnCooldown(mc.player.getMainHandItem())) return;
+		if (mc.player.getXRot() < 84) return;
+		rightClick();
+		thrown = true;
 	}
 
 	/** Elytra on, jump, open it in the air, and a rocket. */
@@ -338,18 +420,13 @@ public class ElytraMaceAuraModule extends Module {
 		Vec3 eye = mc.player.getEyePosition();
 		lookAt(new Vec3(Mth.clamp(eye.x, box.minX + 0.15, box.maxX - 0.15), Mth.clamp(eye.y, box.minY + 0.3, box.maxY - 0.2), Mth.clamp(eye.z, box.minZ + 0.15, box.maxZ - 0.15)));
 		double flat = Math.hypot(target.getX() - mc.player.getX(), target.getZ() - mc.player.getZ());
-		boolean forward = flat > 0.6;
-		if (forward != pressingForward) {
-			mc.options.keyUp.setDown(forward);
-			pressingForward = forward;
-			if (!forward) KeyUtil.sync(mc.options.keyUp);
-		}
+		pressForward(flat > 0.6);
 		if (smash()) {
 			go(Stage.RECOVER);
 			return;
 		}
 		// Gone past their feet without a hit: missed
-		if (eye.y < box.minY - 0.5 && catchFall.get() && mc.player.fallDistance > 3) go(Stage.RECOVER);
+		if (eye.y < box.minY - 0.5 && (windRun || catchFall.get() && mc.player.fallDistance > 3)) go(Stage.RECOVER);
 	}
 
 	/** Hits them if the mace is out, a smash is on, and they're under the crosshair in reach. */
@@ -361,6 +438,7 @@ public class ElytraMaceAuraModule extends Module {
 		if (box.distanceToSqr(eye) > reach * reach) return false;
 		Vec3 end = eye.add(mc.player.getViewVector(1).scale(reach));
 		if (mc.crosshairPickEntity != target && box.clip(eye, end).isEmpty() && !box.contains(eye)) return false;
+		if (windRun && moreFallComing(eye, box, reach)) return false;
 		lastSmashFall = mc.player.fallDistance;
 		smashes++;
 		mc.gameMode.attack(mc.player, target);
@@ -368,8 +446,28 @@ public class ElytraMaceAuraModule extends Module {
 		return true;
 	}
 
+	/**
+	 * A wind charge only throws you a few blocks, so every block of fall counts: true while next tick
+	 * still has them in reach (and you won't have landed), so the hit can wait for more fall.
+	 */
+	private boolean moreFallComing(Vec3 eye, AABB box, double reach) {
+		Vec3 v = mc.player.getDeltaMovement();
+		Vec3 next = new Vec3(v.x * 0.91, (v.y - 0.08) * 0.98, v.z * 0.91);
+		if (!mc.level.noCollision(mc.player, mc.player.getBoundingBox().move(next))) return false;
+		Vec3 nextEye = eye.add(next);
+		AABB nextBox = box.move(targetVelocity);
+		double margin = reach - 0.4;
+		return nextEye.y > nextBox.minY + 0.4 && nextBox.distanceToSqr(nextEye) <= margin * margin;
+	}
+
 	/** After a hit or a miss: elytra back on, opened in the air, and up again. */
 	private void recover() {
+		if (windRun) {
+			// Nothing to catch: a wind charge's own launch height doesn't hurt. Land, then go again
+			if (mc.player.onGround() || stageTicks > 80) go(Stage.IDLE);
+			else if (target != null) lookAtTargetFlat(30);
+			return;
+		}
 		if (mc.player.isFallFlying()) {
 			go(Stage.CLIMB);
 			return;
