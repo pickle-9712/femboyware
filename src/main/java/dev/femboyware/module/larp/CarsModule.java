@@ -18,12 +18,12 @@ import java.util.Locale;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Flex cars parked next to you: a long luxury SUV and a Jesko-style hypercar, built from shaded
- * boxes with chrome, tinted glass, lights and spinning rims, with optional hydraulics bouncing the
- * body and underglow. Client-side only, and you walk through them.
+ * Flex cars parked next to you: a long luxury SUV, a Jesko-style hypercar and a GT hypercar with
+ * doors that swing up, built from shaded boxes with chrome, tinted glass, lights and spinning rims,
+ * with optional hydraulics bouncing the body and underglow. Client-side only, and you walk through them.
  */
 public class CarsModule extends Module {
-	public enum Model { SUV, JESKO }
+	public enum Model { SUV, JESKO, GT }
 
 	/** A parked car: what it is, where, which way its nose points (Minecraft yaw), and when it arrived. */
 	private record Car(Model model, Vec3 pos, float yaw, long born, Vec3 from, long arrive) {
@@ -51,6 +51,8 @@ public class CarsModule extends Module {
 	private final ColorSetting trim = add(new ColorSetting("Trim", "Chrome trim, grille and rims", 0xFFD6DAE0));
 	private final ColorSetting jeskoPaint = add(new ColorSetting("Jesko Paint", "The hypercar's body colour", 0xFFE6E8EC));
 	private final ColorSetting jeskoAccent = add(new ColorSetting("Jesko Accent", "Its accent colour: splitter, canards, diffuser fins and brake calipers", 0xFF7CF23C));
+	private static final int GT_PAINT = 0xFF1B1630;
+	private final ColorSetting gtPaint = add(new ColorSetting("GT Paint", "The GT's body colour", GT_PAINT));
 	private final BoolSetting hydraulics = add(new BoolSetting("Hydraulics", "The Maybach's body bounces and rocks on its suspension", true));
 	private final NumberSetting bounce = add(new NumberSetting("Bounce", "How high it bounces, in blocks", 0.35, 0.05, 1.2, 0.05)).visibleWhen(hydraulics::get);
 	private final BoolSetting underglow = add(new BoolSetting("Underglow", "Coloured light under the car", true));
@@ -193,7 +195,7 @@ public class CarsModule extends Module {
 		Car best = null;
 		double bestDistance = range * range;
 		for (Car car : cars) {
-			double d = car.pos.distanceToSqr(near) - (car.model == Model.JESKO ? 400 : 0);
+			double d = car.pos.distanceToSqr(near) - (car.model != Model.SUV ? 400 : 0);
 			if (car.pos.distanceToSqr(near) <= range * range && (best == null || d < bestDistance)) {
 				best = car;
 				bestDistance = d;
@@ -203,7 +205,7 @@ public class CarsModule extends Module {
 	}
 
 	public CarsModule() {
-		super("Cars", "Park flex cars next to you: a luxury SUV or a hypercar. Use " + CommandManager.PREFIX + "car", Category.LARP);
+		super("Cars", "Park flex cars next to you: a luxury SUV or a hypercar (Jesko or GT). Use " + CommandManager.PREFIX + "car", Category.LARP);
 	}
 
 	@Override
@@ -211,7 +213,7 @@ public class CarsModule extends Module {
 		return cars.isEmpty() ? null : String.valueOf(cars.size());
 	}
 
-	/** Handles {@code .car [spawn [suv|jesko]|remove|clear]}. */
+	/** Handles {@code .car [spawn [suv|jesko|gt]|remove|clear]}. */
 	public void command(String[] args) {
 		String action = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "spawn";
 		switch (action) {
@@ -225,7 +227,7 @@ public class CarsModule extends Module {
 					try {
 						which = Model.valueOf(name.toUpperCase(Locale.ROOT));
 					} catch (IllegalArgumentException e) {
-						ChatUtil.info("Models: suv, jesko");
+						ChatUtil.info("Models: suv, jesko, gt");
 						return;
 					}
 				}
@@ -252,7 +254,7 @@ public class CarsModule extends Module {
 				cars.clear();
 				removeValets();
 			}
-			default -> ChatUtil.info("Usage: " + CommandManager.PREFIX + "car <spawn [suv|jesko]|remove|clear>");
+			default -> ChatUtil.info("Usage: " + CommandManager.PREFIX + "car <spawn [suv|jesko|gt]|remove|clear>");
 		}
 	}
 
@@ -526,7 +528,7 @@ public class CarsModule extends Module {
 
 	/** Whether a shared car is the Jesko and seat 0, the driver's (so the arms go to the wheel). */
 	public static boolean driverSeat(double[] car, int seat) {
-		return seat == 0 && modelOf(car) == Model.JESKO;
+		return seat == 0 && modelOf(car) != Model.SUV;
 	}
 
 	/** For Client Sync: which of your cars (its place in the list you share) you're sat in, or -1. */
@@ -613,7 +615,7 @@ public class CarsModule extends Module {
 		steer = yawRate = throttle = 0;
 		mc.player.setNoGravity(true);
 		// The engine catches, then keeps running under you
-		boolean jesko = car.model == Model.JESKO;
+		boolean jesko = car.model != Model.SUV;
 		LarpSounds.play(LarpSounds.CAR_START, jesko ? 1.0f : 0.8f, jesko ? 0.8f : 0.4f);
 		if (engineSound != null) engineSound.end();
 		engineSound = new EngineSound();
@@ -988,9 +990,17 @@ public class CarsModule extends Module {
 		if (mc.player == null) return out;
 		for (Car car : cars) {
 			int distance = (int) Math.round(car.pos.distanceTo(mc.player.position()));
-			out.add((car.model == Model.SUV ? "Maybach" : "Jesko") + (car == riding ? "  ·  you're in it" : "  ·  " + distance + " blocks away"));
+			out.add(name(car.model) + (car == riding ? "  ·  you're in it" : "  ·  " + distance + " blocks away"));
 		}
 		return out;
+	}
+
+	private static String name(Model model) {
+		return switch (model) {
+			case SUV -> "Maybach";
+			case JESKO -> "Jesko";
+			case GT -> "GT";
+		};
 	}
 
 	/** For the valet app: takes your most recent car away. */
@@ -1025,6 +1035,9 @@ public class CarsModule extends Module {
 		boolean body = true;
 		/** How much taller than built the body is drawn; wheels and their arch trims aren't stretched. */
 		float stretch = 1;
+		/** When set, parts are swung round this point (x, y, z): tipped up by {@code hingeUp}, then leaned out by {@code hingeOut} (radians). */
+		float[] hinge;
+		float hingeUp, hingeOut;
 
 		/** How lit the car is where it's parked (see LarpLight); interiors keep a softer floor. */
 		float light;
@@ -1045,6 +1058,15 @@ public class CarsModule extends Module {
 		}
 
 		void vertex(float x, float y, float z, int color) {
+			if (hinge != null) {
+				float px = x - hinge[0], py = y - hinge[1], pz = z - hinge[2];
+				float cu = (float) Math.cos(hingeUp), su = (float) Math.sin(hingeUp);
+				float y1 = py * cu - pz * su, z1 = py * su + pz * cu;
+				float co = (float) Math.cos(hingeOut), so = (float) Math.sin(hingeOut);
+				x = px * co - y1 * so + hinge[0];
+				y = px * so + y1 * co + hinge[1];
+				z = z1 + hinge[2];
+			}
 			if (body) {
 				y = y * stretch + lift + z * pitch;
 			}
@@ -1353,6 +1375,240 @@ public class CarsModule extends Module {
 		b.box(wx - 0.04f, wy - 0.04f, wz, wx + 0.04f, wy + 0.04f, 0.45f, carbon);
 	}
 
+	// ---------------------------------------------------------------- the GT
+
+	/** Where the GT's cabin is open (z along the car) and where its doors are. */
+	private static final float GT_FRONT = 0.95f, GT_BACK = -0.95f, GT_DOOR_BACK = -0.45f, GT_SIDE = 0.72f;
+	/** How far each GT's doors are open (0 shut, 1 up), by when it was parked; and when they last moved. */
+	private final java.util.Map<Long, Float> gtDoorOpen = new java.util.HashMap<>();
+	private long gtDoorsAt;
+	/** For the GT being built: its doors' opening (0 to 1), and the speed shown on its dash (0 to 1). */
+	private float gtDoors, gtSpeed;
+
+	/**
+	 * How far a GT's doors are open: they swing up as you walk up to it parked, and shut once you're in
+	 * (or walk off). Others' GTs keep theirs shut.
+	 */
+	private float doorsFor(Car car, long now) {
+		if (look != null || mc.player == null) return 0;
+		float dt = gtDoorsAt == 0 ? 0 : Math.min(0.1f, (now - gtDoorsAt) / 1e9f);
+		gtDoorsAt = now;
+		boolean near = car.parked(now) && !sameSpot(car, riding) && car.pos.distanceToSqr(mc.player.position()) < 4.5 * 4.5;
+		float open = gtDoorOpen.getOrDefault(car.born, 0f);
+		open = near ? Math.min(1, open + dt / 0.9f) : Math.max(0, open - dt / 0.7f);
+		if (gtDoorOpen.size() > 64) gtDoorOpen.clear();
+		gtDoorOpen.put(car.born, open);
+		// Eased in and out
+		return open * open * (3 - 2 * open);
+	}
+
+	/** A body piece drawn round the GT's cabin: ahead of it and behind it, beside the seats behind the doors, and nothing where the doors are. */
+	private static void aroundGtCabin(Builder b, float[][] outline, float x1, float x2, int color) {
+		float[][] front = clipZ(outline, GT_FRONT, Float.MAX_VALUE), back = clipZ(outline, -Float.MAX_VALUE, GT_BACK), beside = clipZ(outline, GT_BACK, GT_DOOR_BACK);
+		if (front.length >= 3) b.prism(front, x1, x2, color);
+		if (back.length >= 3) b.prism(back, x1, x2, color);
+		if (beside.length >= 3) {
+			b.prism(beside, x1, -GT_SIDE, color);
+			b.prism(beside, GT_SIDE, x2, color);
+		}
+	}
+
+	/** One side of a glass outline at {@code x}, as a fan (the outline is convex). */
+	private static void glassSide(Builder glass, float[][] outline, float x, int color) {
+		for (int i = 1; i < outline.length - 1; i++) {
+			float[] a = outline[0], p = outline[i], q = outline[i + 1];
+			glass.quad(new float[]{x, a[1], a[0]}, new float[]{x, p[1], p[0]}, new float[]{x, q[1], q[0]}, new float[]{x, q[1], q[0]}, color);
+		}
+	}
+
+	/** A thin line of light from one point to another, as a row of small blocks: the GT's headlights. */
+	private static void lightLine(Builder b, float x1, float y1, float z1, float x2, float y2, float z2, float size, int color) {
+		float dx = x2 - x1, dy = y2 - y1, dz = z2 - z1;
+		int n = Math.max(2, (int) Math.ceil(Math.sqrt(dx * dx + dy * dy + dz * dz) / (size * 0.55f)));
+		float h = size / 2;
+		for (int i = 0; i <= n; i++) {
+			float t = i / (float) n, x = x1 + dx * t, y = y1 + dy * t, z = z1 + dz * t;
+			b.box(x - h, y - h * 0.7f, z - h, x + h, y + h * 0.7f, z + h, color);
+		}
+	}
+
+	/** The GT's body side on (z, y): a low nose, a long bonnet, a long flat deck to a squared-off tail. */
+	private static final float[][] GT_BODY = {{2.36f, 0.17f}, {2.46f, 0.28f}, {2.44f, 0.4f}, {2.28f, 0.5f}, {1.9f, 0.6f}, {1.4f, 0.69f}, {0.95f, 0.77f},
+		{0.4f, 0.82f}, {-0.6f, 0.85f}, {-1.4f, 0.88f}, {-2.1f, 0.88f}, {-2.4f, 0.8f}, {-2.48f, 0.58f}, {-2.42f, 0.17f}};
+	/** Its canopy: a teardrop from the windshield over the cabin, sloping a long way back. */
+	private static final float[][] GT_CANOPY = {{0.98f, 0.78f}, {0.7f, 0.94f}, {0.35f, 1.06f}, {-0.1f, 1.12f}, {-0.6f, 1.1f}, {-1.05f, 1.02f}, {-1.45f, 0.92f},
+		{-1.45f, 0.86f}, {0.4f, 0.82f}};
+	private static final int GT_GLASS = 0xB00B0D14, GT_LIGHT_BAR = 0xFFD0101C, GT_LIGHT_SEGMENT = 0xFFFF9A84;
+
+	/**
+	 * A GT hypercar: tall front fenders with the bonnet dipping between them, sharp boomerang
+	 * headlights, a teardrop canopy with a roof scoop, doors that swing up, wide rear haunches with
+	 * big intakes, a long deck with dark stripes, a tall wing on two stalks, a full-width segmented
+	 * red light bar across the tail, and dark wheels.
+	 */
+	private void gt(Builder b, Builder glass, float spin) {
+		Look look = look();
+		int p = look.gtPaint, carbon = 0xFF121317, seam = shade(p, 0.5f), shadow = shade(p, 0.72f), rims = 0xFF17171B;
+		float frontWheel = 1.45f, rearWheel = -1.55f;
+		b.box(-0.98f, 0.14f, -2.3f, 0.98f, 0.3f, 2.3f, carbon);
+		// The body in three layers: the main shape, the full-width lower body, and a chamfer stepping in to the shoulders
+		aroundGtCabin(b, GT_BODY, -0.9f, 0.9f, p);
+		aroundGtCabin(b, new float[][]{{2.38f, 0.2f}, {2.47f, 0.32f}, {2.32f, 0.46f}, {2.05f, 0.5f}, {-2.42f, 0.5f}, {-2.48f, 0.4f}, {-2.42f, 0.2f}}, -1.0f, 1.0f, p);
+		float[][] chamfer = new float[GT_BODY.length][];
+		for (int i = 0; i < GT_BODY.length; i++) chamfer[i] = new float[]{GT_BODY[i][0], Math.max(0.5f, Math.min(GT_BODY[i][1], 0.5f + (GT_BODY[i][1] - 0.5f) * 0.7f))};
+		aroundGtCabin(b, chamfer, -0.975f, 0.975f, p);
+		// The sills under the doors, and the cabin floor
+		b.box(-1.0f, 0.15f, GT_DOOR_BACK, 1.0f, 0.3f, GT_FRONT, carbon);
+		for (int side = -1; side <= 1; side += 2) {
+			float in = side > 0 ? 0.55f : -1.02f, out = side > 0 ? 1.02f : -0.55f;
+			// Tall front fender, cresting above the bonnet
+			b.prism(new float[][]{{2.3f, 0.45f}, {2.1f, 0.66f}, {1.75f, 0.8f}, {1.35f, 0.85f}, {1.1f, 0.82f}, {0.97f, 0.72f}, {0.97f, 0.45f}}, in, out, p);
+			// Wide rear haunch over the back wheel, running out to the tail
+			b.prism(new float[][]{{-0.55f, 0.84f}, {-1.0f, 0.96f}, {-1.6f, 1.0f}, {-2.1f, 0.97f}, {-2.4f, 0.86f}, {-2.49f, 0.6f}, {-2.46f, 0.5f}, {-0.55f, 0.5f}},
+				side > 0 ? 0.5f : -1.05f, side > 0 ? 1.05f : -0.5f, p);
+			b.arch(side * 1.03f, 0.37f, frontWheel, 0.41f, 0.46f, carbon);
+			b.arch(side * 1.062f, 0.39f, rearWheel, 0.43f, 0.48f, carbon);
+			// The big intake in the front of the haunch, behind the door
+			b.box(side * 1.03f - 0.03f, 0.26f, -1.15f, side * 1.03f + 0.03f, 0.74f, -0.6f, carbon);
+			b.box(side * 1.05f - 0.02f, 0.3f, -1.1f, side * 1.05f + 0.02f, 0.7f, -0.65f, BLACK);
+			for (int k = 0; k < 4; k++) b.box(side * 1.06f - 0.012f, 0.35f + k * 0.09f, -1.08f, side * 1.06f + 0.012f, 0.365f + k * 0.09f, -0.67f, 0xFF26272B);
+			// Mirror on an arm ahead of the door
+			b.box(side * 0.86f, 0.84f, 1.02f, side * 0.98f, 0.86f, 1.05f, carbon);
+			b.box(side * 0.98f - 0.04f, 0.8f, 0.96f, side * 0.98f + 0.07f, 0.9f, 1.1f, p);
+			// Bonnet vent behind each headlight
+			b.box(side * 0.78f - 0.12f, 0.84f, 1.4f, side * 0.78f + 0.12f, 0.855f, 1.62f, carbon);
+		}
+		// Bonnet: a dark slot down the middle
+		b.prism(new float[][]{{2.0f, 0.585f}, {1.35f, 0.7f}, {1.35f, 0.715f}, {2.0f, 0.6f}}, -0.16f, 0.16f, carbon);
+		// Nose: a wide lower intake with slats, side intakes, the boomerang headlights and the splitter
+		b.box(-0.55f, 0.2f, 2.4f, 0.55f, 0.35f, 2.46f, BLACK);
+		for (int i = 0; i < 3; i++) b.box(-0.53f, 0.22f + i * 0.045f, 2.46f, 0.53f, 0.235f + i * 0.045f, 2.47f, carbon);
+		for (int side = -1; side <= 1; side += 2) {
+			b.box(side * 0.78f - 0.18f, 0.2f, 2.33f, side * 0.78f + 0.18f, 0.36f, 2.41f, BLACK);
+			// Along the fender's front slope, rising outward, with a short leg down at the outside
+			lightLine(b, side * 0.55f, 0.49f, 2.3f, side * 0.95f, 0.65f, 2.15f, 0.075f, HEADLIGHT);
+			lightLine(b, side * 0.95f, 0.65f, 2.15f, side * 1.0f, 0.54f, 2.25f, 0.07f, HEADLIGHT);
+		}
+		b.box(-1.04f, 0.12f, 2.1f, 1.04f, 0.16f, 2.56f, carbon);
+		// The canopy: its top, the glass behind and ahead of the doors, and a painted roof with a scoop
+		for (int i = 0; i < 7; i++) {
+			float[] q1 = GT_CANOPY[i], q2 = GT_CANOPY[i + 1];
+			glass.quad(new float[]{-0.7f, q1[1], q1[0]}, new float[]{0.7f, q1[1], q1[0]}, new float[]{0.7f, q2[1], q2[0]}, new float[]{-0.7f, q2[1], q2[0]}, GT_GLASS);
+		}
+		float[][] canopyFront = clipZ(GT_CANOPY, GT_FRONT, Float.MAX_VALUE), canopyBack = clipZ(GT_CANOPY, -Float.MAX_VALUE, GT_DOOR_BACK), doorGlass = clipZ(GT_CANOPY, GT_DOOR_BACK, GT_FRONT);
+		for (int side = -1; side <= 1; side += 2) {
+			if (canopyFront.length >= 3) glassSide(glass, canopyFront, side * 0.7f, GT_GLASS);
+			if (canopyBack.length >= 3) glassSide(glass, canopyBack, side * 0.7f, GT_GLASS);
+		}
+		gtInterior(b);
+		b.prism(new float[][]{{0.35f, 1.06f}, {-0.1f, 1.125f}, {-0.6f, 1.105f}, {-0.9f, 1.06f}, {-0.9f, 1.03f}, {-0.6f, 1.075f}, {-0.1f, 1.095f}, {0.35f, 1.035f}}, -0.56f, 0.56f, p);
+		b.prism(new float[][]{{0.15f, 1.11f}, {-0.5f, 1.17f}, {-0.6f, 1.16f}, {-0.6f, 1.1f}}, -0.11f, 0.11f, p);
+		b.box(-0.09f, 1.115f, 0.1f, 0.09f, 1.16f, 0.13f, BLACK);
+		// The doors, each swinging up from its front edge and leaning out
+		for (int side = -1; side <= 1; side += 2) {
+			b.hinge = glass.hinge = new float[]{side * GT_SIDE, 0.82f, GT_FRONT};
+			b.hingeUp = glass.hingeUp = 1.2f * gtDoors;
+			b.hingeOut = glass.hingeOut = -side * 0.32f * gtDoors;
+			float in = side > 0 ? GT_SIDE : -0.995f, out = side > 0 ? 0.995f : -GT_SIDE;
+			b.prism(new float[][]{{GT_FRONT, 0.3f}, {GT_FRONT, 0.5f}, {GT_DOOR_BACK, 0.5f}, {GT_DOOR_BACK, 0.3f}}, in, out, p);
+			float upperIn = side > 0 ? GT_SIDE : -0.95f, upperOut = side > 0 ? 0.95f : -GT_SIDE;
+			b.prism(new float[][]{{GT_FRONT, 0.5f}, {GT_FRONT, 0.77f}, {0.4f, 0.82f}, {GT_DOOR_BACK, 0.845f}, {GT_DOOR_BACK, 0.5f}}, upperIn, upperOut, p);
+			// The scallop sweeping up the door, and its seams
+			b.strip(side * 1.0f, 0.85f, 0.36f, -0.4f, 0.6f, 0.12f, shadow);
+			b.strip(side * 1.003f, 0.85f, 0.3f, -0.4f, 0.54f, 0.02f, seam);
+			if (doorGlass.length >= 3) glassSide(glass, doorGlass, side * 0.7f, GT_GLASS);
+			b.hinge = glass.hinge = null;
+		}
+		// The deck behind the cabin: two dark stripes running back
+		for (int side = -1; side <= 1; side += 2) b.box(side * 0.16f - 0.06f, 0.88f, -2.25f, side * 0.16f + 0.06f, 0.895f, -1.5f, carbon);
+		// The wing, high on two stalks, with end plates
+		for (int side = -1; side <= 1; side += 2) {
+			b.prism(new float[][]{{-1.82f, 0.88f}, {-1.92f, 0.88f}, {-2.12f, 1.33f}, {-2.02f, 1.33f}}, side * 0.45f - 0.025f, side * 0.45f + 0.025f, carbon);
+			b.prism(new float[][]{{-1.92f, 1.24f}, {-2.52f, 1.24f}, {-2.55f, 1.44f}, {-2.0f, 1.41f}}, side * 1.0f - 0.015f, side * 1.0f + 0.015f, carbon);
+		}
+		b.prism(new float[][]{{-1.92f, 1.33f}, {-2.12f, 1.39f}, {-2.52f, 1.38f}, {-2.5f, 1.34f}, {-2.12f, 1.32f}}, -0.99f, 0.99f, carbon);
+		// The tail: a full-width red bar of lit segments with a block at each end, a dark fascia, twin exhausts and a finned diffuser
+		b.box(-0.99f, 0.66f, -2.51f, 0.99f, 0.78f, -2.47f, GT_LIGHT_BAR);
+		for (int i = -6; i <= 6; i++) b.box(i * 0.13f - 0.05f, 0.685f, -2.515f, i * 0.13f + 0.05f, 0.755f, -2.51f, GT_LIGHT_SEGMENT);
+		for (int side = -1; side <= 1; side += 2) b.box(side * 0.93f - 0.07f, 0.65f, -2.52f, side * 0.93f + 0.07f, 0.79f, -2.47f, 0xFFFF3A3A);
+		b.box(-0.92f, 0.24f, -2.5f, 0.92f, 0.66f, -2.46f, BLACK);
+		for (int side = -1; side <= 1; side += 2) {
+			b.box(side * 0.2f - 0.08f, 0.28f, -2.53f, side * 0.2f + 0.08f, 0.4f, -2.47f, 0xFFB8BCC4);
+			b.box(side * 0.2f - 0.055f, 0.3f, -2.535f, side * 0.2f + 0.055f, 0.38f, -2.53f, BLACK);
+		}
+		b.box(-0.95f, 0.13f, -2.6f, 0.95f, 0.17f, -2.2f, carbon);
+		for (int i = -4; i <= 4; i++) b.prism(new float[][]{{-2.2f, 0.17f}, {-2.6f, 0.17f}, {-2.6f, 0.22f}, {-2.2f, 0.38f}}, i * 0.2f - 0.014f, i * 0.2f + 0.014f, carbon);
+		for (int side = -1; side <= 1; side += 2) {
+			b.wheel(side * 0.94f, 0.37f, frontWheel, 0.37f, 0.3f, spin, rims, 7, 0.07f, 0xFF3A3A42);
+			b.wheel(side * 0.97f, 0.39f, rearWheel, 0.39f, 0.38f, spin, rims, 7, 0.07f, 0xFF3A3A42);
+		}
+	}
+
+	/**
+	 * The GT's cockpit: two buckets, a yoke, and two screens on the dash: the cluster in front of the
+	 * driver (its bar fills with speed) and a music screen in the middle with a track playing.
+	 */
+	private void gtInterior(Builder b) {
+		int seat = 0xFF1E1A2A, carbon = 0xFF121317, stitch = 0xFF8B6BE0;
+		for (int side = -1; side <= 1; side += 2) {
+			float x = side * 0.36f;
+			b.box(x - 0.24f, 0.36f, -0.5f, x + 0.24f, 1.02f, -0.34f, seat);
+			b.box(x - 0.03f, 0.5f, -0.341f, x + 0.03f, 1.0f, -0.335f, stitch);
+			b.box(x - 0.24f, 0.3f, -0.34f, x + 0.24f, 0.42f, 0.25f, seat);
+		}
+		b.box(-0.06f, 0.3f, -0.4f, 0.06f, 0.62f, 0.5f, carbon);
+		// Dash
+		b.box(-0.7f, 0.8f, 0.48f, 0.7f, 0.88f, 0.82f, carbon);
+		// The cluster: a grey bezel, a dark screen, and a bar of yellow lights filling with speed
+		b.box(-0.56f, 0.88f, 0.5f, -0.16f, 0.99f, 0.53f, 0xFF3A3F48);
+		b.box(-0.54f, 0.895f, 0.495f, -0.18f, 0.975f, 0.5f, 0xFF15181D);
+		int lit = Math.round(gtSpeed * 10);
+		for (int i = 0; i < 10; i++) b.box(-0.52f + i * 0.033f, 0.955f, 0.49f, -0.5f + i * 0.033f, 0.965f, 0.495f, i < lit ? 0xFFF2C230 : 0xFF2A2D33);
+		b.box(-0.385f, 0.905f, 0.49f, -0.315f, 0.945f, 0.495f, 0xFFE8E8EC);
+		// The music screen: album art, a progress bar, play and skip
+		b.box(0.04f, 0.86f, 0.5f, 0.44f, 0.97f, 0.52f, 0xFF8D6BD9);
+		b.box(0.06f, 0.875f, 0.495f, 0.15f, 0.955f, 0.5f, 0xFFC9B6F2);
+		b.box(0.17f, 0.93f, 0.495f, 0.38f, 0.94f, 0.5f, 0xFFE9E1FA);
+		float played = (System.currentTimeMillis() % 30000) / 30000f;
+		b.box(0.17f, 0.895f, 0.495f, 0.42f, 0.9f, 0.5f, 0xFF6B4FB0);
+		b.box(0.17f, 0.895f, 0.4945f, 0.17f + 0.25f * played, 0.9f, 0.4995f, 0xFFFFFFFF);
+		b.box(0.27f, 0.875f, 0.495f, 0.29f, 0.89f, 0.5f, 0xFFFFFFFF);
+		// The yoke
+		float wx = -0.36f, wy = 0.85f, wz = 0.36f;
+		b.box(wx - 0.15f, wy - 0.02f, wz - 0.015f, wx + 0.15f, wy + 0.02f, wz + 0.015f, seat);
+		for (int side = -1; side <= 1; side += 2) b.box(wx + side * 0.15f - 0.025f, wy - 0.1f, wz - 0.015f, wx + side * 0.15f + 0.025f, wy + 0.08f, wz + 0.015f, seat);
+		b.box(wx - 0.04f, wy - 0.04f, wz, wx + 0.04f, wy + 0.04f, 0.5f, carbon);
+	}
+
+	/** The GT's lights: glows on the headlights, a pool of light on the ground ahead, and the red bar glowing across the tail. */
+	private void gtGlows(Render3DEvent event, VertexConsumer glow, float cx, float cy, float cz, float fx, float fz, float rx, float rz) {
+		var pose = event.matrices().last();
+		for (int side = -1; side <= 1; side += 2) {
+			for (float t = 0; t <= 1.001f; t += 0.5f) {
+				float x = side * (0.6f + 0.35f * t), y = 0.5f + 0.146f * t, z = 2.29f - 0.14f * t;
+				FxRender.billboard(event, glow, cx + rx * x + fx * z, cy + y, cz + rz * x + fz * z, 0.22f, 0, LarpLight.glow(0x80F4F6FF));
+			}
+		}
+		// The beam on the ground: narrow at the nose, spreading ahead
+		int beam = LarpLight.glow(0x50FFF3DC);
+		float near = 2.4f, far = 8.5f, y = cy + 0.03f;
+		FxRender.textured(glow, pose, cx + rx * -1.0f + fx * near, y, cz + rz * -1.0f + fz * near, 0, 0, beam);
+		FxRender.textured(glow, pose, cx + rx * 1.0f + fx * near, y, cz + rz * 1.0f + fz * near, 1, 0, beam);
+		FxRender.textured(glow, pose, cx + rx * 2.6f + fx * far, y, cz + rz * 2.6f + fz * far, 1, 1, beam);
+		FxRender.textured(glow, pose, cx + rx * -2.6f + fx * far, y, cz + rz * -2.6f + fz * far, 0, 1, beam);
+		for (int i = -3; i <= 3; i++) {
+			float x = i * 0.3f, z = -2.53f;
+			FxRender.billboard(event, glow, cx + rx * x + fx * z, cy + 0.72f, cz + rz * x + fz * z, 0.2f, 0, LarpLight.glow(0x70FF2030));
+		}
+		// The red light spilling onto the ground behind
+		int red = LarpLight.glow(0x40FF1828);
+		float back = -2.5f, behind = -4.2f;
+		FxRender.textured(glow, pose, cx + rx * -1.3f + fx * back, y, cz + rz * -1.3f + fz * back, 0, 0, red);
+		FxRender.textured(glow, pose, cx + rx * 1.3f + fx * back, y, cz + rz * 1.3f + fz * back, 1, 0, red);
+		FxRender.textured(glow, pose, cx + rx * 1.3f + fx * behind, y, cz + rz * 1.3f + fz * behind, 1, 1, red);
+		FxRender.textured(glow, pose, cx + rx * -1.3f + fx * behind, y, cz + rz * -1.3f + fz * behind, 0, 1, red);
+	}
+
 	private static int shade(int color, float by) {
 		int r = (int) (((color >> 16) & 0xFF) * by), g = (int) (((color >> 8) & 0xFF) * by), b = (int) ((color & 0xFF) * by);
 		return (color & 0xFF000000) | Math.min(255, r) << 16 | Math.min(255, g) << 8 | Math.min(255, b);
@@ -1362,7 +1618,7 @@ public class CarsModule extends Module {
 
 	/** How cars look: colours and which extras are on. Yours come from the settings; Client Sync brings other people's. */
 	private record Look(int paint, int trim, int jeskoPaint, int jeskoAccent, int glowColor, boolean hydraulics, float bounce,
-						boolean underglow, boolean spinningRims, boolean headlights) {
+						boolean underglow, boolean spinningRims, boolean headlights, int gtPaint) {
 	}
 
 	/** Someone else's look while their cars are drawn, or null for yours. */
@@ -1371,7 +1627,7 @@ public class CarsModule extends Module {
 	private Look look() {
 		if (look != null) return look;
 		return new Look(paint.get(), trim.get(), jeskoPaint.get(), jeskoAccent.get(), glowColor.get(), hydraulics.get(), bounce.getFloat(),
-			underglow.get(), spinningRims.get(), headlights.get());
+			underglow.get(), spinningRims.get(), headlights.get(), gtPaint.get());
 	}
 
 	/** For Client Sync: each car as it is now (model, x, y, z, yaw, seconds since it came, seconds since it stopped), or null. */
@@ -1386,11 +1642,11 @@ public class CarsModule extends Module {
 		return list;
 	}
 
-	/** For Client Sync: your look as numbers (paint, trim, Jesko paint, Jesko accent, glow colour, bounce in thousandths, flags). */
+	/** For Client Sync: your look as numbers (paint, trim, Jesko paint, Jesko accent, glow colour, bounce in thousandths, flags, GT paint). */
 	public int[] shareLook() {
 		Look l = look();
 		int flags = (l.hydraulics ? 1 : 0) | (l.underglow ? 2 : 0) | (l.spinningRims ? 4 : 0) | (l.headlights ? 8 : 0);
-		return new int[]{l.paint, l.trim, l.jeskoPaint, l.jeskoAccent, l.glowColor, Math.round(l.bounce * 1000), flags};
+		return new int[]{l.paint, l.trim, l.jeskoPaint, l.jeskoAccent, l.glowColor, Math.round(l.bounce * 1000), flags, l.gtPaint};
 	}
 
 	/** Someone else's cars, from what {@link #shareState} and {@link #shareLook} gave on their end. */
@@ -1413,7 +1669,8 @@ public class CarsModule extends Module {
 			tilts[k++] = shared.get(i).length > 7 ? (float) shared.get(i)[7] : 0;
 		}
 		if (l.length >= 7) {
-			look = new Look(l[0], l[1], l[2], l[3], l[4], (l[6] & 1) != 0, l[5] / 1000f, (l[6] & 2) != 0, (l[6] & 4) != 0, (l[6] & 8) != 0);
+			look = new Look(l[0], l[1], l[2], l[3], l[4], (l[6] & 1) != 0, l[5] / 1000f, (l[6] & 2) != 0, (l[6] & 4) != 0, (l[6] & 8) != 0,
+				l.length >= 8 ? l[7] : GT_PAINT);
 		}
 		try {
 			draw(event, shown, now);
@@ -1467,6 +1724,11 @@ public class CarsModule extends Module {
 			switch (car.model) {
 				case SUV -> suv(b, glass, spin);
 				case JESKO -> jesko(b, glass, spin);
+				case GT -> {
+					gtDoors = doorsFor(car, now);
+					gtSpeed = sameSpot(car, riding) ? (float) Math.min(1, Math.abs(rideSpeed) / JESKO_TOP) : 0;
+					gt(b, glass, spin);
+				}
 			}
 		}
 		// The see-through glass after everything solid
@@ -1481,7 +1743,7 @@ public class CarsModule extends Module {
 		}
 		for (Car car : shown) {
 			float t = (now - car.born) / 1e9f;
-			float half = car.model == Model.SUV ? 2.65f : 2.38f;
+			float half = car.model == Model.SUV ? 2.65f : car.model == Model.GT ? 2.45f : 2.38f;
 			double rad = Math.toRadians(car.yaw);
 			float fx = (float) -Math.sin(rad), fz = (float) Math.cos(rad), rx = (float) -Math.cos(rad), rz = (float) -Math.sin(rad);
 			float cx = (float) (car.pos.x - cam.x), cy = (float) (car.pos.y - cam.y), cz = (float) (car.pos.z - cam.z);
@@ -1492,6 +1754,10 @@ public class CarsModule extends Module {
 				FxRender.textured(glow, event.matrices().last(), cx + rx * w - fx * l, y, cz + rz * w - fz * l, 1, 0, color);
 				FxRender.textured(glow, event.matrices().last(), cx + rx * w + fx * l, y, cz + rz * w + fz * l, 1, 1, color);
 				FxRender.textured(glow, event.matrices().last(), cx - rx * w + fx * l, y, cz - rz * w + fz * l, 0, 1, color);
+			}
+			if (look.headlights && car.model == Model.GT) {
+				gtGlows(event, glow, cx, cy, cz, fx, fz, rx, rz);
+				continue;
 			}
 			if (look.headlights) {
 				float lift = look.hydraulics && car.model == Model.SUV ? look.bounce * Math.abs((float) Math.sin(t * 2.6f)) : 0;

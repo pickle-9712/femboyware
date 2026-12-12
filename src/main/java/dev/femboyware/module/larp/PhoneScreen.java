@@ -1663,6 +1663,11 @@ public class PhoneScreen extends Screen {
 				cars.summon(CarsModule.Model.JESKO);
 				say("Your Jesko's on its way");
 			}, () -> say(orDone(cars.getInNearest(CarsModule.Model.JESKO), "Keys are in it")));
+		y = valetCard(context, "GT", "Doors swing up as you walk up. Drive it yourself", y + 8, mx, my,
+			() -> {
+				cars.summon(CarsModule.Model.GT);
+				say("Your GT's on its way");
+			}, () -> say(orDone(cars.getInNearest(CarsModule.Model.GT), "Keys are in it")));
 		y += 12;
 		context.drawString(font, "Parked", 14, y, TEXT, false);
 		y += 13;
