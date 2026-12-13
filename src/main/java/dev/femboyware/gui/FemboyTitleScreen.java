@@ -103,7 +103,7 @@ public class FemboyTitleScreen extends Screen {
 			if (textures == null) textures = DefaultPlayerSkin.get(minecraft.getGameProfile());
 			// Glass Players on: the model here is glass too
 			var glass = dev.femboyware.module.render.GlassPlayersModule.active();
-			return glass != null ? GlassSkin.get(glass.glassColor(), textures.model()) : textures;
+			return glass != null ? GlassSkin.get(glass.glassColor(), textures) : textures;
 		}) {
 			/** Spins left and right only: tilting would swing the head away from the name tag above it. */
 			@Override
