@@ -514,6 +514,8 @@ public class ModuleManager {
 		register(new dev.femboyware.module.effects.EchoHandModule());
 		// Customize: Sky
 		register(new PinkSkyModule());
+		register(new dev.femboyware.module.render.StormSkyModule());
+		register(new dev.femboyware.module.render.GlassItemsModule());
 		register(new SkySwirlsModule());
 		register(new AuroraModule());
 		register(new StarfieldModule());

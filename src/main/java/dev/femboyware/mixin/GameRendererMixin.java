@@ -32,6 +32,25 @@ public class GameRendererMixin {
 		if (FemboyWare.getModules() != null && FemboyWare.getModules().get(dev.femboyware.module.larp.FbiRaidModule.class).hidesHand()) ci.cancel();
 	}
 
+	/** Glass Items: keep the frame just before the hand draws, so what the hand changes can become glass. */
+	@Inject(method = "renderItemInHand", at = @At("HEAD"))
+	private void femboyware$glassBefore(CallbackInfo ci) {
+		if (FemboyWare.getModules() != null) FemboyWare.getModules().get(dev.femboyware.module.render.GlassItemsModule.class).beforeHand();
+	}
+
+	//? if >=26.1 {
+	/*@Inject(method = "renderItemInHand", at = @At("TAIL"))
+	private void femboyware$glassAfter(CallbackInfo ci) {
+		if (FemboyWare.getModules() != null) FemboyWare.getModules().get(dev.femboyware.module.render.GlassItemsModule.class).afterHand();
+	}
+	*///?} else {
+	// The hand is queued in renderItemInHand and only drawn with the screen effects, at this endBatch
+	@Inject(method = "renderLevel", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/MultiBufferSource$BufferSource;endBatch()V", shift = At.Shift.AFTER))
+	private void femboyware$glassAfter(CallbackInfo ci) {
+		if (FemboyWare.getModules() != null) FemboyWare.getModules().get(dev.femboyware.module.render.GlassItemsModule.class).afterHand();
+	}
+	//?}
+
 	/** Bodyguard's low power: don't draw the world at all, so the screen is just the HUD on black. */
 	@Inject(method = "renderLevel", at = @At("HEAD"), cancellable = true)
 	//? if >=26.3 {

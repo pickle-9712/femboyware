@@ -1,0 +1,64 @@
+package dev.femboyware.module.render;
+
+import com.mojang.blaze3d.buffers.Std140Builder;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import dev.femboyware.module.Category;
+import dev.femboyware.module.Module;
+import dev.femboyware.setting.ColorSetting;
+import dev.femboyware.setting.NumberSetting;
+import java.util.Map;
+import java.util.Set;
+import net.minecraft.client.renderer.PostChain;
+import net.minecraft.resources.Identifier;
+import org.lwjgl.system.MemoryStack;
+
+/**
+ * Your hand and the item in it turn to see-through tinted glass with glowing edges. The frame is
+ * kept just before the hand draws, and whatever the hand changed afterwards becomes the glass.
+ */
+public class GlassItemsModule extends Module {
+	private static final Identifier SNAP = Identifier.fromNamespaceAndPath("femboyware", "hand_snap");
+	private static final Identifier GLASS = Identifier.fromNamespaceAndPath("femboyware", "glass_hand");
+	private static final Identifier BEFORE = Identifier.fromNamespaceAndPath("femboyware", "hand_before");
+	private static final long STARTED = System.nanoTime();
+
+	private final ColorSetting color = add(new ColorSetting("Color", "The glass's colour", 0xFFD9DEEB));
+	private final NumberSetting tint = add(new NumberSetting("Tint", "How coloured the glass is (lower is clearer)", 0.55, 0, 1, 0.05));
+	private final NumberSetting edges = add(new NumberSetting("Edges", "How bright the glowing edges are", 1, 0, 2, 0.05));
+	private final NumberSetting glow = add(new NumberSetting("Glow", "How far the glow spills round it", 0.6, 0, 2, 0.05));
+
+	private RenderTarget before;
+	private boolean snapped;
+
+	public GlassItemsModule() {
+		super("Glass Items", "Your hand and held items turn to glowing glass", Category.COSMETIC);
+	}
+
+	/** Just before the hand draws: keep the frame as it is. */
+	public void beforeHand() {
+		snapped = false;
+		if (!isEnabled() || mc.level == null) return;
+		PostChain effect = PostFx.chain(SNAP, Set.of(PostChain.MAIN_TARGET_ID, BEFORE));
+		if (effect == null) return;
+		before = PostFx.screenTarget(before, "femboyware hand before");
+		PostFx.run(effect, Map.of(BEFORE, before));
+		snapped = true;
+	}
+
+	/** Once the hand is drawn: turn what changed into glass. */
+	public void afterHand() {
+		if (!snapped || !isEnabled() || before == null) return;
+		snapped = false;
+		PostChain effect = PostFx.chain(GLASS, Set.of(PostChain.MAIN_TARGET_ID, BEFORE));
+		if (effect == null) return;
+		int c = color.get();
+		float time = (float) (((System.nanoTime() - STARTED) / 1e9) % 3600);
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			PostFx.uniforms(effect, "GlassConfig", Std140Builder.onStack(stack, 32)
+				.putVec4(((c >> 16) & 0xFF) / 255f, ((c >> 8) & 0xFF) / 255f, (c & 0xFF) / 255f, 1)
+				.putVec4(tint.getFloat(), edges.getFloat(), glow.getFloat(), time)
+				.get());
+		}
+		PostFx.run(effect, Map.of(BEFORE, before));
+	}
+}
