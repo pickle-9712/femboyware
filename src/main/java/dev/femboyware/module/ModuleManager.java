@@ -10,6 +10,8 @@ import dev.femboyware.module.client.MoveFixModule;
 import dev.femboyware.module.combat.AuraModule;
 import dev.femboyware.module.combat.TpAuraModule;
 import dev.femboyware.module.combat.AutoAnchorModule;
+import dev.femboyware.module.combat.GrimAnchorModule;
+import dev.femboyware.module.combat.GrimCrystalModule;
 import dev.femboyware.module.combat.AutoCrystalModule;
 import dev.femboyware.module.combat.AutoDripstoneModule;
 import dev.femboyware.module.combat.AutoGappleModule;
@@ -250,6 +252,8 @@ public class ModuleManager {
 		register(new LegitPotModule());
 		register(new BodyguardModule());
 		register(new AutoCrystalModule());
+		register(new GrimCrystalModule());
+		register(new GrimAnchorModule());
 		register(new AutoDripstoneModule());
 		register(new AutoMineModule());
 		register(new AutoNetheriteScrapModule());
