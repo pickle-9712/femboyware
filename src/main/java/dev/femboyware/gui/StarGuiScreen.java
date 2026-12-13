@@ -242,6 +242,13 @@ public class StarGuiScreen extends Screen {
 
 	// ---------------------------------------------------------------- helpers
 
+	/** An icon colour that shows up on the accent: white, or dark slate when the accent itself is light (white themes). */
+	private int onAccent() {
+		int c = accent();
+		float lum = (0.299f * ((c >> 16) & 255) + 0.587f * ((c >> 8) & 255) + 0.114f * (c & 255)) / 255f;
+		return lum > 0.72f ? 0xFF2B3240 : 0xFFFFFFFF;
+	}
+
 	private int accent() {
 		return (module.accentFromTheme() ? Theme.accent() : module.menuAccent().get()) | 0xFF000000;
 	}
@@ -787,7 +794,7 @@ public class StarGuiScreen extends Screen {
 				context.enableScissor(Math.round(iconX - 6), Math.round(cy - 6), Math.round(iconX + 6), Math.round(cy + 6));
 				face(context, iconX - 6, cy - 6, 12);
 				context.disableScissor();
-			} else icon(context, iconOf(item), iconX, cy, 8.5f, StarDraw.lerp(0xFFC9C5D4, 0xFFFFFFFF, Math.max(sel, hv)));
+			} else icon(context, iconOf(item), iconX, cy, 8.5f, StarDraw.lerp(StarDraw.lerp(0xFFC9C5D4, 0xFFFFFFFF, hv), onAccent(), sel));
 			if (sel > 0.05f) {
 				context.enableScissor(Math.round(x), Math.round(cy - d / 2), Math.round(x + w), Math.round(cy + d / 2));
 				text(context, label(item), x + d - 2, cy - 2.9f, 0.72f, fade(TEXT, sel), true);
@@ -935,7 +942,7 @@ public class StarGuiScreen extends Screen {
 		if (on > 0.01f) glow(context, ix + is / 2, iy + is / 2, is * 2.4f, is * 2.4f, fade(accent(), 0.4f * on));
 		StarDraw.rect(context, ix, iy, ix + is, iy + is, 5.5f, 0x1AFFFFFF);
 		if (on > 0.01f) StarDraw.gradient(context, ix, iy, ix + is, iy + is, 5.5f, fade(accentLeft(), on), fade(accentRight(), on));
-		icon(context, moduleIcon(m), ix + is / 2, iy + is / 2, 10, StarDraw.lerp(0xFFB9B4C6, 0xFFFFFFFF, Math.max(on, hv * 0.5f)));
+		icon(context, moduleIcon(m), ix + is / 2, iy + is / 2, 10, StarDraw.lerp(StarDraw.lerp(0xFFB9B4C6, 0xFFFFFFFF, hv * 0.5f), onAccent(), on));
 		// Switch, or an arrow for the ones that open a page
 		float right = x + w - 9;
 		if (page) icon(context, "chevron", right - 4, y + 15, 7, StarDraw.lerp(FAINT, TEXT, hv));
