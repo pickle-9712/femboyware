@@ -16,6 +16,7 @@ public class KeystrokesModule extends HudElement {
 	private static final int KEY = 20;
 	private static final int GAP = 2;
 
+	private final dev.femboyware.setting.ChoiceSetting style = add(new dev.femboyware.setting.ChoiceSetting("Style", "Just the letters, or keys in glass boxes", "Minimal", () -> java.util.List.of("Minimal", "Boxes")));
 	private final BoolSetting mouse = add(new BoolSetting("Mouse", "Show the mouse buttons with clicks per second", true));
 	private final BoolSetting space = add(new BoolSetting("Space", "Show the space bar", true));
 
@@ -55,6 +56,10 @@ public class KeystrokesModule extends HudElement {
 		while (!leftClicks.isEmpty() && now - leftClicks.peekFirst() > 1000) leftClicks.pollFirst();
 		while (!rightClicks.isEmpty() && now - rightClicks.peekFirst() > 1000) rightClicks.pollFirst();
 
+		if (style.get().equals("Minimal")) {
+			minimal(context, left, top, editing, leftDown, rightDown);
+			return;
+		}
 		key(context, left + KEY + GAP, top, KEY, KEY, "W", mc.options.keyUp);
 		int row = top + KEY + GAP;
 		key(context, left, row, KEY, KEY, "A", mc.options.keyLeft);
@@ -72,6 +77,39 @@ public class KeystrokesModule extends HudElement {
 			box(context, left, row, width(editing), 10, down);
 			context.fill(left + width(editing) / 2 - 8, row + 5, left + width(editing) / 2 + 8, row + 6, down ? (usesCustomColors() ? pressedText.get() : Theme.pressedText()) : textColor());
 		}
+	}
+
+	/** The letters on their own, bright while held, with the mouse buttons and CPS under them. */
+	private void minimal(GuiGraphics context, int left, int top, boolean editing, boolean leftDown, boolean rightDown) {
+		float step = KEY + GAP;
+		letter(context, "W", left + step * 1.5f, top + KEY / 2f, mc.options.keyUp);
+		letter(context, "A", left + step * 0.5f, top + step + KEY / 2f, mc.options.keyLeft);
+		letter(context, "S", left + step * 1.5f, top + step + KEY / 2f, mc.options.keyDown);
+		letter(context, "D", left + step * 2.5f, top + step + KEY / 2f, mc.options.keyRight);
+		float row = top + step * 2;
+		if (mouse.get()) {
+			int half = (width(editing) - GAP) / 2;
+			mouseLabel(context, "LMB", leftClicks.size(), left + half / 2f, row, leftDown);
+			mouseLabel(context, "RMB", rightClicks.size(), left + half + GAP + half / 2f, row, rightDown);
+			row += step;
+		}
+		if (space.get()) {
+			boolean down = mc.player != null && KeyUtil.isPhysicallyPressed(mc.options.keyJump);
+			int w = width(editing);
+			dev.femboyware.gui.StarDraw.rect(context, left + w / 2f - 12, row + 4, left + w / 2f + 12, row + 5.5f, 0.75f, down ? 0xFFFFFFFF : 0x80FFFFFF);
+		}
+	}
+
+	private void letter(GuiGraphics context, String label, float cx, float cy, KeyMapping binding) {
+		boolean down = mc.player != null && KeyUtil.isPhysicallyPressed(binding);
+		if (down) dev.femboyware.gui.StarDraw.circle(context, cx, cy, 8, 0x22FFFFFF);
+		dev.femboyware.gui.HudKit.textCenter(context, label, cx + 0.4f, cy - 3.4f + 0.4f, 0.95f, 0x60000000, true);
+		dev.femboyware.gui.HudKit.textCenter(context, label, cx, cy - 3.4f, 0.95f, down ? 0xFFFFFFFF : 0xD8F4F2F8, true);
+	}
+
+	private void mouseLabel(GuiGraphics context, String label, int cps, float cx, float y, boolean down) {
+		dev.femboyware.gui.HudKit.textCenter(context, label, cx, y + 3, 0.82f, down ? 0xFFFFFFFF : 0xD8F4F2F8, true);
+		dev.femboyware.gui.HudKit.textCenter(context, cps + " CPS", cx, y + 11.5f, 0.55f, dev.femboyware.gui.HudKit.MUTED, true);
 	}
 
 	private void key(GuiGraphics context, int x, int y, int w, int h, String label, KeyMapping binding) {

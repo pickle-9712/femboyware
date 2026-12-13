@@ -1,7 +1,7 @@
 package dev.femboyware.module.hud;
 
-import dev.femboyware.gui.Glass;
-import dev.femboyware.gui.Theme;
+import dev.femboyware.gui.HudKit;
+import dev.femboyware.gui.StarDraw;
 import dev.femboyware.setting.BoolSetting;
 import dev.femboyware.setting.ColorSetting;
 import dev.femboyware.setting.NumberSetting;
@@ -29,20 +29,28 @@ public class RegionMapModule extends HudElement {
 		return cellSize.get().intValue() * DonutGoliaths.GRID;
 	}
 
+	private static final int HEAD = 24, PAD = 6;
+
+	private int legendRows() {
+		return (DonutGoliaths.REGIONS.length + 1) / 2;
+	}
+
 	@Override
 	public int width(boolean editing) {
-		return side() + 8;
+		return Math.max(side() + PAD * 2, 110);
 	}
 
 	@Override
 	public int height(boolean editing) {
-		return side() + 8 + (info.get() ? 11 : 0) + (legend.get() ? 10 * ((DonutGoliaths.REGIONS.length + 1) / 2) + 2 : 0);
+		return (info.get() ? HEAD : PAD) + side() + PAD + (legend.get() ? 9 * legendRows() + 3 : 0);
 	}
 
 	@Override
 	protected void draw(GuiGraphics context, int left, int top, boolean editing) {
-		Glass.draw(context, left, top, left + width(editing), top + height(editing), 4, backgroundColor(Theme.list()), false);
-		int cell = cellSize.get().intValue(), x0 = left + 4, y0 = top + 4;
+		int w = width(editing);
+		HudKit.card(context, left, top, left + w, top + height(editing), 8);
+		int cell = cellSize.get().intValue();
+		float x0 = left + (w - side()) / 2f, y0 = top + (info.get() ? HEAD : PAD);
 		DonutGoliaths.Goliath here = null;
 		boolean known = mc.player != null && mc.level != null && mc.level.dimension() != Level.END;
 		double wx = 0, wz = 0;
@@ -53,11 +61,13 @@ public class RegionMapModule extends HudElement {
 			here = DonutGoliaths.at(wx, wz);
 		}
 		if (info.get()) {
-			String text = here == null ? "Not on a goliath" : here.label();
-			context.drawString(mc.font, text, x0, y0, here == null ? mutedColor() : textColor());
-			y0 += 11;
+			StarDraw.rect(context, left + 6, top + 6, left + 18, top + 18, 3.5f, 0x22FFFFFF);
+			HudKit.icon(context, "map", left + 12, top + 12, 7.5f, HudKit.TEXT);
+			HudKit.text(context, HudKit.fit(here == null ? "Not mapped" : here.label(), w - 30, 0.72f, true), left + 22, top + 6.5f, 0.72f, HudKit.TEXT, true);
+			HudKit.text(context, "DonutSMP regions, overworld", left + 22, top + 14.5f, 0.5f, HudKit.MUTED, false);
 		}
-		int alpha = (int) Math.round(opacity.get() * 255) << 24;
+		int alpha = (int) Math.round(opacity.get() * 255);
+		float inset = cell >= 4 ? 0.4f : 0.2f;
 		for (int v = 0; v < DonutGoliaths.GRID; v++)
 			for (int u = 0; u < DonutGoliaths.GRID; u++) {
 				int found = DonutGoliaths.square(u, v);
@@ -65,10 +75,9 @@ public class RegionMapModule extends HudElement {
 				int region = found / 1000;
 				boolean mine = here != null && found == here.region() * 1000 + here.index();
 				int rgb = DonutGoliaths.COLORS[region] & 0xFFFFFF;
-				int x = x0 + u * cell, y = y0 + v * cell;
-				context.fill(x, y, x + cell, y + cell, (mine ? 0xFF000000 : alpha) | rgb);
-				if (DonutGoliaths.square(u + 1, v) != found) context.fill(x + cell - 1, y, x + cell, y + cell, 0x60000000);
-				if (DonutGoliaths.square(u, v + 1) != found) context.fill(x, y + cell - 1, x + cell, y + cell, 0x60000000);
+				float x = x0 + u * cell, y = y0 + v * cell;
+				StarDraw.rect(context, x + inset, y + inset, x + cell - inset, y + cell - inset, Math.min(1.2f, cell * 0.2f), ((mine ? 255 : alpha) << 24) | rgb);
+				if (mine) StarDraw.outline(context, x, y, x + cell, y + cell, Math.min(1.2f, cell * 0.2f), 0xFFFFFFFF, 1);
 			}
 		if (known) {
 			double px = (wx + DonutGoliaths.HALF) / DonutGoliaths.SQUARE * cell + x0, pz = (wz + DonutGoliaths.HALF) / DonutGoliaths.SQUARE * cell + y0;
@@ -76,24 +85,21 @@ public class RegionMapModule extends HudElement {
 			if (px >= x0 && pz >= y0 && px < x0 + side && pz < y0 + side) drawArrow(context, (float) px, (float) pz, mc.player.getYRot());
 		}
 		if (legend.get()) {
-			int y = y0 + side() + 3, colW = side() / 2;
+			float y = y0 + side() + 4, colW = (w - PAD * 2) / 2f;
 			for (int i = 0; i < DonutGoliaths.REGIONS.length; i++) {
-				int x = x0 + (i % 2) * colW, ly = y + (i / 2) * 10;
-				context.fill(x, ly + 1, x + 6, ly + 7, 0xFF000000 | DonutGoliaths.COLORS[i]);
-				context.drawString(mc.font, DonutGoliaths.REGIONS[i], x + 9, ly, textColor(), false);
+				float x = left + PAD + (i % 2) * colW, ly = y + (i / 2) * 9;
+				StarDraw.circle(context, x + 2.5f, ly + 3, 2.2f, 0xFF000000 | DonutGoliaths.COLORS[i]);
+				HudKit.text(context, DonutGoliaths.REGIONS[i], x + 7, ly + 1, 0.55f, HudKit.MUTED, false);
 			}
 		}
 	}
 
 	/** A small arrow pointing the way you face (north is up on the map). */
 	private void drawArrow(GuiGraphics context, float x, float y, float yaw) {
-		double a = Math.toRadians(yaw);
-		float fx = (float) -Math.sin(a), fz = (float) Math.cos(a);
-		int color = arrow.get() | 0xFF000000;
-		for (int i = 0; i <= 6; i++) {
-			int dx = Math.round(x + fx * i), dy = Math.round(y + fz * i);
-			context.fill(dx - 1, dy - 1, dx + 1, dy + 1, color);
-		}
-		context.fill(Math.round(x) - 2, Math.round(y) - 2, Math.round(x) + 2, Math.round(y) + 2, 0xFFFFFFFF);
+		context.pose().pushMatrix();
+		context.pose().translate(x, y);
+		context.pose().rotate((float) Math.toRadians(yaw + 180));
+		HudKit.icon(context, "navigate", 0, 0, 7, arrow.get() | 0xFF000000);
+		context.pose().popMatrix();
 	}
 }

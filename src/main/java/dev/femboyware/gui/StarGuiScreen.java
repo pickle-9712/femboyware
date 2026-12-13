@@ -1988,7 +1988,13 @@ public class StarGuiScreen extends Screen {
 			StarDraw.rect(context, x2 - 5, barY, x2 - 3.5f, barY + barH, 0.75f, 0x40FFFFFF);
 		}
 		context.fill(Math.round(x1 + 10), Math.round(y2 - footH), Math.round(x2 - 10), Math.round(y2 - footH) + 1, 0x12FFFFFF);
-		text(context, "Click a tile to turn it on or off  ·  right-click for its settings", x1 + 10, y2 - footH + 8, 0.58f, FAINT, false);
+		text(context, "Right-click a tile for its settings", x1 + 10, y2 - footH + 8, 0.58f, FAINT, false);
+		// Frosted glass: every HUD element's card
+		float fr = ease("frosted", module.frostedHud(), 14);
+		float fx = x2 - 10 - 16;
+		textRight(context, "Frosted glass", fx - 5, y2 - footH + 7.6f, 0.62f, TEXT, true);
+		toggle(context, fx, y2 - footH + 6.5f, 16, 9, fr);
+		hit(fx - 5 - tw("Frosted glass", 0.62f, true), y2 - footH + 3, x2 - 8, y2 - 3, () -> module.setFrostedHud(!module.frostedHud()));
 	}
 
 	private void hudTile(GuiGraphics context, HudElement m, float x, float y, float w, float h) {

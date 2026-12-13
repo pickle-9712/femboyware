@@ -22,10 +22,48 @@ public final class HudKit {
 	private HudKit() {
 	}
 
-	/** A rounded glass card. */
+	/** Whether HUD cards are frosted glass (the HUD elements panel's switch), else plain dark cards. */
+	public static boolean frosted() {
+		var modules = dev.femboyware.FemboyWare.getModules();
+		return modules == null || modules.get(dev.femboyware.module.client.ClickGuiModule.class).frostedHud();
+	}
+
+	/** A rounded card: frosted glass, or a plain dark one. */
 	public static void card(GuiGraphics context, float x1, float y1, float x2, float y2, float radius) {
+		if (frosted()) {
+			Glass.draw(context, Math.round(x1), Math.round(y1), Math.round(x2), Math.round(y2), Math.round(radius), 0x8A16141C, false);
+			return;
+		}
 		StarDraw.rect(context, x1, y1, x2, y2, radius, CARD);
 		StarDraw.outline(context, x1, y1, x2, y2, radius, BORDER, 1);
+	}
+
+	/** A round card, for the radar. */
+	public static void disc(GuiGraphics context, float x1, float y1, float x2, float y2) {
+		if (frosted()) {
+			Glass.ellipse(context, Math.round(x1), Math.round(y1), Math.round(x2), Math.round(y2), 0x8A16141C);
+			StarDraw.outline(context, x1, y1, x2, y2, (x2 - x1) / 2, 0x30FFFFFF, 1);
+			return;
+		}
+		StarDraw.circle(context, (x1 + x2) / 2, (y1 + y2) / 2, (x2 - x1) / 2, CARD);
+		StarDraw.outline(context, x1, y1, x2, y2, (x2 - x1) / 2, BORDER, 1);
+	}
+
+	/** A rank-style tag: coloured text in a tinted, outlined pill. Returns its width. */
+	public static float tag(GuiGraphics context, String s, float right, float cy, int color) {
+		float w = width(s, 0.5f, true) + 7;
+		StarDraw.rect(context, right - w, cy - 4, right, cy + 4, 4, (0x30 << 24) | (color & 0xFFFFFF));
+		StarDraw.outline(context, right - w, cy - 4, right, cy + 4, 4, (0x70 << 24) | (color & 0xFFFFFF), 1);
+		text(context, s, right - w + 3.5f, cy - 2.4f, 0.5f, color | 0xFF000000, true);
+		return w;
+	}
+
+	/** {@code s} cut short with an ellipsis to fit {@code max}. */
+	public static String fit(String s, float max, float scale, boolean bold) {
+		if (width(s, scale, bold) <= max) return s;
+		String cut = s;
+		while (!cut.isEmpty() && width(cut + "...", scale, bold) > max) cut = cut.substring(0, cut.length() - 1);
+		return cut.trim() + "...";
 	}
 
 	/** A small pill, like the coordinates' and timer's. */
@@ -61,6 +99,32 @@ public final class HudKit {
 		context.pose().translate(cx - size / 2, cy - size / 2);
 		context.pose().scale(size / 16f, size / 16f);
 		context.blit(RenderPipelines.GUI_TEXTURED, id, 0, 0, 0, 0, 16, 16, 64, 64, 64, 64, color);
+		context.pose().popMatrix();
+	}
+
+	/** Someone in the tab list's face. */
+	public static void face(GuiGraphics context, net.minecraft.client.multiplayer.PlayerInfo info, float x, float y, float size) {
+		context.pose().pushMatrix();
+		context.pose().translate(x, y);
+		context.pose().scale(size / 16f, size / 16f);
+		//? if >=26.1 {
+		/*net.minecraft.client.gui.components.PlayerFaceExtractor.extractRenderState(context, info.getSkin(), 0, 0, 16);
+		*///?} else {
+		net.minecraft.client.gui.components.PlayerFaceRenderer.draw(context, info.getSkin(), 0, 0, 16);
+		//?}
+		context.pose().popMatrix();
+	}
+
+	/** A player's face. */
+	public static void face(GuiGraphics context, net.minecraft.client.player.AbstractClientPlayer player, float x, float y, float size) {
+		context.pose().pushMatrix();
+		context.pose().translate(x, y);
+		context.pose().scale(size / 16f, size / 16f);
+		//? if >=26.1 {
+		/*net.minecraft.client.gui.components.PlayerFaceExtractor.extractRenderState(context, player.getSkin(), 0, 0, 16);
+		*///?} else {
+		net.minecraft.client.gui.components.PlayerFaceRenderer.draw(context, player.getSkin(), 0, 0, 16);
+		//?}
 		context.pose().popMatrix();
 	}
 

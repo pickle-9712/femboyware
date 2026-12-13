@@ -1,7 +1,7 @@
 package dev.femboyware.module.hud;
 
-import dev.femboyware.gui.Glass;
-import dev.femboyware.gui.Theme;
+import dev.femboyware.gui.HudKit;
+import dev.femboyware.gui.StarDraw;
 import dev.femboyware.setting.BoolSetting;
 import dev.femboyware.setting.StringSetting;
 import dev.femboyware.util.ChatUtil;
@@ -29,9 +29,8 @@ public class StaffListModule extends HudElement {
 	private final StringSetting extra = add(new StringSetting("Extra Names", "More staff names, comma separated", ""));
 	private final StringSetting extraRanks = add(new StringSetting("Extra Ranks", "More rank words that mean staff, comma separated", ""));
 	private final BoolSetting notify = add(new BoolSetting("Notify", "Say in chat when staff join or leave", true));
-	private final BoolSetting background = add(new BoolSetting("Background", "A glass box behind it", true));
 
-	private record Staff(String name, String rank, boolean spectating) {
+	private record Staff(String name, String rank, boolean spectating, PlayerInfo info) {
 	}
 
 	private List<Staff> staff = new ArrayList<>();
@@ -66,7 +65,7 @@ public class StaffListModule extends HudElement {
 			String rank = rank(info, ranks);
 			if (rank == null && names.contains(name.toLowerCase(Locale.ROOT))) rank = "Staff";
 			if (rank == null) continue;
-			found.add(new Staff(name, rank, info.getGameMode() == GameType.SPECTATOR));
+			found.add(new Staff(name, rank, info.getGameMode() == GameType.SPECTATOR, info));
 		}
 		found.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
 		staff = found;
@@ -108,38 +107,59 @@ public class StaffListModule extends HudElement {
 		return s.isEmpty() ? s : s.substring(0, 1).toUpperCase(Locale.ROOT) + s.substring(1);
 	}
 
-	private List<String[]> rows(boolean editing) {
-		List<String[]> rows = new ArrayList<>();
+	private static final int W = 112, ROW = 13, HEAD = 18;
+
+	private List<Staff> shown(boolean editing) {
 		List<Staff> list = staff;
-		if (list.isEmpty() && editing) list = List.of(new Staff("Notch", "Admin", false), new Staff("jeb_", "Mod", true));
-		for (Staff s : list) rows.add(new String[]{s.rank, s.name + (s.spectating ? " (spectating)" : "")});
-		return rows;
+		if (list.isEmpty() && editing) list = List.of(new Staff("Notch", "Owner", false, null), new Staff("jeb_", "Sr. Mod", true, null));
+		return list;
 	}
 
 	@Override
 	public int width(boolean editing) {
-		List<String[]> rows = rows(editing);
-		int widest = mc.font.width("Staff (0)");
-		for (String[] r : rows) widest = Math.max(widest, mc.font.width(r[0]) + 6 + mc.font.width(r[1]));
-		return widest + (background.get() ? 12 : 0);
+		return W;
 	}
 
 	@Override
 	public int height(boolean editing) {
-		return (rows(editing).size() + 1) * 10 + (background.get() ? 8 : 0);
+		return HEAD + shown(editing).size() * ROW + 4;
+	}
+
+	/** A colour for each kind of rank: owners blue, admins red, mods green, helpers gold, the rest violet. */
+	private static int rankColor(String rank) {
+		String r = rank.toLowerCase(Locale.ROOT);
+		if (r.contains("owner") || r.contains("founder") || r.contains("manager")) return 0xFF7EA6FF;
+		if (r.contains("admin")) return 0xFFFF7A7A;
+		if (r.contains("mod")) return 0xFF63D98F;
+		if (r.contains("helper") || r.contains("support")) return 0xFFFFC857;
+		if (r.contains("dev")) return 0xFF5EE0E0;
+		return 0xFFB18CFF;
 	}
 
 	@Override
 	protected void draw(GuiGraphics context, int left, int top, boolean editing) {
-		List<String[]> rows = rows(editing);
-		if (background.get()) Glass.draw(context, left, top, left + width(editing), top + height(editing), 4, backgroundColor(Theme.list()), false);
-		int pad = background.get() ? 6 : 0, y = top + (background.get() ? 4 : 0);
-		context.drawString(mc.font, "Staff (" + rows.size() + ")", left + pad, y, accentColor());
-		y += 10;
-		for (String[] r : rows) {
-			context.drawString(mc.font, r[0], left + pad, y, Theme.staff());
-			context.drawString(mc.font, r[1], left + pad + mc.font.width(r[0]) + 6, y, textColor());
-			y += 10;
+		List<Staff> list = shown(editing);
+		int h = height(editing);
+		HudKit.card(context, left, top, left + W, top + h, 6);
+		// Header: an icon, the title and how many are on
+		StarDraw.rect(context, left + 4, top + 4, left + 14, top + 14, 3, 0x22FFFFFF);
+		HudKit.icon(context, "shield", left + 9, top + 9, 6.5f, HudKit.TEXT);
+		HudKit.text(context, "Staff", left + 18, top + 6.2f, 0.72f, HudKit.TEXT, true);
+		String online = list.size() + " online";
+		float ow = HudKit.width(online, 0.5f, true) + 13;
+		int pillColor = list.isEmpty() ? 0xFF8E8A99 : 0xFFFF6FAE;
+		StarDraw.rect(context, left + W - 4 - ow, top + 5, left + W - 4, top + 13, 4, (0x30 << 24) | (pillColor & 0xFFFFFF));
+		StarDraw.circle(context, left + W - ow + 0.5f, top + 9, 1.6f, pillColor);
+		HudKit.text(context, online, left + W - ow + 4, top + 6.6f, 0.5f, pillColor, true);
+		float y = top + HEAD;
+		for (Staff st : list) {
+			if (st.info() != null) HudKit.face(context, st.info(), left + 5, y + 2, 9);
+			else HudKit.icon(context, "person", left + 9.5f, y + 6.5f, 8, HudKit.MUTED);
+			float tagW = HudKit.width(st.rank().toUpperCase(Locale.ROOT), 0.5f, true) + 7;
+			String name = HudKit.fit(st.name(), W - 26 - tagW, 0.66f, true);
+			HudKit.text(context, name, left + 18, y + 4, 0.66f, st.spectating() ? HudKit.MUTED : HudKit.TEXT, true);
+			HudKit.tag(context, st.rank().toUpperCase(Locale.ROOT), left + W - 5, y + 6.5f, rankColor(st.rank()));
+			y += ROW;
 		}
 	}
 }

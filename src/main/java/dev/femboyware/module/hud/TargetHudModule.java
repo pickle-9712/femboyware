@@ -3,7 +3,8 @@ package dev.femboyware.module.hud;
 import dev.femboyware.setting.ColorSetting;
 import dev.femboyware.FemboyWare;
 import dev.femboyware.event.PacketEvent;
-import dev.femboyware.gui.Glass;
+import dev.femboyware.gui.HudKit;
+import dev.femboyware.gui.StarDraw;
 import dev.femboyware.gui.Theme;
 import dev.femboyware.module.combat.AuraModule;
 import dev.femboyware.module.combat.AutoCrystalModule;
@@ -12,11 +13,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.client.gui.GuiGraphics;
-//? if >=26.1 {
-/*import net.minecraft.client.gui.components.PlayerFaceExtractor;
-*///?} else {
-import net.minecraft.client.gui.components.PlayerFaceRenderer;
-//?}
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
 import net.minecraft.util.Mth;
@@ -36,7 +32,7 @@ import net.minecraft.world.phys.EntityHitResult;
  */
 public class TargetHudModule extends HudElement {
 	private static final int WIDTH = 150;
-	private static final int HEIGHT = 52;
+	private static final int HEIGHT = 48;
 	/** The player you hit stays the target this long. */
 	private static final long HIT_MEMORY = 6000;
 
@@ -106,56 +102,61 @@ public class TargetHudModule extends HudElement {
 			shownId = -1;
 			return;
 		}
-		Glass.draw(context, left, top, left + WIDTH, top + HEIGHT, Math.min(6, Theme.roundness()), backgroundColor(Theme.panel()), true);
+		HudKit.card(context, left, top, left + WIDTH, top + HEIGHT, 7);
 
 		// Face, with the hat layer
-		//? if >=26.1 {
-		/*if (target instanceof AbstractClientPlayer client) PlayerFaceExtractor.extractRenderState(context, client.getSkin(), left + 6, top + 6, 26);
-		*///?} else {
-		if (target instanceof AbstractClientPlayer client) PlayerFaceRenderer.draw(context, client.getSkin(), left + 6, top + 6, 26);
-		//?}
+		StarDraw.rect(context, left + 5, top + 5, left + 25, top + 25, 4, 0x22FFFFFF);
+		if (target instanceof AbstractClientPlayer client) HudKit.face(context, client, left + 6, top + 6, 18);
 
-		int textLeft = left + 38;
-		context.drawString(mc.font, target.getName().getString(), textLeft, top + 6, textColor());
-		String info = String.format(Locale.ROOT, "%.1fm", mc.player.distanceTo(target));
-		int popped = pops.getOrDefault(target.getId(), 0);
-		if (popped > 0) info += "  ·  " + popped + (popped == 1 ? " pop" : " pops");
-		context.drawString(mc.font, info, textLeft, top + 17, mutedColor());
-
-		// Health bar: green when full through yellow to red, with absorption in gold beyond it
 		float health = target.getHealth();
+		float max = target.getMaxHealth();
+		float absorption = target.getAbsorptionAmount();
+		boolean friend = FemboyWare.getFriends().isFriend(target);
+		float tagW = HudKit.width(friend ? "FRIEND" : "PLAYER", 0.5f, true) + 7;
+		HudKit.text(context, HudKit.fit(target.getName().getString(), WIDTH - 40 - tagW, 0.8f, true), left + 30, top + 7, 0.8f, HudKit.TEXT, true);
+		HudKit.tag(context, friend ? "FRIEND" : "PLAYER", left + WIDTH - 6, top + 10, friend ? 0xFF63D98F : 0xFFC9C5D4);
+		// Hearts and the rest under the name
+		HudKit.icon(context, "heart", left + 33, top + 19.5f, 6, healthColor(health / max));
+		String hp = String.format(Locale.ROOT, "%.1f", health);
+		HudKit.text(context, hp, left + 38, top + 17.3f, 0.62f, HudKit.TEXT, true);
+		float after = left + 38 + HudKit.width(hp, 0.62f, true) + 3;
+		if (absorption > 0) {
+			String abs = String.format(Locale.ROOT, "+%.0f", absorption);
+			HudKit.text(context, abs, after, top + 17.3f, 0.62f, usesCustomColors() ? absorptionColor.get() : Theme.absorption(), true);
+			after += HudKit.width(abs, 0.62f, true) + 3;
+		}
+		int popped = pops.getOrDefault(target.getId(), 0);
+		if (popped > 0) HudKit.text(context, "· " + popped + (popped == 1 ? " pop" : " pops"), after, top + 17.5f, 0.58f, HudKit.MUTED, false);
+		String dist = String.format(Locale.ROOT, "%.1f m", mc.player.distanceTo(target));
+		HudKit.text(context, dist, left + WIDTH - 6 - HudKit.width(dist, 0.58f, false), top + 17.5f, 0.58f, HudKit.MUTED, false);
+
+		// Health bar: slides to the new value, absorption in gold beyond it
 		if (shownId != target.getId() || shownHealth < 0) shownHealth = health;
 		shownId = target.getId();
 		shownHealth += (health - shownHealth) * 0.25f;
-		float max = target.getMaxHealth();
-		float absorption = target.getAbsorptionAmount();
-		int barLeft = left + 6;
-		int barRight = left + WIDTH - 6;
-		int barTop = top + HEIGHT - 10;
-		Glass.rounded(context, barLeft, barTop, barRight, barTop + 4, 2, Theme.barTrack());
+		float barLeft = left + 6, barRight = left + WIDTH - 6, barY = top + 30;
+		StarDraw.rect(context, barLeft, barY, barRight, barY + 2.5f, 1.25f, 0x22FFFFFF);
 		float fraction = Mth.clamp(shownHealth / (max + absorption), 0, 1);
-		int filled = barLeft + Math.round((barRight - barLeft) * fraction);
-		if (filled > barLeft) Glass.rounded(context, barLeft, barTop, filled, barTop + 4, 2, healthColor(health / max));
+		float filled = barLeft + (barRight - barLeft) * fraction;
+		if (filled > barLeft + 1) StarDraw.rect(context, barLeft, barY, filled, barY + 2.5f, 1.25f, healthColor(health / max));
 		if (absorption > 0) {
-			int gold = Math.min(barRight, filled + Math.round((barRight - barLeft) * absorption / (max + absorption)));
-			Glass.rounded(context, filled, barTop, gold, barTop + 4, 2, (usesCustomColors() ? absorptionColor.get() : Theme.absorption()));
+			float gold = Math.min(barRight, filled + (barRight - barLeft) * absorption / (max + absorption));
+			if (gold > filled + 1) StarDraw.rect(context, filled, barY, gold, barY + 2.5f, 1.25f, usesCustomColors() ? absorptionColor.get() : Theme.absorption());
 		}
-		String hp = String.format(Locale.ROOT, "%.1f", health + absorption);
-		context.drawString(mc.font, hp, barRight - mc.font.width(hp), top + 6, healthColor(health / max));
 
-		// Armour, head to feet, with durability bars
-		int itemLeft = textLeft;
+		// Armour and hands along the bottom
+		float itemLeft = left + 6;
 		for (EquipmentSlot slot : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET, EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND}) {
 			ItemStack stack = target.getItemBySlot(slot);
 			if (!stack.isEmpty()) {
 				context.pose().pushMatrix();
-				context.pose().translate(itemLeft, top + 26);
-				context.pose().scale(0.7f, 0.7f);
+				context.pose().translate(itemLeft, top + 35);
+				context.pose().scale(0.6f, 0.6f);
 				context.renderItem(stack, 0, 0);
 				context.renderItemDecorations(mc.font, stack, 0, 0);
 				context.pose().popMatrix();
 			}
-			itemLeft += 13;
+			itemLeft += 12;
 		}
 	}
 
