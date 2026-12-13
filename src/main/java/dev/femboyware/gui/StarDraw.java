@@ -1,19 +1,45 @@
 package dev.femboyware.gui;
 
+import com.mojang.blaze3d.platform.NativeImage;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
 
 /**
- * Shapes for the Starlight menu, drawn in real screen pixels so curves stay smooth at any scale:
- * rounded rectangles and pills with soft (anti-aliased) corners, outlines, and left-to-right
- * gradients. Coordinates are canvas units, as everywhere else on our canvas.
+ * Shapes for the Starlight menu: rounded rectangles, pills, circles and outlines with smooth edges,
+ * and left-to-right gradients. Each shape is painted once into a small texture at real screen
+ * resolution and reused; a plain shape is painted white and tinted when drawn, so one texture
+ * serves every colour and fading costs nothing. Coordinates are canvas units.
  */
 final class StarDraw {
-	private StarDraw() {
+	private record Key(int width, int height, int radius, int ring, int left, int right) {
 	}
 
-	private static int alpha(int color, float a) {
-		int base = color >>> 24;
-		return (Math.round(base * Math.max(0, Math.min(1, a))) << 24) | (color & 0xFFFFFF);
+	private static final class Cached {
+		final Identifier id;
+		final long pixels;
+		long used = System.nanoTime();
+
+		Cached(Identifier id, long pixels) {
+			this.id = id;
+			this.pixels = pixels;
+		}
+	}
+
+	private static final int MAX_TEXTURES = 400;
+	private static final long MAX_PIXELS = 16_000_000;
+	private static final long IN_USE_NANOS = 500_000_000L;
+	private static final Map<Key, Cached> CACHE = new LinkedHashMap<>(64, 0.75f, true);
+	private static long cachedPixels;
+	private static int nextId;
+
+	private StarDraw() {
 	}
 
 	static int lerp(int a, int b, float t) {
@@ -26,87 +52,96 @@ final class StarDraw {
 		return out;
 	}
 
-	/** How far in from the top (and bottom) the rounded edge is in column {@code i} of a corner of radius {@code r}. */
-	private static float inset(float r, float i) {
-		float dx = r - (i + 0.5f);
-		if (dx <= 0) return 0;
-		return r - (float) Math.sqrt(Math.max(0, r * r - dx * dx));
-	}
-
-	/** A filled rounded rectangle. */
 	static void rect(GuiGraphics context, float x1, float y1, float x2, float y2, float radius, int color) {
-		gradient(context, x1, y1, x2, y2, radius, color, color);
+		if ((color >>> 24) == 0) return;
+		draw(context, x1, y1, x2, y2, radius, 0, 0xFFFFFFFF, 0xFFFFFFFF, color);
 	}
 
-	/** A filled rounded rectangle shading from {@code left} to {@code right}. */
-	static void gradient(GuiGraphics context, float x1, float y1, float x2, float y2, float radius, int left, int right) {
-		if ((left >>> 24) == 0 && (right >>> 24) == 0) return;
-		int d = UiScale.density();
-		int li = Math.round(x1 * d), ri = Math.round(x2 * d), ti = Math.round(y1 * d), bi = Math.round(y2 * d);
-		if (ri <= li || bi <= ti) return;
-		float r = Math.min(radius * d, Math.min(ri - li, bi - ti) / 2f);
-		int rr = (int) Math.ceil(r);
-		context.pose().pushMatrix();
-		context.pose().scale(1f / d, 1f / d);
-		int width = ri - li;
-		boolean flat = left == right;
-		if (flat && ri - rr > li + rr) context.fill(li + rr, ti, ri - rr, bi, left);
-		for (int x = li; x < ri; x++) {
-			int i = x - li;
-			boolean corner = i < rr || i >= width - rr;
-			if (flat && !corner) continue;
-			int color = flat ? left : lerp(left, right, width <= 1 ? 0 : i / (float) (width - 1));
-			if (!corner) {
-				context.fill(x, ti, x + 1, bi, color);
-				continue;
-			}
-			float in = inset(r, i < rr ? i : width - 1 - i);
-			float top = ti + in, bottom = bi - in;
-			int ct = (int) Math.ceil(top), fb = (int) Math.floor(bottom);
-			if (fb > ct) context.fill(x, ct, x + 1, fb, color);
-			// The part-covered pixels at the curve, faded by how much of them is inside
-			float topCover = ct - top, bottomCover = bottom - fb;
-			if (topCover > 0.02f && ct - 1 >= ti) context.fill(x, ct - 1, x + 1, ct, alpha(color, topCover));
-			if (bottomCover > 0.02f && fb < bi) context.fill(x, fb, x + 1, fb + 1, alpha(color, bottomCover));
-		}
-		context.pose().popMatrix();
-	}
-
-	/** A one-pixel (real pixel) outline of a rounded rectangle, {@code thickness} pixels wide. */
 	static void outline(GuiGraphics context, float x1, float y1, float x2, float y2, float radius, int color, int thickness) {
 		if ((color >>> 24) == 0) return;
-		int d = UiScale.density();
-		int li = Math.round(x1 * d), ri = Math.round(x2 * d), ti = Math.round(y1 * d), bi = Math.round(y2 * d);
-		if (ri <= li || bi <= ti) return;
-		float r = Math.min(radius * d, Math.min(ri - li, bi - ti) / 2f);
-		int rr = (int) Math.ceil(r), t = Math.max(1, thickness);
-		context.pose().pushMatrix();
-		context.pose().scale(1f / d, 1f / d);
-		if (ri - rr > li + rr) {
-			context.fill(li + rr, ti, ri - rr, ti + t, color);
-			context.fill(li + rr, bi - t, ri - rr, bi, color);
+		draw(context, x1, y1, x2, y2, radius, Math.max(1, thickness), 0xFFFFFFFF, 0xFFFFFFFF, color);
+	}
+
+	/** Shades from {@code left} to {@code right}; if both share an alpha below full, it's applied when drawn. */
+	static void gradient(GuiGraphics context, float x1, float y1, float x2, float y2, float radius, int left, int right) {
+		if (left == right) {
+			rect(context, x1, y1, x2, y2, radius, left);
+			return;
 		}
-		if (bi - rr > ti + rr) {
-			context.fill(li, ti + rr, li + t, bi - rr, color);
-			context.fill(ri - t, ti + rr, ri, bi - rr, color);
+		int la = left >>> 24, ra = right >>> 24;
+		if (la == 0 && ra == 0) return;
+		int tint = 0xFFFFFFFF;
+		if (la == ra) {
+			tint = (la << 24) | 0xFFFFFF;
+			left |= 0xFF000000;
+			right |= 0xFF000000;
 		}
-		float inner = Math.max(0, r - t);
-		int width = ri - li;
-		for (int i = 0; i < rr; i++) {
-			int ot = Math.round(ti + inset(r, i));
-			int end = i < t ? ti + rr : Math.max(ot + t, Math.round(ti + t + inset(inner, i - t)));
-			end = Math.min(end, ti + rr);
-			if (end <= ot) continue;
-			for (int side = 0; side < 2; side++) {
-				int x = side == 0 ? li + i : li + width - 1 - i;
-				context.fill(x, ot, x + 1, end, color);
-				context.fill(x, bi - (end - ti), x + 1, bi - (ot - ti), color);
-			}
-		}
-		context.pose().popMatrix();
+		draw(context, x1, y1, x2, y2, radius, 0, left, right, tint);
 	}
 
 	static void circle(GuiGraphics context, float cx, float cy, float radius, int color) {
 		rect(context, cx - radius, cy - radius, cx + radius, cy + radius, radius, color);
+	}
+
+	private static void draw(GuiGraphics context, float x1, float y1, float x2, float y2, float radius, int ring, int left, int right, int tint) {
+		int d = UiScale.density();
+		int w = Math.round((x2 - x1) * d), h = Math.round((y2 - y1) * d);
+		if (w <= 0 || h <= 0) return;
+		int r = Math.round(Math.min(radius * d, Math.min(w, h) / 2f));
+		Key key = new Key(w, h, r, ring, left, right);
+		Cached cached = CACHE.get(key);
+		if (cached == null) cached = create(key);
+		cached.used = System.nanoTime();
+		context.pose().pushMatrix();
+		context.pose().translate(x1, y1);
+		context.pose().scale(1f / d, 1f / d);
+		context.blit(RenderPipelines.GUI_TEXTURED, cached.id, 0, 0, 0, 0, w, h, w, h, w, h, tint);
+		context.pose().popMatrix();
+	}
+
+	private static Cached create(Key key) {
+		NativeImage image = new NativeImage(key.width, key.height, true);
+		float hw = key.width / 2f, hh = key.height / 2f;
+		for (int y = 0; y < key.height; y++) {
+			for (int x = 0; x < key.width; x++) {
+				float sx = x + 0.5f - hw, sy = y + 0.5f - hh;
+				float dist = distance(sx, sy, hw, hh, key.radius);
+				float cover = Mth.clamp(0.5f - dist, 0, 1);
+				if (key.ring > 0) {
+					float inner = distance(sx, sy, hw - key.ring, hh - key.ring, Math.max(0, key.radius - key.ring));
+					cover *= Mth.clamp(inner + 0.5f, 0, 1);
+				}
+				if (cover <= 0) {
+					image.setPixel(x, y, 0);
+					continue;
+				}
+				int color = key.left == key.right ? key.left : lerp(key.left, key.right, key.width <= 1 ? 0 : x / (float) (key.width - 1));
+				image.setPixel(x, y, ((int) ((color >>> 24) * cover) << 24) | (color & 0xFFFFFF));
+			}
+		}
+		Identifier id = Identifier.fromNamespaceAndPath("femboyware", "star/" + nextId++);
+		DynamicTexture texture = new DynamicTexture(() -> "femboyware starlight", image);
+		Minecraft.getInstance().getTextureManager().register(id, texture);
+		texture.upload();
+		Cached cached = new Cached(id, (long) key.width * key.height);
+		CACHE.put(key, cached);
+		cachedPixels += cached.pixels;
+		long now = System.nanoTime();
+		Iterator<Map.Entry<Key, Cached>> oldest = CACHE.entrySet().iterator();
+		while ((CACHE.size() > MAX_TEXTURES || cachedPixels > MAX_PIXELS) && oldest.hasNext()) {
+			Cached old = oldest.next().getValue();
+			if (old == cached || now - old.used < IN_USE_NANOS) break;
+			oldest.remove();
+			cachedPixels -= old.pixels;
+			Minecraft.getInstance().getTextureManager().release(old.id);
+		}
+		return cached;
+	}
+
+	/** Signed distance from a point (relative to the centre) to a rounded rectangle's edge; negative inside. */
+	private static float distance(float x, float y, float hw, float hh, float r) {
+		float qx = Math.abs(x) - (hw - r), qy = Math.abs(y) - (hh - r);
+		float outside = (float) Math.sqrt(Math.max(qx, 0) * Math.max(qx, 0) + Math.max(qy, 0) * Math.max(qy, 0));
+		return outside + Math.min(Math.max(qx, qy), 0) - r;
 	}
 }

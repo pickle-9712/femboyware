@@ -223,7 +223,22 @@ public class StarGuiScreen extends Screen {
 		text(context, s, cx - tw(s, scale, bold) / 2, y, scale, color, bold);
 	}
 
+	private record Fit(String text, float max, float scale, boolean bold, int density) {
+	}
+
+	private final Map<Fit, String> fitted = new HashMap<>();
+
 	private String ellipsize(String s, float max, float scale, boolean bold) {
+		Fit key = new Fit(s, Math.round(max * 4) / 4f, scale, bold, UiScale.density());
+		String done = fitted.get(key);
+		if (done != null) return done;
+		if (fitted.size() > 4000) fitted.clear();
+		done = ellipsizeNow(s, key.max(), scale, bold);
+		fitted.put(key, done);
+		return done;
+	}
+
+	private String ellipsizeNow(String s, float max, float scale, boolean bold) {
 		if (tw(s, scale, bold) <= max) return s;
 		String cut = s;
 		while (!cut.isEmpty() && tw(cut + "...", scale, bold) > max) cut = cut.substring(0, cut.length() - 1);
@@ -285,7 +300,8 @@ public class StarGuiScreen extends Screen {
 		float hv = ease("btn" + label + iconName + Math.round(x) + Math.round(y), hover, 16);
 		if (primary) {
 			glow(context, x + w / 2, y + h / 2 + 1, w * 1.5f, h * 2.6f, fade(accent(), 0.28f + 0.12f * hv));
-			StarDraw.gradient(context, x, y, x + w, y + h, h / 2, StarDraw.lerp(accentLeft(), 0xFFFFFFFF, 0.12f * hv), StarDraw.lerp(accentRight(), 0xFFFFFFFF, 0.12f * hv));
+			StarDraw.gradient(context, x, y, x + w, y + h, h / 2, accentLeft(), accentRight());
+			StarDraw.rect(context, x, y, x + w, y + h, h / 2, fade(0xFFFFFFFF, 0.12f * hv));
 		} else {
 			StarDraw.rect(context, x, y, x + w, y + h, h / 2, StarDraw.lerp(CONTROL, CONTROL_HOVER, hv));
 			StarDraw.outline(context, x, y, x + w, y + h, h / 2, BORDER, 1);
@@ -302,7 +318,8 @@ public class StarGuiScreen extends Screen {
 
 	private void toggle(GuiGraphics context, float x, float y, float w, float h, float t) {
 		int off = 0x2EFFFFFF;
-		StarDraw.gradient(context, x, y, x + w, y + h, h / 2, StarDraw.lerp(off, accentLeft(), t), StarDraw.lerp(off, accentRight(), t));
+		StarDraw.rect(context, x, y, x + w, y + h, h / 2, off);
+		StarDraw.gradient(context, x, y, x + w, y + h, h / 2, fade(accentLeft(), t), fade(accentRight(), t));
 		float r = h / 2 - 1.6f;
 		float cx = x + h / 2 + t * (w - h);
 		StarDraw.circle(context, cx, y + h / 2, r, 0xFFFFFFFF);
@@ -1895,8 +1912,8 @@ public class StarGuiScreen extends Screen {
 			searchFocused = true;
 			return true;
 		}
-		// The menu's own bind closes it again
-		if (modal == Modal.NONE && module.hasKey(key)) {
+		// The menu's own bind closes it again (not the very press that opened it)
+		if (modal == Modal.NONE && module.hasKey(key) && System.nanoTime() - openedAt > 300_000_000L) {
 			onClose();
 			return true;
 		}
