@@ -61,6 +61,11 @@ public class GrimAnchorModule extends Module {
 	private final NumberSetting explodeDelay = add(new NumberSetting("Explode delay", "Ticks to wait before detonating a charged anchor", 1, 0, 20, 1));
 	private final EnumSetting<Targeting> targeting = add(new EnumSetting<>("Target", "Health picks the weakest player in range, Distance the closest", Targeting.HEALTH));
 	private final EnumSetting<Raycast> raycast = add(new EnumSetting<>("Raycast", "Normal traces line of sight, Target pins one block", Raycast.NORMAL));
+	private final dev.femboyware.setting.BoolSetting render = add(new dev.femboyware.setting.BoolSetting("Render", "Show the anchor it's placing, charging or setting off", true));
+	private final dev.femboyware.setting.ColorSetting placeColor = add(new dev.femboyware.setting.ColorSetting("Place color", "Box on an anchor being placed", 0xFF8A5CFF)).visibleWhen(render::get);
+	private final dev.femboyware.setting.ColorSetting chargeColor = add(new dev.femboyware.setting.ColorSetting("Charge color", "Box on an anchor being charged", 0xFFFFC23A)).visibleWhen(render::get);
+	private final dev.femboyware.setting.ColorSetting explodeColor = add(new dev.femboyware.setting.ColorSetting("Explode color", "Box on an anchor being set off", 0xFFFF3A4A)).visibleWhen(render::get);
+	private final dev.femboyware.setting.BoolSetting damageText = add(new dev.femboyware.setting.BoolSetting("Damage text", "The blast's damage to the enemy (after armour)", true)).visibleWhen(render::get);
 	private final BlockInteractionController<Target> interaction = new BlockInteractionController<Target>(this, this::isEnabled, this::add, true) {
 		@Override
 		protected Target findTarget(Minecraft client) {
@@ -93,6 +98,11 @@ public class GrimAnchorModule extends Module {
 		}
 	};
 	private BlockPos detonating;
+	private Player planEnemy;
+	private BlockPos shownPos;
+	private int shownStage;
+	private float shownDamage;
+	private long shownTime;
 	private BlockPos charged;
 	private int chargedAt;
 
@@ -112,10 +122,22 @@ public class GrimAnchorModule extends Module {
 		return this.plan(client);
 	}
 
+	/** Arch's plan, plus noting what it picked for the render. */
 	private Target plan(Minecraft client) {
+		Target target = this.planArch(client);
+		if (target != null && this.planEnemy != null) {
+			this.shownPos = target.position();
+			this.shownStage = target.placing() ? 0 : target.item() == Items.GLOWSTONE ? 1 : 2;
+			this.shownDamage = dev.femboyware.util.DamageCalculator.explosionDamage(this.planEnemy, this.planEnemy.getBoundingBox(), Vec3.atCenterOf(target.position()), 5.0F, false, false, null, target.position());
+			this.shownTime = System.currentTimeMillis();
+		}
+		return target;
+	}
+
+	private Target planArch(Minecraft client) {
 		LocalPlayer player = client.player;
 		this.detonating = null;
-		Player enemy = pickEnemy(client, this.throughWalls(), this.targeting.is(Targeting.HEALTH));
+		Player enemy = this.planEnemy = pickEnemy(client, this.throughWalls(), this.targeting.is(Targeting.HEALTH));
 		if (enemy == null) {
 			return null;
 		} else if (client.level.environmentAttributes().getValue(EnvironmentAttributes.RESPAWN_ANCHOR_WORKS, enemy.blockPosition())) {
@@ -339,6 +361,25 @@ public class GrimAnchorModule extends Module {
 		this.interaction.disable();
 		this.detonating = null;
 		this.charged = null;
+		this.shownPos = null;
+		this.planEnemy = null;
+	}
+
+	@Override
+	public void onRender3D(dev.femboyware.event.Render3DEvent event) {
+		if (!this.render.get() || this.shownPos == null) return;
+		long age = System.currentTimeMillis() - this.shownTime;
+		if (age > 1000) {
+			this.shownPos = null;
+			return;
+		}
+		float fade = 1.0F - Math.max(0.0F, (age - 400) / 600.0F);
+		dev.femboyware.setting.ColorSetting color = this.shownStage == 0 ? this.placeColor : this.shownStage == 1 ? this.chargeColor : this.explodeColor;
+		dev.femboyware.util.RenderUtil.drawBox(event, new AABB(this.shownPos), color.withAlpha((int) (80 * fade)), color.withAlpha((int) (255 * fade)), 2.0F);
+		if (this.damageText.get() && fade > 0.05F) {
+			String stage = this.shownStage == 0 ? "Place" : this.shownStage == 1 ? "Charge" : "Boom";
+			dev.femboyware.util.RenderUtil.drawText(event, stage + String.format(" %.1f", this.shownDamage), Vec3.atCenterOf(this.shownPos), 0xFFFFFFFF, 0.4F);
+		}
 	}
 
 	private record Target(BlockPos position, BlockHitResult hit, Vec3 aim, Item item, boolean placing, int slot) implements BlockInteractionController.BlockTarget {
