@@ -103,7 +103,7 @@ public class EmoteWheelScreen extends Screen {
 
 	/** What the rides page can bring round. */
 	private enum Ride {
-		MAYBACH("Maybach"), JESKO("Jesko"), JET("Private Jet"), CLEAR("Send Cars Away"), FBI_RAID("FBI Raid");
+		MAYBACH("Maybach"), JESKO("Jesko"), GT("GT"), JET("Private Jet"), CLEAR("Send Cars Away"), FBI_RAID("FBI Raid");
 
 		final String label;
 
@@ -131,6 +131,7 @@ public class EmoteWheelScreen extends Screen {
 		switch (ride) {
 			case MAYBACH -> cars.command(new String[]{"car", "spawn", "suv"});
 			case JESKO -> cars.command(new String[]{"car", "spawn", "jesko"});
+			case GT -> cars.command(new String[]{"car", "spawn", "gt"});
 			case JET -> jet().command(new String[]{"jet", jet().parked() ? "fly" : "spawn"});
 			case CLEAR -> cars.command(new String[]{"car", "clear"});
 			case FBI_RAID -> dev.femboyware.FemboyWare.getModules().get(dev.femboyware.module.larp.FbiRaidModule.class).command(new String[]{"fbi", "raid"});
@@ -376,6 +377,23 @@ public class EmoteWheelScreen extends Screen {
 				for (int wx : new int[]{x - 8, x + 8}) {
 					context.fill(wx - 3, y + 3, wx + 3, y + 9, 0xFF0C0C0E);
 					context.fill(wx - 1, y + 5, wx + 1, y + 7, lime);
+				}
+			}
+			case GT -> {
+				// A dark purple hypercar: low nose, teardrop canopy, tall wing, red light bar at the tail
+				int body = 0xFF2A2248, carbon = 0xFF121317, red = 0xFFFF2A3A;
+				context.fill(x - 14, y, x + 14, y + 5, body);
+				context.fill(x - 14, y - 1, x - 9, y, body);
+				context.fill(x - 5, y - 5, x + 5, y, body);
+				context.fill(x - 4, y - 4, x + 3, y - 1, 0xFF5A6070);
+				context.fill(x + 9, y - 8, x + 15, y - 7, carbon);
+				context.fill(x + 10, y - 7, x + 11, y, carbon);
+				context.fill(x + 13, y - 7, x + 14, y, carbon);
+				context.fill(x + 13, y + 1, x + 15, y + 3, red);
+				context.fill(x - 15, y + 1, x - 13, y + 2, 0xFFF4F5F7);
+				for (int wx : new int[]{x - 8, x + 8}) {
+					context.fill(wx - 3, y + 3, wx + 3, y + 9, 0xFF0C0C0E);
+					context.fill(wx - 1, y + 5, wx + 1, y + 7, carbon);
 				}
 			}
 			case JET -> {
