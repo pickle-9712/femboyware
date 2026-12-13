@@ -61,6 +61,14 @@ public class MinecraftClientMixin {
 	 * menus showing the default skin; FreshProfile retries in the background and this hands out the
 	 * fetched copy (same account, now with textures) once it's in.
 	 */
+	/** Arch's manual use filter: while GrimAnchor holds the hotbar for a click, your own right click waits. */
+	@Inject(method = "startUseItem", at = @At("HEAD"), cancellable = true)
+	private void femboyware$archManualUse(CallbackInfo ci) {
+		if (FemboyWare.getModules() == null) return;
+		dev.femboyware.module.combat.GrimAnchorModule anchor = FemboyWare.getModules().get(dev.femboyware.module.combat.GrimAnchorModule.class);
+		if (anchor != null && anchor.isEnabled() && !anchor.allowManualUse((Minecraft) (Object) this)) ci.cancel();
+	}
+
 	@Inject(method = "getGameProfile", at = @At("RETURN"), cancellable = true)
 	private void femboyware$freshProfile(org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<com.mojang.authlib.GameProfile> cir) {
 		cir.setReturnValue(dev.femboyware.util.FreshProfile.of(cir.getReturnValue()));

@@ -825,6 +825,8 @@ public class ModuleManager {
 		}
 		dev.femboyware.module.donut.CompletionChannel.onSend(event.getPacket());
 		dispatch(module -> module.onPacketSend(event));
+		// Arch's TickActions: what's gone out this tick, for GrimAnchor and GrimCrystal
+		if (!event.isCancelled() && !Module.nullCheck()) dev.femboyware.arch.TickActions.onSent(net.minecraft.client.Minecraft.getInstance().player, event.getPacket());
 		return event.isCancelled();
 	}
 

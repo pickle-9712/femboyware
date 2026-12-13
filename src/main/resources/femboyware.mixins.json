@@ -59,6 +59,7 @@
 		"ClientPlayerEntityAccessor",
 		"ClientPlayerEntityMixin",
 		"ClientPlayerInteractionManagerAccessor",
+		"KeyMappingClickAccessor",
 		"ClientPlayerInteractionManagerMixin",
 		"ClientPlayNetworkHandlerMixin",
 		"ClientWorldMixin",
