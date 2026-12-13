@@ -64,7 +64,6 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * and put back where the server has them when they stop.
  */
 public class ClientSyncModule extends Module {
-	private final BoolSetting share = add(new BoolSetting("Share", "Other femboyware users here see your emotes, and while larping where you really are and your jet, helicopter, cars and hangar", true));
 	private final BoolSetting showOthers = add(new BoolSetting("Show Others", "See other femboyware users' emotes, larping and vehicles, their captains and valets, and stand on their props while larping", true));
 	private final BoolSetting hearOthers = add(new BoolSetting("Hear Others", "Hear other people's emote songs when you're close, fading as you walk away; while you emote you only hear yours", true));
 
@@ -168,13 +167,25 @@ public class ClientSyncModule extends Module {
 		super("Client Sync", "See other femboyware users' emotes, jets and cars, and where they really are while they larp; they see yours", Category.LARP);
 		setEnabled(true);
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
-			if (!isEnabled() || nullCheck()) return;
+			if (!isEnabled()) super.setEnabled(true);
+			if (nullCheck()) return;
 			try {
 				afterTick();
 			} catch (RuntimeException e) {
 				FemboyWare.LOGGER.error("Client Sync failed", e);
 			}
 		});
+	}
+
+	/** Client Sync is always on: nothing (the ClickGUI, a keybind, a config, Panic) can turn it off. */
+	@Override
+	public void setEnabled(boolean enabled) {
+		super.setEnabled(true);
+	}
+
+	@Override
+	public void toggle() {
+		super.setEnabled(true);
 	}
 
 	/** Other femboyware users heard from on this server lately, by their player UUID. */
@@ -184,7 +195,7 @@ public class ClientSyncModule extends Module {
 
 	/** The connection to everyone else here, or null (off, singleplayer, or not sharing). */
 	public PeerLink link() {
-		return isEnabled() && share.get() ? link : null;
+		return isEnabled() ? link : null;
 	}
 
 	@Override
@@ -293,7 +304,7 @@ public class ClientSyncModule extends Module {
 	}
 
 	private void send() {
-		JsonObject state = share.get() ? state() : null;
+		JsonObject state = state();
 		if (state == null) {
 			sendTimer = SLOW_TICKS;
 			if (sharing) link.send(gone());
