@@ -31,7 +31,6 @@ public final class VisorClient implements ClientModInitializer {
 	public static final Logger LOGGER = LoggerFactory.getLogger("Visor");
 	public static final KeyMapping.Category KEY_CATEGORY = KeyMapping.Category.register(id("main"));
 
-	public static KeyMapping toggleKey;
 
 	public static Identifier id(String path) {
 		return Identifier.fromNamespaceAndPath(MOD_ID, path);
@@ -43,9 +42,6 @@ public final class VisorClient implements ClientModInitializer {
 		VisorSettings.init();
 		ModuleManager.init();
 		BrowserShortcuts.init();
-		toggleKey = KeyBindingHelper.registerKeyBinding(
-			new KeyMapping("key.visor.toggle", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_CONTROL, KEY_CATEGORY)
-		);
 		//? if >=26.3 {
 		/*ResourceLoader.get(PackType.CLIENT_RESOURCES)
 			.registerReloadListener(id("ui_resources"), (ResourceManagerReloadListener) UiResources::reload);
@@ -55,11 +51,8 @@ public final class VisorClient implements ClientModInitializer {
 		//?}
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			VisorController controller = VisorController.get();
-			if (!controller.capturesKeyboard()) {
-				while (toggleKey.consumeClick()) {
-					controller.toggle();
-				}
-			}
+			// The headset is put on and off by the VR Headset module
+			VrHeadsetModule.sync();
 			ModuleManager.tickKeybinds(client, controller.capturesKeyboard());
 			DrDonutt.get().tick(client);
 			SettingsStore.tick();

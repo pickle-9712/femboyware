@@ -387,6 +387,10 @@ public class ModuleManager {
 		register(new DismembermentModule());
 		register(new FreeLookModule());
 		register(new FullBrightModule());
+		// Visor isn't in the 26.2 build
+		//? if <26.2 || >=26.3 {
+		register(new dev.femboyware.visor.VrHeadsetModule());
+		//?}
 		register(new HandChamsModule());
 		register(new HitFxModule());
 		register(new NoCameraClipModule());
