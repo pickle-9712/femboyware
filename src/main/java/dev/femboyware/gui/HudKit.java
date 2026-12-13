@@ -11,11 +11,20 @@ import net.minecraft.resources.Identifier;
 
 /** The Starlight look for HUD elements: dark glass cards, smooth Inter text and the menu's icons. In GUI units. */
 public final class HudKit {
-	public static final int CARD = 0xB8111015;
-	public static final int BORDER = 0x1CFFFFFF;
-	public static final int TEXT = 0xFFF4F2F8;
-	public static final int MUTED = 0xFF9C98A8;
-	public static final int FAINT = 0xFF6E6A7A;
+	// Taken from the Colors theme's HUD colours each time a card is drawn
+	public static int CARD = 0xB8111015;
+	public static int BORDER = 0x1CFFFFFF;
+	public static int TEXT = 0xFFF4F2F8;
+	public static int MUTED = 0xFF9C98A8;
+	public static int FAINT = 0xFF6E6A7A;
+
+	private static void refresh() {
+		TEXT = Theme.hudText() | 0xFF000000;
+		MUTED = Theme.hudMuted() | 0xFF000000;
+		int base = StarDraw.lerp(0xFF000000 | (Theme.list() & 0xFFFFFF), 0xFF000000, 0.2f);
+		CARD = 0xB8000000 | (base & 0xFFFFFF);
+		FAINT = StarDraw.lerp(MUTED, base, 0.35f);
+	}
 
 	private static final Map<String, Identifier> ICONS = new HashMap<>();
 
@@ -30,8 +39,9 @@ public final class HudKit {
 
 	/** A rounded card: frosted glass, or a plain dark one. */
 	public static void card(GuiGraphics context, float x1, float y1, float x2, float y2, float radius) {
+		refresh();
 		if (frosted()) {
-			Glass.draw(context, Math.round(x1), Math.round(y1), Math.round(x2), Math.round(y2), Math.round(radius), 0x8A16141C, false);
+			Glass.draw(context, Math.round(x1), Math.round(y1), Math.round(x2), Math.round(y2), Math.round(radius), 0x8A000000 | (CARD & 0xFFFFFF), false);
 			return;
 		}
 		StarDraw.rect(context, x1, y1, x2, y2, radius, CARD);
@@ -40,8 +50,9 @@ public final class HudKit {
 
 	/** A round card, for the radar. */
 	public static void disc(GuiGraphics context, float x1, float y1, float x2, float y2) {
+		refresh();
 		if (frosted()) {
-			Glass.ellipse(context, Math.round(x1), Math.round(y1), Math.round(x2), Math.round(y2), 0x8A16141C);
+			Glass.ellipse(context, Math.round(x1), Math.round(y1), Math.round(x2), Math.round(y2), 0x8A000000 | (CARD & 0xFFFFFF));
 			StarDraw.outline(context, x1, y1, x2, y2, (x2 - x1) / 2, 0x30FFFFFF, 1);
 			return;
 		}

@@ -59,9 +59,27 @@ public class StarGuiScreen extends Screen {
 	private static final Map<String, Identifier> ICONS = new HashMap<>();
 
 	private static final float MARGIN = 30, CARD_H = 54, GAP = 8, TOP = 82;
-	private static final int TEXT = 0xFFF4F2F8, MUTED = 0xFF9C97AA, FAINT = 0xFF6E6980;
-	private static final int CARD = 0x9C15111D, CARD_HOVER = 0xB81D1828, BORDER = 0x1EFFFFFF, BORDER_HOVER = 0x34FFFFFF;
-	private static final int CONTROL = 0x1AFFFFFF, CONTROL_HOVER = 0x2CFFFFFF, MODAL = 0xF6131019;
+	// The menu's colours, refreshed from the Colors theme every frame (these are the femboyware theme's)
+	private static int TEXT = 0xFFF4F2F8, MUTED = 0xFF9C97AA, FAINT = 0xFF6E6980;
+	private static int CARD = 0x9C15111D, CARD_HOVER = 0xB81D1828, BORDER = 0x1EFFFFFF, BORDER_HOVER = 0x34FFFFFF;
+	private static int CONTROL = 0x1AFFFFFF, CONTROL_HOVER = 0x2CFFFFFF, MODAL = 0xF6131019;
+	/** The theme's second and fifth glows, for the background's drifting clouds and gradients. */
+	private static int GLOW_A = 0xFF8A3CFF, GLOW_B = 0xFF4B3CFF;
+
+	/** Takes the menu's colours from the Colors theme: its text, its panel tint for the cards, its glows. */
+	private static void refreshPalette() {
+		TEXT = Theme.text() | 0xFF000000;
+		MUTED = Theme.muted() | 0xFF000000;
+		int panel = Theme.panel() & 0xFFFFFF;
+		// Cards are the panel's hue, kept dark so text stays readable
+		int base = StarDraw.lerp(0xFF000000 | panel, 0xFF000000, 0.15f) & 0xFFFFFF;
+		FAINT = StarDraw.lerp(MUTED, 0xFF000000 | base, 0.35f);
+		CARD = 0x9C000000 | StarDraw.lerp(0xFF000000 | base, 0xFF2A2A30, 0.25f) & 0xFFFFFF;
+		CARD_HOVER = 0xB8000000 | StarDraw.lerp(0xFF000000 | base, 0xFF3A3A44, 0.35f) & 0xFFFFFF;
+		MODAL = 0xF6000000 | StarDraw.lerp(0xFF000000 | base, 0xFF1A1A20, 0.3f) & 0xFFFFFF;
+		GLOW_A = Theme.blob(1) | 0xFF000000;
+		GLOW_B = Theme.blob(4) | 0xFF000000;
+	}
 
 	private static final String[] SWATCH_NAMES = {"Pink", "Lilac", "Rose", "Crimson", "Sunset", "Gold", "Mint", "Aqua", "Ocean", "Ice", "Mono"};
 	private static final int[] SWATCHES = {0xFFFF4FAE, 0xFFA77BFF, 0xFFF48FB1, 0xFFE53950, 0xFFFF8A4C, 0xFFF5C451, 0xFF4FD69C, 0xFF3ED3E0, 0xFF3D7BFF, 0xFFC9D6FF, 0xFFE4E4EA};
@@ -225,11 +243,11 @@ public class StarGuiScreen extends Screen {
 	// ---------------------------------------------------------------- helpers
 
 	private int accent() {
-		return module.menuAccent().get() | 0xFF000000;
+		return (module.accentFromTheme() ? Theme.accent() : module.menuAccent().get()) | 0xFF000000;
 	}
 
 	private int accentLeft() {
-		return StarDraw.lerp(accent(), 0xFF8A3CFF, 0.3f);
+		return StarDraw.lerp(accent(), GLOW_A, 0.3f);
 	}
 
 	private int accentRight() {
@@ -535,6 +553,7 @@ public class StarGuiScreen extends Screen {
 
 	@Override
 	public void renderBackground(GuiGraphics context, int mouseX, int mouseY, float deltaTicks) {
+		refreshPalette();
 		if (hudEditing) {
 			context.fill(0, 0, width, height, 0x30000000);
 			return;
@@ -549,8 +568,8 @@ public class StarGuiScreen extends Screen {
 		double t = (System.nanoTime() - STARTED * 1_000_000L) / 1e9;
 		float k = dim * open;
 		glow(context, width * (0.22f + 0.06f * (float) Math.sin(t * 0.07)), height * (0.82f + 0.05f * (float) Math.cos(t * 0.05)), width * 0.55f, height * 0.75f, fade(accent(), 0.42f * k));
-		glow(context, width * (0.80f + 0.05f * (float) Math.cos(t * 0.06)), height * (0.78f + 0.06f * (float) Math.sin(t * 0.045)), width * 0.6f, height * 0.8f, fade(0xFF4B3CFF, 0.45f * k));
-		glow(context, width * (0.55f + 0.08f * (float) Math.sin(t * 0.04)), height * (0.18f + 0.05f * (float) Math.sin(t * 0.08)), width * 0.7f, height * 0.55f, fade(0xFF8A3CFF, 0.26f * k));
+		glow(context, width * (0.80f + 0.05f * (float) Math.cos(t * 0.06)), height * (0.78f + 0.06f * (float) Math.sin(t * 0.045)), width * 0.6f, height * 0.8f, fade(GLOW_B, 0.45f * k));
+		glow(context, width * (0.55f + 0.08f * (float) Math.sin(t * 0.04)), height * (0.18f + 0.05f * (float) Math.sin(t * 0.08)), width * 0.7f, height * 0.55f, fade(GLOW_A, 0.26f * k));
 		glow(context, width * (0.08f + 0.04f * (float) Math.cos(t * 0.09)), height * 0.12f, width * 0.35f, height * 0.45f, fade(accent(), 0.10f * k));
 		// A dark edge round the screen pulls the eye to the middle
 		context.fillGradient(0, 0, width, height / 6, fade(0xFF05030A, 0.55f * k), 0x0005030A);
@@ -723,12 +742,14 @@ public class StarGuiScreen extends Screen {
 		glow(context, 25, cy, 34, 34, fade(accent(), 0.45f));
 		StarDraw.gradient(context, 18, cy - 7, 32, cy + 7, 7, accentLeft(), accentRight());
 		icon(context, "sparkle", 25, cy, 8, 0xFFFFFFFF);
-		// The name, letter by letter with even spacing; "ware" in the accent
-		String brand = "FEMBOYWARE";
+		// The name (from Branding), letter by letter with even spacing; a "ware" or "client" ending in the accent
+		String brand = dev.femboyware.module.theme.BrandingModule.name().toUpperCase(java.util.Locale.ROOT);
+		int split = brand.length();
+		for (String end : new String[]{"WARE", "CLIENT", " CLIENT"}) if (brand.length() > end.length() && brand.endsWith(end)) split = brand.length() - end.length();
 		float bx = 38;
 		for (int i = 0; i < brand.length(); i++) {
 			String ch = String.valueOf(brand.charAt(i));
-			int color = i < 6 ? 0xFFF4F1FA : StarDraw.lerp(accentRight(), 0xFFFFFFFF, 0.2f);
+			int color = i < split ? TEXT : StarDraw.lerp(accentRight(), 0xFFFFFFFF, 0.2f);
 			text(context, ch, bx, cy - 3.1f, 0.78f, color, true);
 			bx += tw(ch, 0.78f, true) + 1.5f;
 		}
@@ -907,7 +928,7 @@ public class StarGuiScreen extends Screen {
 		context.pose().pushMatrix();
 		context.pose().translate(0, -1.2f * hv);
 		if (on > 0.01f) glow(context, x + w / 2, y + CARD_H / 2 + 3, w * 1.35f, CARD_H * 2.1f, fade(accent(), 0.16f * on));
-		if (hv > 0.01f) glow(context, x + w / 2, y + CARD_H / 2, w * 1.3f, CARD_H * 2f, fade(0xFFB9A8FF, 0.07f * hv));
+		if (hv > 0.01f) glow(context, x + w / 2, y + CARD_H / 2, w * 1.3f, CARD_H * 2f, fade(StarDraw.lerp(GLOW_A, 0xFFFFFFFF, 0.5f), 0.07f * hv));
 		panel(context, x, y, x + w, y + CARD_H, 7, StarDraw.lerp(CARD, CARD_HOVER, hv), StarDraw.lerp(StarDraw.lerp(BORDER, BORDER_HOVER, hv), fade(accent(), 0.55f), on * 0.8f));
 		// Icon
 		float ix = x + 9, iy = y + 9, is = 19;
@@ -956,7 +977,7 @@ public class StarGuiScreen extends Screen {
 		float lw = 150, lx = MARGIN, lh = 210;
 		panel(context, lx, y, lx + lw, y + lh, 9, CARD, BORDER);
 		StarDraw.circle(context, lx + 14, y + 15, 2, accent());
-		text(context, "F E M B O Y W A R E   I D", lx + 20, y + 12.6f, 0.55f, MUTED, true);
+		text(context, String.join(" ", dev.femboyware.module.theme.BrandingModule.name().toUpperCase(java.util.Locale.ROOT).split("")) + "   I D", lx + 20, y + 12.6f, 0.55f, MUTED, true);
 		float cx = lx + lw / 2, cy = y + 82;
 		double t = (System.nanoTime() - openedAt) / 1e9;
 		// A little moon going round the avatar
@@ -976,9 +997,10 @@ public class StarGuiScreen extends Screen {
 		double moon = t * 0.6;
 		StarDraw.circle(context, cx + (float) Math.cos(moon) * 54, cy + (float) Math.sin(moon) * 12 + 4, 2, 0xFFFFFFFF);
 		textCenter(context, name, cx, y + 136, 1.15f, TEXT, true);
-		float tagW = tw("femboyware user", 0.66f, false) + 10;
+		String userTag = dev.femboyware.module.theme.BrandingModule.name() + " user";
+		float tagW = tw(userTag, 0.66f, false) + 10;
 		icon(context, "sparkle", cx - tagW / 2 + 3, y + 153.5f, 6, accent());
-		text(context, "femboyware user", cx - tagW / 2 + 9, y + 151.5f, 0.66f, accent(), false);
+		text(context, userTag, cx - tagW / 2 + 9, y + 151.5f, 0.66f, accent(), false);
 		int on = 0;
 		for (Module m : FemboyWare.getModules().getModules()) if (m.isEnabled() && !settingsOnly(m)) on++;
 		int favs = 0;
@@ -1595,20 +1617,23 @@ public class StarGuiScreen extends Screen {
 	}
 
 	private float accentRow(GuiGraphics context, float x1, float x2, float y) {
-		rowText(context, "Accent colour", "One colour for the buttons, switches and sliders in this menu", x1, y, x2 - x1 - 60);
+		rowText(context, "Accent colour", "Follow your Colors theme, or pick one colour for this menu", x1, y, x2 - x1 - 60);
 		int current = accent();
+		boolean fromTheme = module.accentFromTheme();
 		int match = -1;
-		for (int i = 0; i < SWATCHES.length; i++) if ((SWATCHES[i] & 0xFFFFFF) == (current & 0xFFFFFF)) match = i;
-		String label = match >= 0 && !customAccent ? SWATCH_NAMES[match] : "Custom";
+		if (!fromTheme) for (int i = 0; i < SWATCHES.length; i++) if ((SWATCHES[i] & 0xFFFFFF) == (current & 0xFFFFFF)) match = i;
+		String label = fromTheme ? "Theme" : match >= 0 && !customAccent ? SWATCH_NAMES[match] : "Custom";
 		float lw = tw(label, 0.64f, false);
 		StarDraw.circle(context, x2 - lw - 6, y + 10, 2, current);
 		textRight(context, label, x2, y + 7.6f, 0.64f, MUTED, false);
-		int n = SWATCHES.length + 1;
-		float step = (x2 - x1) / n, r = 6.5f;
+		// Theme, the swatches, then Custom
+		int n = SWATCHES.length + 2;
+		float step = (x2 - x1) / n, r = 6.2f;
 		for (int i = 0; i < n; i++) {
 			float cx = x1 + step * i + step / 2, cy = y + 42;
-			boolean custom = i == SWATCHES.length;
-			boolean selected = custom ? (match < 0 || customAccent) : i == match && !customAccent;
+			boolean theme = i == 0, custom = i == n - 1;
+			int swatch = theme || custom ? -1 : i - 1;
+			boolean selected = theme ? fromTheme : custom ? !fromTheme && (match < 0 || customAccent) : !fromTheme && swatch == match && !customAccent;
 			boolean hover = over(cx - r - 2, cy - r - 2, cx + r + 2, cy + r + 12);
 			if (selected) StarDraw.circle(context, cx, cy, r + 2, 0xFFFFFFFF);
 			if (selected) StarDraw.circle(context, cx, cy, r + 1, MODAL | 0xFF000000);
@@ -1620,27 +1645,36 @@ public class StarGuiScreen extends Screen {
 					StarDraw.circle(context, cx + (float) Math.cos(a) * (r - 1.2f), cy + (float) Math.sin(a) * (r - 1.2f), 1.3f, col);
 				}
 				icon(context, "plus", cx, cy, 5, TEXT);
+			} else if (theme) {
+				StarDraw.circle(context, cx, cy, r, Theme.accent() | 0xFF000000);
+				icon(context, "customize", cx, cy, 6.5f, 0xE0FFFFFF);
 			} else {
-				StarDraw.circle(context, cx, cy, r, SWATCHES[i]);
+				StarDraw.circle(context, cx, cy, r, SWATCHES[swatch]);
 				StarDraw.circle(context, cx - 1.5f, cy - 1.8f, r * 0.45f, 0x30FFFFFF);
 			}
-			String name = custom ? "Custom" : SWATCH_NAMES[i];
-			textCenter(context, name, cx, cy + r + 4, 0.52f, selected ? TEXT : hover ? MUTED : FAINT, selected);
-			int index = i;
+			String name = theme ? "Theme" : custom ? "Custom" : SWATCH_NAMES[swatch];
+			textCenter(context, name, cx, cy + r + 4, 0.5f, selected ? TEXT : hover ? MUTED : FAINT, selected);
 			hit(cx - step / 2, cy - r - 2, cx + step / 2, cy + r + 12, () -> {
-				if (index == SWATCHES.length) {
+				if (theme) {
+					module.setAccentFromTheme(true);
+					customAccent = false;
+					expanded.remove(module.menuAccent());
+				} else if (custom) {
+					if (module.accentFromTheme()) module.menuAccent().set(Theme.accent() | 0xFF000000);
+					module.setAccentFromTheme(false);
 					customAccent = !customAccent;
 					if (customAccent) expanded.add(module.menuAccent());
 					else expanded.remove(module.menuAccent());
 				} else {
+					module.setAccentFromTheme(false);
 					customAccent = false;
 					expanded.remove(module.menuAccent());
-					module.menuAccent().set(SWATCHES[index]);
+					module.menuAccent().set(SWATCHES[swatch]);
 				}
 			});
 		}
 		y += 66;
-		if (customAccent) {
+		if (customAccent && !module.accentFromTheme()) {
 			y = channelSliders(context, module.menuAccent(), x1, x2, y);
 		}
 		return y + 4;

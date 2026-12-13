@@ -33,6 +33,7 @@ public class ClickGuiModule extends Module {
 	private final dev.femboyware.setting.BoolSetting pauseSingleplayer = add(new dev.femboyware.setting.BoolSetting("Pause Singleplayer", "Pause the game while the menu is open", false)).visibleWhen(() -> style.get() == Style.STARLIGHT);
 	/** Set once the Starlight menu has been switched to for you, so picking another style afterwards sticks. */
 	private final dev.femboyware.setting.BoolSetting frostedHud = add(new dev.femboyware.setting.BoolSetting("Frosted Glass", "HUD elements on frosted glass (off: plain dark cards)", true)).visibleWhen(() -> false);
+	private final dev.femboyware.setting.BoolSetting accentFromTheme = add(new dev.femboyware.setting.BoolSetting("Accent From Theme", "The menu's accent follows the Colors theme", true)).visibleWhen(() -> false);
 	private final dev.femboyware.setting.BoolSetting starlightMoved = add(new dev.femboyware.setting.BoolSetting("Starlight Moved", "Switched to the Starlight menu once", false)).visibleWhen(() -> false);
 
 	public dev.femboyware.setting.ColorSetting menuAccent() {
@@ -57,6 +58,14 @@ public class ClickGuiModule extends Module {
 
 	public float backgroundDim() {
 		return (float) (double) backgroundDim.get();
+	}
+
+	public boolean accentFromTheme() {
+		return accentFromTheme.get();
+	}
+
+	public void setAccentFromTheme(boolean on) {
+		accentFromTheme.set(on);
 	}
 
 	public boolean frostedHud() {
