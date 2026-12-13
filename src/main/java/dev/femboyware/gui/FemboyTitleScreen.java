@@ -100,7 +100,10 @@ public class FemboyTitleScreen extends Screen {
 				skin = minecraft.getSkinManager().createLookup(profile, false);
 			}
 			PlayerSkin textures = skin.get();
-			return textures != null ? textures : DefaultPlayerSkin.get(minecraft.getGameProfile());
+			if (textures == null) textures = DefaultPlayerSkin.get(minecraft.getGameProfile());
+			// Glass Players on: the model here is glass too
+			var glass = dev.femboyware.module.render.GlassPlayersModule.active();
+			return glass != null ? GlassSkin.get(glass.glassColor(), textures.model()) : textures;
 		}) {
 			/** Spins left and right only: tilting would swing the head away from the name tag above it. */
 			@Override
@@ -150,10 +153,15 @@ public class FemboyTitleScreen extends Screen {
 		int buttonsHeight = buttons.size() * (BUTTON_HEIGHT + BUTTON_GAP) - BUTTON_GAP;
 		for (Button button : buttons) buttonsHeight += button.gapBefore;
 		int titleY = Math.max(8, (canvasHeight - (TITLE_BLOCK + buttonsHeight)) / 2);
+		String taglineText = dev.femboyware.module.theme.BrandingModule.tagline();
+		boolean noTagline = taglineText == null || taglineText.isBlank();
 		Component title = text(dev.femboyware.module.theme.BrandingModule.name(), CleanFontModule.TITLE);
-		context.drawString(font, title, center - font.width(title) / 2, titleY, Theme.menuTitle(), false);
-		Component tagline = text(dev.femboyware.module.theme.BrandingModule.tagline(), CleanFontModule.CLEAN);
-		context.drawString(font, tagline, center - font.width(tagline) / 2, titleY + 22, Theme.menuTagline(), false);
+		// No tagline: the title moves down into its space, just above the buttons
+		context.drawString(font, title, center - font.width(title) / 2, titleY + (noTagline ? 12 : 0), Theme.menuTitle(), false);
+		if (!noTagline) {
+			Component tagline = text(taglineText, CleanFontModule.CLEAN);
+			context.drawString(font, tagline, center - font.width(tagline) / 2, titleY + 22, Theme.menuTagline(), false);
+		}
 
 		int y = titleY + TITLE_BLOCK;
 		buttonY = new int[buttons.size()];

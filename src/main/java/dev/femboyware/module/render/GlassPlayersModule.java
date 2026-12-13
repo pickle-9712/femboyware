@@ -44,6 +44,11 @@ public class GlassPlayersModule extends Module {
 		return module != null && module.isEnabled() ? module : null;
 	}
 
+	/** The glass colour, for the main menu's glass skin. */
+	public int glassColor() {
+		return color.get();
+	}
+
 	/** When a glass player was last drawn: the glow buffer is only cleared on frames something glows, so without one it holds an old picture. */
 	private volatile long lastGlass;
 
