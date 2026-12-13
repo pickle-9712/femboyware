@@ -111,6 +111,18 @@ public class StarGuiScreen extends Screen {
 	private long toastAt;
 	private long openedAt;
 	private long lastFrame;
+	/** Things in lists fade in when they first show and glide to where they belong: {progress, x, y, frame last drawn}. */
+	private final Map<Object, float[]> appear = new HashMap<>();
+	private long frame;
+	private int appearing;
+	private String tag = "";
+	private String contentKey = "";
+	private long contentAt;
+	private long closeAt;
+	private Modal closingModal = Modal.NONE;
+	private long modalClosedAt;
+	private long choiceAt;
+	private float global = 1;
 	private float dt;
 	private boolean closing;
 	private float canvasW, canvasH, scale;
@@ -132,6 +144,8 @@ public class StarGuiScreen extends Screen {
 	protected void init() {
 		super.init();
 		openedAt = System.nanoTime();
+		closeAt = 0;
+		appear.clear();
 		dev.femboyware.util.TextInput.sync();
 	}
 
@@ -141,6 +155,53 @@ public class StarGuiScreen extends Screen {
 
 	public boolean isClosing() {
 		return closing;
+	}
+
+	/** Pressed open again while it was fading out: stay. */
+	public void reopen() {
+		closeAt = 0;
+	}
+
+	/** Fades out first, then closes. */
+	@Override
+	public void onClose() {
+		if (hudEditing) {
+			super.onClose();
+			return;
+		}
+		if (closeAt == 0) closeAt = System.nanoTime();
+	}
+
+	@Override
+	public void tick() {
+		super.tick();
+		if (closeAt != 0 && closeFade() >= 1) {
+			closeAt = 0;
+			super.onClose();
+		}
+	}
+
+	private float closeFade() {
+		return closeAt == 0 ? 0 : Math.min(1, (System.nanoTime() - closeAt) / 1e9f / 0.16f);
+	}
+
+	/** Where an item of a list goes this frame, gliding from where it was and fading in when new: {alpha, x, y}. */
+	private float[] place(Object key, float x, float y) {
+		float[] p = appear.get(key);
+		if (p == null) {
+			p = new float[]{-Math.min(0.32f, appearing++ * 0.03f), x, y, frame};
+			appear.put(key, p);
+		} else {
+			float k = 1 - (float) Math.exp(-dt * 15);
+			p[1] += (x - p[1]) * k;
+			p[2] += (y - p[2]) * k;
+			if (Math.abs(x - p[1]) < 0.05f) p[1] = x;
+			if (Math.abs(y - p[2]) < 0.05f) p[2] = y;
+		}
+		p[0] = Math.min(1, p[0] + dt / 0.3f);
+		p[3] = frame;
+		float e = 1 - (float) Math.pow(1 - Math.max(0, p[0]), 3);
+		return new float[]{e, p[1], p[2] + 9 * (1 - e)};
 	}
 
 	@Override
@@ -207,7 +268,8 @@ public class StarGuiScreen extends Screen {
 	}
 
 	private void text(GuiGraphics context, String s, float x, float y, float scale, int color, boolean bold) {
-		if ((color >>> 24) == 0 || s.isEmpty()) return;
+		color = StarDraw.faded(color);
+		if ((color >>> 24) < 4 || s.isEmpty()) return;
 		context.pose().pushMatrix();
 		context.pose().translate(x, y);
 		context.pose().scale(scale, scale);
@@ -264,7 +326,7 @@ public class StarGuiScreen extends Screen {
 		context.pose().pushMatrix();
 		context.pose().translate(cx - size / 2, cy - size / 2);
 		context.pose().scale(size / 16f, size / 16f);
-		context.blit(RenderPipelines.GUI_TEXTURED, id, 0, 0, 0, 0, 16, 16, 64, 64, 64, 64, color);
+		context.blit(RenderPipelines.GUI_TEXTURED, id, 0, 0, 0, 0, 16, 16, 64, 64, 64, 64, StarDraw.faded(color));
 		context.pose().popMatrix();
 	}
 
@@ -435,6 +497,7 @@ public class StarGuiScreen extends Screen {
 			return;
 		}
 		settingsModule = m;
+		closingModal = Modal.NONE;
 		modal = Modal.SETTINGS;
 		modalAt = System.nanoTime();
 		modalScroll = modalSmooth = 0;
@@ -442,6 +505,7 @@ public class StarGuiScreen extends Screen {
 	}
 
 	private void openModal(Modal m) {
+		closingModal = Modal.NONE;
 		modal = m;
 		modalAt = System.nanoTime();
 		nameField.setLength(0);
@@ -451,8 +515,11 @@ public class StarGuiScreen extends Screen {
 	}
 
 	private void closeModal() {
+		if (modal != Modal.NONE) {
+			closingModal = modal;
+			modalClosedAt = System.nanoTime();
+		}
 		modal = Modal.NONE;
-		settingsModule = null;
 		typingSetting = null;
 		focusedField = -1;
 		bindingModule = null;
@@ -469,7 +536,7 @@ public class StarGuiScreen extends Screen {
 			return;
 		}
 		if (module.backgroundBlur() && Minecraft.getInstance().level != null) renderBlurredBackground(context);
-		float open = Math.min(1, (System.nanoTime() - openedAt) / 1e9f / 0.25f);
+		float open = Math.min(1, (System.nanoTime() - openedAt) / 1e9f / 0.25f) * (1 - closeFade());
 		float dim = Minecraft.getInstance().level == null ? 1 : module.backgroundDim();
 		int a = Math.round(255 * dim * open);
 		context.blit(RenderPipelines.GUI_TEXTURED, NEBULA, 0, 0, 0, 0, width, height, 960, 540, 960, 540, (a << 24) | 0x9A9AA6);
@@ -491,6 +558,7 @@ public class StarGuiScreen extends Screen {
 
 	/** A soft round glow of {@code color} (its alpha is how strong), {@code w} by {@code h} about the centre. */
 	private static void glow(GuiGraphics context, float cx, float cy, float w, float h, int color) {
+		color = StarDraw.faded(color);
 		if ((color >>> 24) == 0 || w <= 0 || h <= 0) return;
 		context.pose().pushMatrix();
 		context.pose().translate(cx - w / 2, cy - h / 2);
@@ -576,9 +644,18 @@ public class StarGuiScreen extends Screen {
 		context.pose().scale(scale, scale);
 		UiScale.begin(density);
 		try {
+			frame++;
+			appearing = 0;
 			float open = Math.min(1, (now - openedAt) / 1e9f / 0.25f);
 			float ease = 1 - (float) Math.pow(1 - open, 3);
-			context.pose().translate(0, 6 * (1 - ease));
+			float close = closeFade();
+			float closeEase = close * close;
+			global = ease * (1 - close);
+			StarDraw.alpha = global;
+			context.pose().translate(canvasW / 2, canvasH / 2);
+			float zoom = 1 - 0.015f * (1 - ease) - 0.02f * closeEase;
+			context.pose().scale(zoom, zoom);
+			context.pose().translate(-canvasW / 2, -canvasH / 2 + 6 * (1 - ease) + 4 * closeEase);
 			if (dragNumber != null || dragColor != null) updateDrag();
 			topBar(context);
 			pageContent(context);
@@ -590,28 +667,48 @@ public class StarGuiScreen extends Screen {
 				clipY1 = -1e9f;
 				clipY2 = 1e9f;
 				hit(0, 0, canvasW, canvasH, this::closeModal);
-				float mopen = Math.min(1, (now - modalAt) / 1e9f / 0.18f);
-				context.fill(0, 0, (int) Math.ceil(canvasW), (int) Math.ceil(canvasH), fade(0xA0000000, mopen));
-				context.pose().pushMatrix();
-				float s = 0.96f + 0.04f * (1 - (float) Math.pow(1 - mopen, 3));
-				context.pose().translate(canvasW / 2, canvasH / 2);
-				context.pose().scale(s, s);
-				context.pose().translate(-canvasW / 2, -canvasH / 2);
-				switch (modal) {
-					case SETTINGS -> settingsModal(context);
-					case NAME -> nameModal(context);
-					case IMPORT -> importModal(context);
-					case PUBLISH -> publishModal(context);
-					default -> {
-					}
+				float mopen = Math.min(1, (now - modalAt) / 1e9f / 0.2f);
+				drawModal(context, modal, 1 - (float) Math.pow(1 - mopen, 3));
+			} else if (closingModal != Modal.NONE) {
+				// The dialog that was just closed shrinks and fades away; nothing in it can be clicked
+				float t = Math.min(1, (now - modalClosedAt) / 1e9f / 0.14f);
+				if (t >= 1) closingModal = Modal.NONE;
+				else {
+					int before = hits.size();
+					drawModal(context, closingModal, 1 - t * t);
+					while (hits.size() > before) hits.remove(hits.size() - 1);
 				}
-				context.pose().popMatrix();
 			}
 			if (openChoice != null) choicePopup(context);
+			StarDraw.alpha = global;
+			appear.values().removeIf(p -> p[3] != frame);
 		} finally {
+			StarDraw.alpha = 1;
 			UiScale.end();
 			context.pose().popMatrix();
 		}
+	}
+
+	private void drawModal(GuiGraphics context, Modal which, float k) {
+		context.fill(0, 0, (int) Math.ceil(canvasW), (int) Math.ceil(canvasH), fade(0xA0000000, k * global));
+		context.pose().pushMatrix();
+		float s = 0.95f + 0.05f * k;
+		context.pose().translate(canvasW / 2, canvasH / 2);
+		context.pose().scale(s, s);
+		context.pose().translate(-canvasW / 2, -canvasH / 2 + 5 * (1 - k));
+		StarDraw.alpha = global * k;
+		switch (which) {
+			case SETTINGS -> {
+				if (settingsModule != null) settingsModal(context);
+			}
+			case NAME -> nameModal(context);
+			case IMPORT -> importModal(context);
+			case PUBLISH -> publishModal(context);
+			default -> {
+			}
+		}
+		StarDraw.alpha = global;
+		context.pose().popMatrix();
 	}
 
 	// ---------------------------------------------------------------- top bar
@@ -622,8 +719,15 @@ public class StarGuiScreen extends Screen {
 		glow(context, 25, cy, 34, 34, fade(accent(), 0.45f));
 		StarDraw.gradient(context, 18, cy - 7, 32, cy + 7, 7, accentLeft(), accentRight());
 		icon(context, "sparkle", 25, cy, 8, 0xFFFFFFFF);
-		String brand = "F E M B O Y W A R E";
-		text(context, brand, 38, cy - 2.8f, 0.68f, TEXT, true);
+		// The name, letter by letter with even spacing; "ware" in the accent
+		String brand = "FEMBOYWARE";
+		float bx = 38;
+		for (int i = 0; i < brand.length(); i++) {
+			String ch = String.valueOf(brand.charAt(i));
+			int color = i < 6 ? 0xFFF4F1FA : StarDraw.lerp(accentRight(), 0xFFFFFFFF, 0.2f);
+			text(context, ch, bx, cy - 3.1f, 0.78f, color, true);
+			bx += tw(ch, 0.78f, true) + 1.5f;
+		}
 
 		// Sections: round buttons, the open one a pill with its name
 		List<Object> items = new ArrayList<>();
@@ -713,6 +817,17 @@ public class StarGuiScreen extends Screen {
 	private void pageContent(GuiGraphics context) {
 		float top = TOP, bottom = canvasH - 22;
 		boolean searching = !search.isBlank();
+		tag = searching ? "search" : page + "/" + (page == Page.GROUP ? group : page == Page.CONFIGS ? discover : "");
+		if (!tag.equals(contentKey)) {
+			contentKey = tag;
+			contentAt = System.nanoTime();
+		}
+		// A new page's title slides in from the left
+		float h = Math.min(1, (System.nanoTime() - contentAt) / 1e9f / 0.3f);
+		float he = 1 - (float) Math.pow(1 - h, 3);
+		StarDraw.alpha = global * he;
+		context.pose().pushMatrix();
+		context.pose().translate(-10 * (1 - he), 0);
 		if (searching) header(context, "Search", "Everything that matches \"" + search.trim() + "\"");
 		else switch (page) {
 			case PROFILE -> header(context, "Profile", "You, and what you've got going");
@@ -728,6 +843,8 @@ public class StarGuiScreen extends Screen {
 		}
 		if (page == Page.GROUP && group == Category.Group.HUD && !searching)
 			button(context, "Edit HUD layout", "hud", canvasW - MARGIN, 50, 17, true, true, () -> hudEditing = true);
+		context.pose().popMatrix();
+		StarDraw.alpha = global;
 
 		viewHeight = bottom - top;
 		scroll = Math.max(0, Math.min(scroll, Math.max(0, contentHeight - viewHeight)));
@@ -745,6 +862,7 @@ public class StarGuiScreen extends Screen {
 			case CONFIGS -> discover ? discoverGrid(context, y) : library(context, y);
 		};
 		context.disableScissor();
+		StarDraw.alpha = global;
 		contentHeight = end - y;
 		clipY1 = -1e9f;
 		clipY2 = 1e9f;
@@ -757,15 +875,22 @@ public class StarGuiScreen extends Screen {
 
 	/** Module cards, {@code cols} to a row. Returns where they end. */
 	private float cards(GuiGraphics context, List<Module> list, float x1, float x2, float y, int cols, String empty) {
+		float base = StarDraw.alpha;
 		if (list.isEmpty()) {
-			textCenter(context, empty, (x1 + x2) / 2, y + 30, 0.8f, MUTED, false);
+			float[] p = place(new Key(tag, empty), 0, 0);
+			StarDraw.alpha = base * p[0];
+			textCenter(context, empty, (x1 + x2) / 2, y + 30 + p[2], 0.8f, MUTED, false);
+			StarDraw.alpha = base;
 			return y + 60;
 		}
 		float cw = (x2 - x1 - GAP * (cols - 1)) / cols;
 		for (int i = 0; i < list.size(); i++) {
-			float cx = x1 + (i % cols) * (cw + GAP), cy = y + (i / cols) * (CARD_H + GAP);
-			card(context, list.get(i), cx, cy, cw);
+			Module m = list.get(i);
+			float[] p = place(new Key(tag + cols, m), (i % cols) * (cw + GAP), (i / cols) * (CARD_H + GAP));
+			StarDraw.alpha = base * p[0];
+			card(context, m, x1 + p[1], y + p[2], cw);
 		}
+		StarDraw.alpha = base;
 		return y + ((list.size() + cols - 1) / cols) * (CARD_H + GAP);
 	}
 
@@ -1028,9 +1153,12 @@ public class StarGuiScreen extends Screen {
 		int cols = 4;
 		float cw = (canvasW - 2 * MARGIN - GAP * (cols - 1)) / cols, ch = 98;
 		String current = configs().getInfo();
+		float base = StarDraw.alpha;
 		for (int i = 0; i < names.size(); i++) {
 			String name = names.get(i);
-			float x = MARGIN + (i % cols) * (cw + GAP), cy = y + (i / cols) * (ch + GAP);
+			float[] p = place(new Key("cfg", name), (i % cols) * (cw + GAP), (i / cols) * (ch + GAP));
+			StarDraw.alpha = base * p[0];
+			float x = MARGIN + p[1], cy = y + p[2];
 			if (cy + ch < clipY1 || cy > clipY2) continue;
 			boolean hover = over(x, cy, x + cw, cy + ch) && modal == Modal.NONE;
 			float hv = ease(new Key("cfg", name), hover, 14);
@@ -1117,9 +1245,12 @@ public class StarGuiScreen extends Screen {
 		Set<String> have = new HashSet<>(FemboyWare.getConfig().profileNames());
 		int cols = 4;
 		float cw = (canvasW - 2 * MARGIN - GAP * (cols - 1)) / cols, ch = 104;
+		float base = StarDraw.alpha;
 		for (int i = 0; i < shown.size(); i++) {
 			ConfigMarket.Listing l = shown.get(i);
-			float x = MARGIN + (i % cols) * (cw + GAP), cy = y + (i / cols) * (ch + GAP);
+			float[] p = place(new Key("market", l.id()), (i % cols) * (cw + GAP), (i / cols) * (ch + GAP));
+			StarDraw.alpha = base * p[0];
+			float x = MARGIN + p[1], cy = y + p[2];
 			if (cy + ch < clipY1 || cy > clipY2) continue;
 			boolean hover = over(x, cy, x + cw, cy + ch) && modal == Modal.NONE;
 			float hv = ease(new Key("market", l.id()), hover, 14);
@@ -1415,7 +1546,7 @@ public class StarGuiScreen extends Screen {
 		for (Setting<?> s : m.getSettings()) {
 			if (!s.isVisible() || (m instanceof ClickGuiModule && s == module.menuAccent())) continue;
 			h += ROW;
-			if (s instanceof ColorSetting c && expanded.contains(c)) h += 4 * 16 + 4;
+			if (s instanceof ColorSetting c) h += (4 * 16 + 4) * anims.getOrDefault(new Key("expand", c), expanded.contains(c) ? 1f : 0f);
 		}
 		h += ROW;
 		return h + 4;
@@ -1579,6 +1710,7 @@ public class StarGuiScreen extends Screen {
 					if (openChoice == c) openChoice = null;
 					else {
 						openChoice = c;
+						choiceAt = System.nanoTime();
 						choiceX = fx;
 						choiceY = fy;
 						choiceW = Math.max(90, x2 - fx);
@@ -1594,7 +1726,18 @@ public class StarGuiScreen extends Screen {
 			hit(x1, y, x2, y + ROW, () -> {
 				if (!expanded.remove(c)) expanded.add(c);
 			}, c::reset, null);
-			if (expanded.contains(c)) return channelSliders(context, c, x1, x2, y + ROW);
+			float ex = ease(new Key("expand", c), expanded.contains(c), 18);
+			if (ex > 0.01f) {
+				float top = y + ROW, full = 4 * 16 + 4;
+				if (ex >= 0.99f) return channelSliders(context, c, x1, x2, top);
+				float base = StarDraw.alpha;
+				StarDraw.alpha = base * ex;
+				context.enableScissor(Math.round(x1 - 4), Math.round(top), Math.round(x2 + 4), Math.round(top + full * ex));
+				channelSliders(context, c, x1, x2, top - full * 0.3f * (1 - ex));
+				context.disableScissor();
+				StarDraw.alpha = base;
+				return top + full * ex;
+			}
 		} else if (s instanceof StringSetting str) {
 			float fw = 110, fx = x2 - fw, fy = y + 7, fh = 16;
 			rowText(context, s.getName(), s.getDescription(), x1, y, fx - x1 - 10);
@@ -1689,6 +1832,11 @@ public class StarGuiScreen extends Screen {
 		hits.add(new Hit(0, 0, canvasW, canvasH, () -> openChoice = null, () -> openChoice = null, null));
 		hits.add(new Hit(x1, y1, x2, y1 + h, () -> {
 		}, null, null));
+		float t = Math.min(1, (System.nanoTime() - choiceAt) / 1e9f / 0.14f);
+		float te = 1 - (float) Math.pow(1 - t, 3);
+		StarDraw.alpha = global * te;
+		context.pose().pushMatrix();
+		context.pose().translate(0, -4 * (1 - te));
 		panel(context, x1, y1, x2, y1 + h, 7, 0xFA1A1622, 0x2CFFFFFF);
 		context.enableScissor(Math.round(x1), Math.round(y1 + 3), Math.round(x2), Math.round(y1 + h - 3));
 		for (int i = 0; i < options.size(); i++) {
@@ -1704,7 +1852,8 @@ public class StarGuiScreen extends Screen {
 				openChoice = null;
 			}, null, null));
 		}
-		context.disableScissor();
+		context.disableScissor();	context.pose().popMatrix();
+		StarDraw.alpha = global;
 	}
 
 	// ---------------------------------------------------------------- HUD editor
@@ -1783,6 +1932,7 @@ public class StarGuiScreen extends Screen {
 	@Override
 	public boolean mouseClicked(MouseButtonEvent click, boolean doubled) {
 		int button = click.button();
+		if (closeAt != 0) return true;
 		if (hudEditing) return hudClick(click.x(), click.y(), button);
 		double x = click.x() / scale, y = click.y() / scale;
 		mouseX = (float) x;
@@ -1848,6 +1998,7 @@ public class StarGuiScreen extends Screen {
 	@Override
 	public boolean keyPressed(KeyEvent input) {
 		int key = input.key();
+		if (closeAt != 0) return true;
 		if (hudEditing) {
 			if (key == GLFW.GLFW_KEY_ESCAPE) hudEditing = false;
 			return true;
@@ -1943,6 +2094,7 @@ public class StarGuiScreen extends Screen {
 
 	@Override
 	public boolean charTyped(CharacterEvent input) {
+		if (closeAt != 0) return true;
 		if (hudEditing || bindingModule != null || bindingKey != null) return true;
 		if (!input.isAllowedChatCharacter()) return true;
 		String c = input.codepointAsString();

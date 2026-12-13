@@ -39,7 +39,15 @@ final class StarDraw {
 	private static long cachedPixels;
 	private static int nextId;
 
+	/** Everything drawn is faded by this much (for things fading in and out); 1 is fully shown. */
+	static float alpha = 1;
+
 	private StarDraw() {
+	}
+
+	static int faded(int color) {
+		if (alpha >= 1) return color;
+		return (Math.round((color >>> 24) * Math.max(0, alpha)) << 24) | (color & 0xFFFFFF);
 	}
 
 	static int lerp(int a, int b, float t) {
@@ -88,6 +96,8 @@ final class StarDraw {
 		int w = Math.round((x2 - x1) * d), h = Math.round((y2 - y1) * d);
 		if (w <= 0 || h <= 0) return;
 		int r = Math.round(Math.min(radius * d, Math.min(w, h) / 2f));
+		tint = faded(tint);
+		if ((tint >>> 24) == 0) return;
 		Key key = new Key(w, h, r, ring, left, right);
 		Cached cached = CACHE.get(key);
 		if (cached == null) cached = create(key);

@@ -157,7 +157,8 @@ public class ClickGuiModule extends Module {
 		}
 		if (starlight()) {
 			if (star == null) star = new dev.femboyware.gui.StarGuiScreen(this);
-			if (Mc.screen() != star) Mc.setScreen(star);
+			if (Mc.screen() == star) star.reopen();
+			else Mc.setScreen(star);
 			return;
 		}
 		if (screen == null) screen = new ClickGuiScreen(this);
