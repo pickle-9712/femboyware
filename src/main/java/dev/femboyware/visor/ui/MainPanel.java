@@ -31,19 +31,55 @@ public final class MainPanel {
 	private final SettingsSheet sheet = new SettingsSheet();
 	private final TextField search = new TextField(32);
 	private final Spring pageReveal = new Spring(1.0F, 11.0F);
-	private final List<Friend> friends = List.of(
-		new Friend("Emily", "Hypixel · Lobby", true, "map-pin"),
-		new Friend("Michelle", "SkyBlock · Private Island", true, "phone-plus"),
-		new Friend("Terris", "Singleplayer · Survival", true, "phone-plus"),
-		new Friend("Rebecca", "Offline", false, "chats-teardrop")
-	);
+
 	private int page = HOME;
 	private float dt;
 
-	private record Friend(String name, String status, boolean online, String action) {
-		Identifier skin() {
-			return Avatars.defaultSkin(this.name);
+	private record Friend(String name, String status, boolean online, String action, Identifier skin) {
+	}
+
+	/** Other players on this server running femboyware (seen through Client Sync), nearest first. */
+	private static List<Friend> femboywareUsers() {
+		Minecraft minecraft = Minecraft.getInstance();
+		List<Friend> list = new java.util.ArrayList<>();
+		var modules = dev.femboyware.FemboyWare.getModules();
+		var connection = minecraft.getConnection();
+		if (modules != null && connection != null) {
+			var sync = modules.get(dev.femboyware.module.client.ClientSyncModule.class);
+			if (sync != null && sync.isEnabled()) {
+				List<double[]> order = new java.util.ArrayList<>();
+				for (java.util.UUID id : sync.peerIds()) {
+					var info = connection.getPlayerInfo(id);
+					if (info == null) {
+						continue;
+					}
+					String status = "On this server";
+					double distance = Double.MAX_VALUE;
+					if (minecraft.level != null && minecraft.player != null) {
+						var player = minecraft.level.getPlayerByUUID(id);
+						if (player != null) {
+							distance = player.distanceTo(minecraft.player);
+							status = "femboyware · " + Math.round(distance) + " m away";
+						}
+					}
+					if (distance == Double.MAX_VALUE) {
+						status = "femboyware · on this server";
+					}
+					order.add(new double[]{distance, list.size()});
+					list.add(new Friend(info.getProfile().name(), status, true, "map-pin", info.getSkin().body().texturePath()));
+				}
+				order.sort(java.util.Comparator.comparingDouble(o -> o[0]));
+				List<Friend> sorted = new java.util.ArrayList<>();
+				for (double[] o : order) {
+					sorted.add(list.get((int) o[1]));
+				}
+				list = sorted;
+			}
 		}
+		if (list.isEmpty()) {
+			list.add(new Friend("No one yet", "Other femboyware users here show up", false, "users", Avatars.defaultSkin("femboyware")));
+		}
+		return list.size() > 4 ? list.subList(0, 4) : list;
 	}
 
 	// ------------------------------------------------------------------------------------------
@@ -259,7 +295,8 @@ public final class MainPanel {
 	private void friendsColumn(UiCanvas c, UiInput in, FontAtlas f) {
 		float x0 = RIGHT_X + 16;
 		float x1 = WIDTH - 16;
-		float titleEnd = c.textMiddle(f.semibold, "Friend List", x0 + 4, 52, 19, Theme.TEXT);
+		List<Friend> friends = femboywareUsers();
+		float titleEnd = c.textMiddle(f.semibold, "femboyware users", x0 + 4, 52, 19, Theme.TEXT);
 		if (Widgets.iconButton(c, in, this.anim, "friends.add", "user-plus", titleEnd + 22, 52, 14, 0xFF2C2E31)) {
 			VisorSounds.play(VisorSounds.CLICK, 0.7F);
 		}
@@ -272,8 +309,8 @@ public final class MainPanel {
 
 		float y = 78;
 		float h = 62;
-		for (int i = 0; i < this.friends.size(); i++) {
-			Friend friend = this.friends.get(i);
+		for (int i = 0; i < friends.size(); i++) {
+			Friend friend = friends.get(i);
 			String id = "friend." + i;
 			boolean hovered = in.hover(id, x0, y, x1 - x0, h);
 			float hover = this.anim.get(id + ".h", hovered, 16.0F);

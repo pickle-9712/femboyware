@@ -177,6 +177,11 @@ public class ClientSyncModule extends Module {
 		});
 	}
 
+	/** Other femboyware users heard from on this server lately, by their player UUID. */
+	public java.util.List<UUID> peerIds() {
+		return java.util.List.copyOf(this.peers.keySet());
+	}
+
 	/** The connection to everyone else here, or null (off, singleplayer, or not sharing). */
 	public PeerLink link() {
 		return isEnabled() && share.get() ? link : null;
