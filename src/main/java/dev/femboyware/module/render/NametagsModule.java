@@ -46,6 +46,25 @@ public class NametagsModule extends Module {
 		super("Nametags", "Shows player names, health, ping, armour and held items", Category.ESP);
 	}
 
+	/**
+	 * A server's own nametag for a player, which isn't the vanilla name label: a text display (or a
+	 * named, invisible armour stand) riding them, or one kept floating just over their head.
+	 */
+	public static boolean isServerNametag(net.minecraft.world.entity.Entity entity) {
+		if (!(entity instanceof net.minecraft.world.entity.Display.TextDisplay)
+			&& !(entity instanceof net.minecraft.world.entity.decoration.ArmorStand stand && stand.hasCustomName() && (stand.isInvisible() || stand.isMarker())))
+			return false;
+		for (net.minecraft.world.entity.Entity vehicle = entity.getVehicle(); vehicle != null; vehicle = vehicle.getVehicle()) {
+			if (vehicle instanceof Player) return true;
+		}
+		// Some plugins move it along with the player instead of mounting it
+		for (Player player : entity.level().players()) {
+			double dx = entity.getX() - player.getX(), dz = entity.getZ() - player.getZ(), dy = entity.getY() - player.getY();
+			if (dx * dx + dz * dz < 0.36 && dy > player.getBbHeight() - 0.6 && dy < player.getBbHeight() + 1.6) return true;
+		}
+		return false;
+	}
+
 	@Override
 	public void onRender3D(Render3DEvent event) {
 		if (!box.get()) return;

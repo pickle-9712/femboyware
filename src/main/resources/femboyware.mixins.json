@@ -122,6 +122,7 @@
 		"StatusEffectInstanceMixin",
 		"TextRendererMixin",
 		"TextVisitFactoryMixin",
+		"TextDisplayRendererMixin",
 		"TridentItemMixin",
 		"SignTextMixin",
 		"WeatherRenderingMixin",
