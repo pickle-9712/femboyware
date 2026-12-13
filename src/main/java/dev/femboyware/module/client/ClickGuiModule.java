@@ -9,20 +9,63 @@ import org.lwjgl.glfw.GLFW;
 
 public class ClickGuiModule extends Module {
 	private ClickGuiScreen screen;
+	private dev.femboyware.gui.StarGuiScreen star;
 	/**
 	 * How the menu looks. Panel: everything in one window with a sidebar. Columns: a column per
 	 * section. In World: the panel hung in the world in front of you. Orbit: the columns in 3D,
 	 * circling round you and bobbing. In World and Orbit keep your mouse locked; you aim with the
 	 * crosshair and can walk about.
 	 */
-	public enum Style { PANEL, COLUMNS, IN_WORLD, ORBIT }
+	public enum Style { STARLIGHT, PANEL, COLUMNS, IN_WORLD, ORBIT }
 
-	private final dev.femboyware.setting.EnumSetting<Style> style = add(new dev.femboyware.setting.EnumSetting<>("Style", "Panel: one window. Columns: a column per section. In World: the panel hung in the world in front of you. Orbit: the columns circling round you in 3D. In World and Orbit lock your mouse; aim with the crosshair", Style.PANEL));
+	private final dev.femboyware.setting.EnumSetting<Style> style = add(new dev.femboyware.setting.EnumSetting<>("Style", "Starlight: the full-screen menu. Panel: one window. Columns: a column per section. In World: the panel hung in the world in front of you. Orbit: the columns circling round you in 3D. In World and Orbit lock your mouse; aim with the crosshair", Style.STARLIGHT));
 	private final dev.femboyware.setting.NumberSetting orbitRadius = add(new dev.femboyware.setting.NumberSetting("Orbit Radius", "How far from you the columns circle, in blocks", 2.4, 1.2, 6, 0.1)).visibleWhen(() -> style.get() == Style.ORBIT);
 	private final dev.femboyware.setting.NumberSetting orbitSpeed = add(new dev.femboyware.setting.NumberSetting("Orbit Speed", "Degrees a second the ring spins round you (0 = still)", 15, 0, 60, 1)).visibleWhen(() -> style.get() == Style.ORBIT);
 	private final dev.femboyware.setting.NumberSetting orbitBob = add(new dev.femboyware.setting.NumberSetting("Orbit Bob", "How far they bob up and down, in blocks", 0.06, 0, 0.4, 0.01)).visibleWhen(() -> style.get() == Style.ORBIT);
 	/** Old on/off for the world panel, now Style: In World; only read once to carry it over. */
 	private final dev.femboyware.setting.BoolSetting inWorld = add(new dev.femboyware.setting.BoolSetting("In World", "Old setting, now Style: In World", false)).visibleWhen(() -> false);
+	/** The Starlight menu's own accent (pink unless you pick another), its size, backdrop and pausing. */
+	private final dev.femboyware.setting.ColorSetting menuAccent = add(new dev.femboyware.setting.ColorSetting("Accent Colour", "One colour for the menu's buttons, switches and sliders", 0xFFFF4FAE)).visibleWhen(() -> false);
+	private final dev.femboyware.setting.NumberSetting interfaceScale = add(new dev.femboyware.setting.NumberSetting("Interface Scale", "Size of everything in the menu, in percent", 100, 60, 140, 5)).visibleWhen(() -> style.get() == Style.STARLIGHT);
+	private final dev.femboyware.setting.BoolSetting backgroundBlur = add(new dev.femboyware.setting.BoolSetting("Background Blur", "Frosted glass over the game behind the menu", true)).visibleWhen(() -> style.get() == Style.STARLIGHT);
+	private final dev.femboyware.setting.NumberSetting backgroundDim = add(new dev.femboyware.setting.NumberSetting("Background Dim", "How much the game darkens behind the menu", 0.94, 0, 1, 0.02)).visibleWhen(() -> style.get() == Style.STARLIGHT);
+	private final dev.femboyware.setting.BoolSetting starfield = add(new dev.femboyware.setting.BoolSetting("Starfield", "Twinkling stars behind the menu", true)).visibleWhen(() -> style.get() == Style.STARLIGHT);
+	private final dev.femboyware.setting.BoolSetting pauseSingleplayer = add(new dev.femboyware.setting.BoolSetting("Pause Singleplayer", "Pause the game while the menu is open", false)).visibleWhen(() -> style.get() == Style.STARLIGHT);
+	/** Set once the Starlight menu has been switched to for you, so picking another style afterwards sticks. */
+	private final dev.femboyware.setting.BoolSetting starlightMoved = add(new dev.femboyware.setting.BoolSetting("Starlight Moved", "Switched to the Starlight menu once", false)).visibleWhen(() -> false);
+
+	public dev.femboyware.setting.ColorSetting menuAccent() {
+		return menuAccent;
+	}
+
+	public boolean starlight() {
+		if (!starlightMoved.get()) {
+			starlightMoved.set(true);
+			style.set(Style.STARLIGHT);
+		}
+		return style.get() == Style.STARLIGHT;
+	}
+
+	public float interfaceScale() {
+		return (float) (interfaceScale.get() / 100.0);
+	}
+
+	public boolean backgroundBlur() {
+		return backgroundBlur.get();
+	}
+
+	public float backgroundDim() {
+		return (float) (double) backgroundDim.get();
+	}
+
+	public boolean starfield() {
+		return starfield.get();
+	}
+
+	public boolean pauseSingleplayer() {
+		return pauseSingleplayer.get();
+	}
+
 	/** The starred modules, by name, kept in the config; set from the menu, not shown in it. */
 	private final dev.femboyware.setting.StringSetting favorites = add(new dev.femboyware.setting.StringSetting("Favorites", "Starred modules", "")).visibleWhen(() -> false);
 
@@ -112,6 +155,11 @@ public class ClickGuiModule extends Module {
 			setEnabled(false);
 			return;
 		}
+		if (starlight()) {
+			if (star == null) star = new dev.femboyware.gui.StarGuiScreen(this);
+			if (Mc.screen() != star) Mc.setScreen(star);
+			return;
+		}
 		if (screen == null) screen = new ClickGuiScreen(this);
 		// Still animating shut: bring it back rather than opening it again
 		if (Mc.screen() == screen) screen.reopen();
@@ -128,6 +176,7 @@ public class ClickGuiModule extends Module {
 		walking = false;
 		// When the screen itself is closing it already disables us; only close it when toggled elsewhere
 		if (screen != null && Mc.screen() == screen && !screen.isClosing()) screen.onClose();
+		if (star != null && Mc.screen() == star && !star.isClosing()) star.onClose();
 	}
 
 	/** Whether movement keys were last let through for the world screen, to let go of them after. */

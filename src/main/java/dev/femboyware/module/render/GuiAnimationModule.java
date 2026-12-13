@@ -41,7 +41,7 @@ public class GuiAnimationModule extends Module {
 		}
 		if (self == null || !self.isEnabled()) return;
 		// The ClickGUI has its own open and close animations
-		if (screen instanceof dev.femboyware.gui.ClickGuiScreen) return;
+		if (screen instanceof dev.femboyware.gui.ClickGuiScreen || screen instanceof dev.femboyware.gui.StarGuiScreen) return;
 		if (!self.inventories.get() && screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) return;
 		float t = (float) ((System.nanoTime() - openedAt) / 1e9 / self.duration.get());
 		if (t >= 1) return;

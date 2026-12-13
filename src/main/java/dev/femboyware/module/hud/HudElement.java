@@ -83,7 +83,7 @@ public abstract class HudElement extends Module {
 	@Override
 	public void onRender2D(GuiGraphics context, float tickDelta) {
 		// In the ClickGUI the editor draws every element itself, with outlines, over the blur
-		if (Mc.hudHidden() || mc.getDebugOverlay().showDebugScreen() || Mc.screen() instanceof ClickGuiScreen) return;
+		if (Mc.hudHidden() || mc.getDebugOverlay().showDebugScreen() || Mc.screen() instanceof ClickGuiScreen || (Mc.screen() instanceof dev.femboyware.gui.StarGuiScreen && !((dev.femboyware.gui.StarGuiScreen) Mc.screen()).isHudEditing())) return;
 		if (width(false) <= 0) return;
 		draw(context, left(context.guiWidth(), false), top(context.guiHeight(), false), false);
 	}

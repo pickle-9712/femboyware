@@ -50,6 +50,7 @@ public final class GLFW {
 	public static final int GLFW_KEY_P = InputConstants.KEY_P;
 	public static final int GLFW_KEY_COMMA = InputConstants.KEY_COMMA;
 	public static final int GLFW_KEY_PERIOD = InputConstants.KEY_PERIOD;
+	public static final int GLFW_KEY_SLASH = InputConstants.KEY_SLASH;
 	public static final int GLFW_MOD_SHIFT = InputConstants.MOD_SHIFT;
 	public static final int GLFW_MOD_CONTROL = InputConstants.MOD_CONTROL;
 	public static final int GLFW_MOD_ALT = InputConstants.MOD_ALT;
