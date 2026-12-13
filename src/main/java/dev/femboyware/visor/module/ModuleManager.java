@@ -205,7 +205,7 @@ public final class ModuleManager {
 
 	/** Toggles modules whose keybind was just pressed (only while no screen is open). */
 	public static void tickKeybinds(Minecraft minecraft, boolean keyboardCaptured) {
-		boolean allowed = dev.femboyware.util.Mc.screen() == null && minecraft.player != null && !keyboardCaptured;
+		boolean allowed = dev.femboyware.util.Mc.screen() == null && minecraft.player != null && !keyboardCaptured && !dev.femboyware.util.VrLock.active();
 		for (Module module : MODULES.values()) {
 			KeySetting key = module.keybind();
 			boolean down = allowed && key.bound() && dev.femboyware.util.KeyUtil.isKeyDown(key.get());

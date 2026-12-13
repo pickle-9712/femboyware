@@ -23,9 +23,27 @@ abstract class KeyboardHandlerMixin {
 	/** While a key binding is being set or a search box is focused, keys go to the headset UI. */
 	@Inject(method = "keyPress", at = @At("HEAD"), cancellable = true)
 	private void visor$captureKey(long window, int action, KeyEvent event, CallbackInfo ci) {
-		if (window == this.minecraft.getWindow().handle() && VisorController.get().onKey(event, action)) {
+		if (window != this.minecraft.getWindow().handle()) {
+			return;
+		}
+		if (VisorController.get().onKey(event, action)) {
+			ci.cancel();
+			return;
+		}
+		// In the headset the game only gets moving, jumping, crouching and Escape (key releases always
+		// go through, so nothing held from before stays stuck down)
+		if (action != 0 && dev.femboyware.util.Mc.screen() == null && VisorController.get().state() != VisorController.State.OFF && !visor$allowed(event)) {
 			ci.cancel();
 		}
+	}
+
+	private boolean visor$allowed(KeyEvent event) {
+		if (event.key() == com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE) {
+			return true;
+		}
+		net.minecraft.client.Options options = this.minecraft.options;
+		return options.keyUp.matches(event) || options.keyDown.matches(event) || options.keyLeft.matches(event)
+			|| options.keyRight.matches(event) || options.keyJump.matches(event) || options.keyShift.matches(event);
 	}
 
 	@Inject(method = "charTyped", at = @At("HEAD"), cancellable = true)

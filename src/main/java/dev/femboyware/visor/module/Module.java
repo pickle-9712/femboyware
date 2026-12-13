@@ -89,7 +89,7 @@ public class Module {
 	}
 
 	public void toggle() {
-		this.setEnabled(!this.enabled);
+		this.setEnabled(!this.enabled());
 	}
 
 	/** Restores every setting (not the enabled state or keybind) to its default. */

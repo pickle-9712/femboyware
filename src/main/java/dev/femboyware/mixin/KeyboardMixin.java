@@ -26,6 +26,8 @@ public class KeyboardMixin {
 			if (screen.getClass().getName().startsWith("dev.femboyware.")) return;
 			if (typing(screen)) return;
 		}
+		// In the VR headset keybinds do nothing; only moving, jumping, crouching and Escape get through
+		if (screen == null && dev.femboyware.util.VrLock.active()) return;
 		FemboyWare.getModules().onKey(input.key());
 	}
 

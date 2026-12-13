@@ -40,6 +40,7 @@ public class VrHeadsetModule extends Module {
 			return;
 		}
 		VisorController controller = VisorController.get();
+		dev.femboyware.util.VrLock.set(() -> controller.state() != VisorController.State.OFF);
 		VisorController.State state = controller.state();
 		if (module.isEnabled()) {
 			if (mc.player == null) {
