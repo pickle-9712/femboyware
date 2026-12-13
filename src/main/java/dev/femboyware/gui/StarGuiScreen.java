@@ -104,6 +104,10 @@ public class StarGuiScreen extends Screen {
 	private float scroll, smooth, contentHeight, viewHeight, modalScroll, modalSmooth, modalContent, modalView;
 	private float clipY1 = -1e9f, clipY2 = 1e9f;
 	private boolean hudEditing;
+	private float hudPanelX = -1, hudPanelY, hudPanelScroll, hudPanelSmooth, hudPanelMax;
+	private float hudPanelX2, hudPanelY2;
+	private boolean draggingPanel;
+	private float panelGrabX, panelGrabY;
 	private HudElement draggingElement, resizingElement;
 	private int elementOffsetX, elementOffsetY;
 	private String toast;
@@ -1886,11 +1890,120 @@ public class StarGuiScreen extends Screen {
 		} finally {
 			UiScale.endClient();
 		}
-		String label = "Drag your HUD about  ·  click here or Esc when done";
-		int w = font.width(label) + 24, x = (width - w) / 2;
-		context.fill(x, 8, x + w, 26, 0xE0181420);
-		context.fill(x, 26, x + w, 27, accent());
-		context.drawString(font, label, x + 12, 13, 0xFFFFFFFF, false);
+		// The panel of every HUD element, in the menu's own canvas
+		density = Math.max(2, Math.min(UiScale.MAX_DENSITY, Math.round(UiScale.canvasDensity() * module.interfaceScale())));
+		scale = (float) (density / Minecraft.getInstance().getWindow().getGuiScale());
+		canvasW = width / scale;
+		canvasH = height / scale;
+		this.mouseX = mx / scale;
+		this.mouseY = my / scale;
+		hits.clear();
+		clipY1 = -1e9f;
+		clipY2 = 1e9f;
+		StarDraw.alpha = 1;
+		context.pose().pushMatrix();
+		context.pose().scale(scale, scale);
+		UiScale.begin(density);
+		try {
+			hudPanel(context);
+		} finally {
+			UiScale.end();
+			context.pose().popMatrix();
+		}
+	}
+
+	private void hudPanel(GuiGraphics context) {
+		// "Done" pill along the top
+		String label = "Drag your HUD about";
+		float pw = tw(label, 0.7f, false) + 72, px = canvasW / 2 - pw / 2, py = 8;
+		hit(px, py, px + pw, py + 20, () -> {
+		});
+		panel(context, px, py, px + pw, py + 20, 10, 0xF0141019, 0x22FFFFFF);
+		icon(context, "hud_editor", px + 11, py + 10, 7.5f, MUTED);
+		text(context, label, px + 19, py + 7.2f, 0.7f, TEXT, false);
+		button(context, "Done", "check", px + pw - 2.5f, py + 2.5f, 15, true, true, () -> hudEditing = false);
+
+		List<HudElement> all = new ArrayList<>();
+		for (Module m : FemboyWare.getModules().getModules(Category.ELEMENTS)) if (m instanceof HudElement e) all.add(e);
+		int on = 0;
+		for (HudElement e : all) if (e.isEnabled()) on++;
+		int cols = 3;
+		float tile = 74, tileH = 50, gap = 5, pad = 10, headH = 36, footH = 22;
+		float w = pad * 2 + cols * tile + (cols - 1) * gap;
+		int rows = (all.size() + cols - 1) / cols;
+		float gridH = rows * tileH + Math.max(0, rows - 1) * gap;
+		float viewH = Math.min(gridH, canvasH * 0.58f);
+		float h = headH + viewH + footH + 4;
+		if (hudPanelX < 0) {
+			hudPanelX = 16;
+			hudPanelY = canvasH / 2 - h / 2;
+		}
+		if (draggingPanel) {
+			hudPanelX = mouseX - panelGrabX;
+			hudPanelY = mouseY - panelGrabY;
+		}
+		hudPanelX = Math.max(4, Math.min(hudPanelX, canvasW - w - 4));
+		hudPanelY = Math.max(32, Math.min(hudPanelY, canvasH - h - 4));
+		float x1 = hudPanelX, y1 = hudPanelY, x2 = x1 + w, y2 = y1 + h;
+		hudPanelX2 = x2;
+		hudPanelY2 = y2;
+		hit(x1, y1, x2, y2, () -> {
+		});
+		glow(context, (x1 + x2) / 2, (y1 + y2) / 2, w * 1.6f, h * 1.5f, 0x50000000);
+		panel(context, x1, y1, x2, y2, 11, 0xF2131118, 0x24FFFFFF);
+		// Header: drag it to move the panel
+		StarDraw.rect(context, x1 + 10, y1 + 9, x1 + 28, y1 + 27, 5, 0x1CFFFFFF);
+		icon(context, "layers", x1 + 19, y1 + 18, 9, TEXT);
+		text(context, "HUD elements", x1 + 34, y1 + 10.5f, 0.85f, TEXT, true);
+		text(context, on + " of " + all.size() + " active", x1 + 34, y1 + 21.5f, 0.62f, MUTED, false);
+		hit(x1, y1, x2 - 28, y1 + headH, () -> {
+			draggingPanel = true;
+			panelGrabX = mouseX - hudPanelX;
+			panelGrabY = mouseY - hudPanelY;
+		});
+		boolean overClose = over(x2 - 24, y1 + 10, x2 - 8, y1 + 26);
+		StarDraw.circle(context, x2 - 16, y1 + 18, 8, overClose ? 0x30FFFFFF : 0x16FFFFFF);
+		icon(context, "close", x2 - 16, y1 + 18, 6.5f, TEXT);
+		hit(x2 - 24, y1 + 10, x2 - 8, y1 + 26, () -> hudEditing = false);
+
+		// The tiles
+		float gy = y1 + headH;
+		hudPanelMax = Math.max(0, gridH - viewH);
+		hudPanelScroll = Math.max(0, Math.min(hudPanelScroll, hudPanelMax));
+		hudPanelSmooth += (hudPanelScroll - hudPanelSmooth) * (1 - (float) Math.exp(-dt * 16));
+		clipY1 = gy;
+		clipY2 = gy + viewH;
+		context.enableScissor(Math.round(x1), Math.round(gy), Math.round(x2), Math.round(gy + viewH));
+		for (int i = 0; i < all.size(); i++) {
+			float tx = x1 + pad + (i % cols) * (tile + gap), ty = gy + (i / cols) * (tileH + gap) - hudPanelSmooth;
+			if (ty + tileH < gy || ty > gy + viewH) continue;
+			hudTile(context, all.get(i), tx, ty, tile, tileH);
+		}
+		context.disableScissor();
+		clipY1 = -1e9f;
+		clipY2 = 1e9f;
+		if (hudPanelMax > 0) {
+			float barH = Math.max(12, viewH * viewH / gridH);
+			float barY = gy + (viewH - barH) * hudPanelSmooth / hudPanelMax;
+			StarDraw.rect(context, x2 - 5, barY, x2 - 3.5f, barY + barH, 0.75f, 0x40FFFFFF);
+		}
+		context.fill(Math.round(x1 + 10), Math.round(y2 - footH), Math.round(x2 - 10), Math.round(y2 - footH) + 1, 0x12FFFFFF);
+		text(context, "Click a tile to turn it on or off  ·  right-click for its settings", x1 + 10, y2 - footH + 8, 0.58f, FAINT, false);
+	}
+
+	private void hudTile(GuiGraphics context, HudElement m, float x, float y, float w, float h) {
+		boolean hover = over(x, y, x + w, y + h);
+		float hv = ease(new Key("hudtile", m), hover, 14);
+		float on = ease(new Key("hudon", m), m.isEnabled(), 12);
+		if (on > 0.01f) glow(context, x + w / 2, y + h / 2, w * 1.3f, h * 1.8f, fade(accent(), 0.12f * on));
+		panel(context, x, y, x + w, y + h, 7, StarDraw.lerp(CARD, CARD_HOVER, hv), StarDraw.lerp(StarDraw.lerp(BORDER, BORDER_HOVER, hv), fade(accent(), 0.55f), on * 0.8f));
+		icon(context, moduleIcon(m), x + w / 2, y + 18, 11, StarDraw.lerp(0xFF7C7888, 0xFFFFFFFF, Math.max(on, hv * 0.4f)));
+		text(context, ellipsize(displayName(m), w - 34, 0.62f, true), x + 7, y + h - 12.5f, 0.62f, StarDraw.lerp(MUTED, TEXT, on), true);
+		toggle(context, x + w - 23, y + h - 14, 16, 9, on);
+		hit(x, y, x + w, y + h, m::toggle, () -> {
+			hudEditing = false;
+			openSettings(m);
+		}, null);
 	}
 
 	private static List<HudElement> hudElements() {
@@ -1902,10 +2015,15 @@ public class StarGuiScreen extends Screen {
 	}
 
 	private boolean hudClick(double mx, double my, int button) {
-		String label = "Drag your HUD about  ·  click here or Esc when done";
-		int w = font.width(label) + 24, x = (width - w) / 2;
-		if (mx >= x && mx < x + w && my >= 8 && my < 27) {
-			hudEditing = false;
+		// The panel and the Done pill first
+		float cx = (float) (mx / scale), cy = (float) (my / scale);
+		mouseX = cx;
+		mouseY = cy;
+		for (int i = hits.size() - 1; i >= 0; i--) {
+			Hit h = hits.get(i);
+			if (!h.contains(cx, cy)) continue;
+			Runnable action = button == GLFW.GLFW_MOUSE_BUTTON_LEFT ? h.left : button == GLFW.GLFW_MOUSE_BUTTON_RIGHT ? h.right : button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE ? h.middle : null;
+			if (action != null) action.run();
 			return true;
 		}
 		List<HudElement> elements = hudElements();
@@ -1964,6 +2082,7 @@ public class StarGuiScreen extends Screen {
 		dragColor = null;
 		draggingElement = null;
 		resizingElement = null;
+		draggingPanel = false;
 		return true;
 	}
 
@@ -1977,7 +2096,11 @@ public class StarGuiScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double rawX, double rawY, double horizontalAmount, double verticalAmount) {
-		if (hudEditing) return true;
+		if (hudEditing) {
+			float x = (float) (rawX / scale), y = (float) (rawY / scale);
+			if (x >= hudPanelX && x < hudPanelX2 && y >= hudPanelY && y < hudPanelY2) hudPanelScroll = Math.max(0, Math.min(hudPanelScroll - (float) verticalAmount * 24, hudPanelMax));
+			return true;
+		}
 		if (openChoice != null) {
 			choiceScroll -= (float) verticalAmount * 14;
 			return true;

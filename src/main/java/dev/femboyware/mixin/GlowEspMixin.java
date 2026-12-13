@@ -13,6 +13,8 @@ public abstract class GlowEspMixin {
 	@ModifyReturnValue(method = "shouldEntityAppearGlowing", at = @At("RETURN"), require = 0)
 	private boolean femboyware$glowEsp(boolean original, Entity entity) {
 		if (original) return true;
+		dev.femboyware.module.render.GlassPlayersModule glass = dev.femboyware.module.render.GlassPlayersModule.active();
+		if (glass != null && glass.glow(entity) != 0) return true;
 		GlowEspModule module = GlowEspModule.active();
 		return module != null && module.glow(entity) != 0;
 	}

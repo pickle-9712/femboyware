@@ -66,6 +66,7 @@ public class FemboyWare implements ClientModInitializer {
 		});
 		LevelRenderEvents.END_MAIN.register(context -> {
 			modules.get(dev.femboyware.module.render.StormSkyModule.class).apply();
+			modules.get(dev.femboyware.module.render.GlassPlayersModule.class).apply(false);
 			modules.get(PinkSkyModule.class).gradeWorld();
 			modules.get(dev.femboyware.module.render.MotionBlurModule.class).apply();
 		});
@@ -75,6 +76,7 @@ public class FemboyWare implements ClientModInitializer {
 			WorldBuffers buffers = new WorldBuffers(context.consumers());
 			buffers.endBatch();
 			modules.get(dev.femboyware.module.render.StormSkyModule.class).apply();
+			modules.get(dev.femboyware.module.render.GlassPlayersModule.class).apply(false);
 			modules.get(PinkSkyModule.class).gradeWorld();
 			modules.get(dev.femboyware.module.render.MotionBlurModule.class).apply();
 			modules.onRender3D(new Render3DEvent(context.matrices(), buffers, context.worldState().cameraRenderState));

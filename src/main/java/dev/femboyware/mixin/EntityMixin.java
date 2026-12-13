@@ -92,6 +92,11 @@ public class EntityMixin {
 
 	@ModifyReturnValue(method = "getTeamColor", at = @At("RETURN"))
 	private int femboyware$popChamsColor(int color) {
+		dev.femboyware.module.render.GlassPlayersModule glass = dev.femboyware.module.render.GlassPlayersModule.active();
+		if (glass != null) {
+			int tint = glass.glow((Entity) (Object) this);
+			if (tint != 0) return tint & 0xFFFFFF;
+		}
 		// Glow ESP's outline colour
 		dev.femboyware.module.render.GlowEspModule glow = dev.femboyware.module.render.GlowEspModule.active();
 		if (glow != null) {

@@ -27,6 +27,7 @@
 		"NoInvLeakHudMixin",
 		"NoInvLeakScreenMixin",
 		"GlowEspMixin",
+		"LevelRendererAccessor",
 		"HandModelLayerAccessor",
 		"HandModelStateAccessor",
 		"HandModelRendererMixin",

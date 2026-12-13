@@ -17,6 +17,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(LevelRenderer.class)
 public class WorldRendererMixin {
+	//? if >=26.3 {
+	/*/^* Glass Players: the glow silhouettes are drawn just now, before they're turned into outlines. ^/
+	@Inject(method = "executeOutline", at = @At("TAIL"))
+	private void femboyware$glassPlayers(CallbackInfo ci) {
+		if (FemboyWare.getModules() != null) FemboyWare.getModules().get(dev.femboyware.module.render.GlassPlayersModule.class).apply(true);
+	}
+	*///?}
+
 	/** While you fly, the sections you and the captain are in count as visible, so you're both drawn over unloaded ground. */
 	@Inject(method = "isSectionCompiledAndVisible", at = @At("HEAD"), cancellable = true)
 	//? if >=26.3 {

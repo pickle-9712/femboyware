@@ -516,6 +516,7 @@ public class ModuleManager {
 		register(new PinkSkyModule());
 		register(new dev.femboyware.module.render.StormSkyModule());
 		register(new dev.femboyware.module.render.GlassItemsModule());
+		register(new dev.femboyware.module.render.GlassPlayersModule());
 		register(new SkySwirlsModule());
 		register(new AuroraModule());
 		register(new StarfieldModule());
@@ -637,6 +638,8 @@ public class ModuleManager {
 		register(new PotionEffectsModule());
 		register(new ArmorModule());
 		register(new InfoModule());
+		register(new dev.femboyware.module.hud.StatsCardModule());
+		register(new dev.femboyware.module.hud.CompassBarModule());
 		register(new KeystrokesModule());
 		register(new MediaPlayerModule());
 		register(new IslandModule());

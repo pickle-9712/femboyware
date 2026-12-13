@@ -17,7 +17,7 @@ import net.minecraft.util.Mth;
  * resolution and reused; a plain shape is painted white and tinted when drawn, so one texture
  * serves every colour and fading costs nothing. Coordinates are canvas units.
  */
-final class StarDraw {
+public final class StarDraw {
 	private record Key(int width, int height, int radius, int ring, int left, int right) {
 	}
 
@@ -50,7 +50,7 @@ final class StarDraw {
 		return (Math.round((color >>> 24) * Math.max(0, alpha)) << 24) | (color & 0xFFFFFF);
 	}
 
-	static int lerp(int a, int b, float t) {
+	public static int lerp(int a, int b, float t) {
 		t = Math.max(0, Math.min(1, t));
 		int out = 0;
 		for (int shift = 0; shift <= 24; shift += 8) {
@@ -60,18 +60,18 @@ final class StarDraw {
 		return out;
 	}
 
-	static void rect(GuiGraphics context, float x1, float y1, float x2, float y2, float radius, int color) {
+	public static void rect(GuiGraphics context, float x1, float y1, float x2, float y2, float radius, int color) {
 		if ((color >>> 24) == 0) return;
 		draw(context, x1, y1, x2, y2, radius, 0, 0xFFFFFFFF, 0xFFFFFFFF, color);
 	}
 
-	static void outline(GuiGraphics context, float x1, float y1, float x2, float y2, float radius, int color, int thickness) {
+	public static void outline(GuiGraphics context, float x1, float y1, float x2, float y2, float radius, int color, int thickness) {
 		if ((color >>> 24) == 0) return;
 		draw(context, x1, y1, x2, y2, radius, Math.max(1, thickness), 0xFFFFFFFF, 0xFFFFFFFF, color);
 	}
 
 	/** Shades from {@code left} to {@code right}; if both share an alpha below full, it's applied when drawn. */
-	static void gradient(GuiGraphics context, float x1, float y1, float x2, float y2, float radius, int left, int right) {
+	public static void gradient(GuiGraphics context, float x1, float y1, float x2, float y2, float radius, int left, int right) {
 		if (left == right) {
 			rect(context, x1, y1, x2, y2, radius, left);
 			return;
@@ -87,7 +87,7 @@ final class StarDraw {
 		draw(context, x1, y1, x2, y2, radius, 0, left, right, tint);
 	}
 
-	static void circle(GuiGraphics context, float cx, float cy, float radius, int color) {
+	public static void circle(GuiGraphics context, float cx, float cy, float radius, int color) {
 		rect(context, cx - radius, cy - radius, cx + radius, cy + radius, radius, color);
 	}
 

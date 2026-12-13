@@ -1,0 +1,70 @@
+#version 330
+#extension GL_ARB_separate_shader_objects : require
+
+// Glass Players: other players turn to tinted glass with glowing edges. Mask is the game's
+// glowing-entity silhouette buffer.
+
+uniform sampler2D InSampler;
+uniform sampler2D MaskSampler;
+
+layout(location = 0) in vec2 texCoord;
+
+layout(std140) uniform SamplerInfo {
+    vec2 OutSize;
+    vec2 InSize;
+};
+
+layout(std140) uniform GlassConfig {
+    vec4 Tint;   // rgb tint
+    vec4 Params; // x = glass tint, y = edge glow, z = outer glow, w = time
+};
+
+layout(location = 0) out vec4 fragColor;
+
+const vec3 Luma = vec3(0.299, 0.587, 0.114);
+
+float maskAt(vec2 uv) {
+    vec4 c = texture(MaskSampler, uv);
+    return step(0.02, max(c.a, max(c.r, max(c.g, c.b))));
+}
+
+float lumaAt(vec2 uv) {
+    return dot(texture(InSampler, uv).rgb, Luma);
+}
+
+void main() {
+    vec2 px = 1.0 / InSize;
+    vec3 color = texture(InSampler, texCoord).rgb;
+    float m = maskAt(texCoord);
+
+    float hi = m, lo = m;
+    for (int i = 0; i < 8; i++) {
+        float a = float(i) * 0.785398;
+        float s = maskAt(texCoord + vec2(cos(a), sin(a)) * px * 1.6);
+        hi = max(hi, s);
+        lo = min(lo, s);
+    }
+    float outline = hi - lo;
+
+    float gx = lumaAt(texCoord + vec2(px.x, 0)) - lumaAt(texCoord - vec2(px.x, 0));
+    float gy = lumaAt(texCoord + vec2(0, px.y)) - lumaAt(texCoord - vec2(0, px.y));
+    float inner = smoothstep(0.06, 0.25, length(vec2(gx, gy))) * m;
+
+    float glow = 0.0;
+    for (int r = 1; r <= 3; r++) {
+        for (int i = 0; i < 8; i++) {
+            float a = float(i) * 0.785398 + float(r) * 0.4;
+            glow += maskAt(texCoord + vec2(cos(a), sin(a)) * px * float(r) * 5.0);
+        }
+    }
+    glow /= 24.0;
+
+    float l = dot(color, Luma);
+    vec3 body = mix(color, Tint.rgb * (0.2 + 0.9 * l), Params.x);
+    float sheen = pow(0.5 + 0.5 * sin((texCoord.x + texCoord.y) * 8.0 - Params.w * 1.5), 12.0) * 0.15;
+    body += Tint.rgb * sheen;
+    vec3 col = mix(color, body, m);
+    col += Tint.rgb * clamp(max(outline, inner * 0.6), 0.0, 1.0) * Params.y;
+    col += Tint.rgb * glow * (1.0 - m) * Params.z;
+    fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
