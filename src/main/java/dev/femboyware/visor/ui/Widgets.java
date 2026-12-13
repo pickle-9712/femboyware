@@ -46,10 +46,18 @@ public final class Widgets {
 	}
 
 	/** Horizontal slider with the value printed to its left; drag to change. */
+	/** The slider being dragged right now, if any (the panel waits for Panel distance until it's let go). */
+	public static volatile SliderSetting draggingSlider;
+
 	public static void slider(UiCanvas c, UiInput in, UiAnimations anim, FontAtlas f, String id, SliderSetting s, float x, float cy, float w) {
 		float trackH = 6;
 		boolean hovered = in.hover(id, x - 10, cy - 14, w + 20, 28);
 		boolean dragging = in.dragging(id);
+		if (dragging) {
+			draggingSlider = s;
+		} else if (draggingSlider == s) {
+			draggingSlider = null;
+		}
 		if (dragging) {
 			double before = s.get();
 			s.setFraction((in.x - x) / w);

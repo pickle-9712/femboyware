@@ -480,6 +480,19 @@ public final class VisorController {
 		this.events = 0;
 	}
 
+	private float appliedDistance = -1.0F;
+
+	/**
+	 * Panel distance as the panels use it. While its slider is held the panels stay put, so moving
+	 * them doesn't pull the slider out from under the pointer; they move when it's let go.
+	 */
+	private float panelDistance() {
+		if (this.appliedDistance < 0.0F || dev.femboyware.visor.ui.Widgets.draggingSlider != VisorSettings.PANEL_DISTANCE) {
+			this.appliedDistance = VisorSettings.PANEL_DISTANCE.floatValue();
+		}
+		return this.appliedDistance;
+	}
+
 	private void place(LocalPlayer player, float partialTick, boolean snap) {
 		float target = player.getViewYRot(partialTick);
 		if (snap) {
@@ -536,7 +549,7 @@ public final class VisorController {
 		if (eye.distanceToSqr(this.anchor) < 0.25) {
 			return;
 		}
-		float base = VisorSettings.PANEL_DISTANCE.floatValue();
+		float base = this.panelDistance();
 		float oldYaw = this.yaw.value();
 		float oldPitch = this.pitch.value();
 		Vector3f forward = direction(oldYaw, oldPitch).mul(base + this.reach.value());
@@ -820,7 +833,7 @@ public final class VisorController {
 		}
 		if (this.movingWindows) {
 			// Scrolling while holding the windows pushes them away or pulls them closer.
-			float base = VisorSettings.PANEL_DISTANCE.floatValue();
+			float base = this.panelDistance();
 			float distance = (base + this.reach.value()) * (1.0F + 0.08F * (float) amount);
 			this.reach.snap(Mth.clamp(distance, MIN_WINDOW_DISTANCE, MAX_WINDOW_DISTANCE) - base);
 			return true;
@@ -1051,7 +1064,7 @@ public final class VisorController {
 		float facingYaw = yawDegrees + this.layoutFaceYaw;
 		float facingPitch = this.layoutPitch + this.layoutFacePitch;
 		Vector3f base = new Vector3f((float) (this.anchor.x - camera.x), (float) (this.anchor.y - camera.y), (float) (this.anchor.z - camera.z));
-		float distanceSetting = VisorSettings.PANEL_DISTANCE.floatValue();
+		float distanceSetting = this.panelDistance();
 		float scale = VisorSettings.PANEL_SCALE.floatValue() * distanceSetting / 1.62F;
 
 		float distance = distanceSetting + this.panelPush;

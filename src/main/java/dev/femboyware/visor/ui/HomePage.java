@@ -13,9 +13,8 @@ import java.util.List;
 /** The start page: the femboyware banner, the web (search and quick links) and recommended modules. */
 public final class HomePage {
 	private static final String[] FEATURED = {"fw_aura", "fw_sprint", "fw_fullbright", "fw_freecam", "fw_coordinates", "fw_target_hud", "fw_wings", "fw_scaffold"};
-	static final int FROSTING = 0xFFFF7EB6;
-	static final int FROSTING_DARK = 0xFFD9327F;
-	private static final int[] SPRINKLES = {0xFFFFE066, 0xFF7DF9FF, 0xFFFFFFFF, 0xFFB4F06C, 0xFFFFB067, 0xFFB98CFF};
+	static final int PURPLE = 0xFF8B3DFF;
+	static final int PURPLE_DARK = 0xFF5B1FC2;
 
 	private final UiAnimations anim;
 	private final MainPanel panel;
@@ -40,7 +39,7 @@ public final class HomePage {
 	}
 
 	public void render(UiCanvas c, UiInput in, FontAtlas f, float x0, float x1, float time) {
-		this.donutBanner(c, in, f, x0, 78, x1 - x0, 156, time);
+		this.banner(c, in, f, x0, 78, x1 - x0, 156, time);
 		this.web(c, in, f, x0, x1, 258);
 		this.recommended(c, in, f, x0, x1, 420);
 	}
@@ -49,7 +48,7 @@ public final class HomePage {
 	 * The big femboyware banner (in Visor this was DrDonutt's, who isn't in femboyware). A click
 	 * opens femboyware.xyz in the headset browser.
 	 */
-	private void donutBanner(UiCanvas c, UiInput in, FontAtlas f, float bx, float by, float bw, float bh, float time) {
+	private void banner(UiCanvas c, UiInput in, FontAtlas f, float bx, float by, float bw, float bh, float time) {
 		String id = "femboyware";
 		boolean hovered = in.hover(id, bx, by, bw, bh);
 		float hover = this.anim.get(id + ".h", hovered, 12.0F);
@@ -59,24 +58,13 @@ public final class HomePage {
 		c.scale(1.0F + hover * 0.008F - press * 0.014F, bx + bw * 0.5F, by + bh * 0.5F);
 		c.shadow(bx, by + 6, bw, bh, 14, 18 + hover * 12, Theme.alpha(0xFF000000, 0.35F + hover * 0.15F));
 		if (hover > 0.01F) {
-			c.shadow(bx, by, bw, bh, 14, 34, Theme.alpha(FROSTING, 0.32F * hover));
+			c.shadow(bx, by, bw, bh, 14, 34, Theme.alpha(PURPLE, 0.32F * hover));
 		}
-		c.aurora(bx, by, bw, bh, 12, 0.62F, 1, 0xFFFFFFFF);
-		c.roundRectGradient(bx, by, bw, bh * 0.55F, 12, 0x1CFFFFFF, 0x00FFFFFF);
-		c.pushClip(bx + 6, by + 3, bw - 12, bh - 6);
-		sprinkles(c, bx, by, bw, bh, time);
-		c.popClip();
-
-		float pw = 200;
-		float px = bx + bw - pw - 6;
-		float cx = px + pw * 0.5F;
-		float cy = by + bh * 0.5F;
-		frostedDonut(c, cx, cy, 64, time);
-		c.shadow(cx - 34, by + bh - 13, 68, 7, 3.5F, 9, 0x70000000);
+		c.roundRect(bx, by, bw, bh, 12, PURPLE);
 
 		float tx = bx + 26;
 		float chipY = by + 16;
-		String chip = "VISOR · BROWSER · MODULES";
+		String chip = "FEMBOYWARE · VR";
 		float chipW = f.bold.width(chip, 11, 1.4F) + 42;
 		c.roundRect(tx - 4, chipY, chipW, 24, 12, 0x52000000);
 		c.icon("sparkle", true, tx + 10, chipY + 12, 14, Theme.TEXT);
@@ -92,7 +80,7 @@ public final class HomePage {
 		float ay = line2 - f.bold.capHeight * 62 * 0.5F;
 		c.shadow(ax - 19, ay - 19 + 3, 38, 38, 19, 8, Theme.alpha(0xFF000000, 0.25F));
 		c.circle(ax, ay, 19, Theme.mix(0x40FFFFFF, Theme.TEXT, hover));
-		c.icon("arrow-right", false, ax, ay, 20, Theme.mix(Theme.TEXT, FROSTING_DARK, hover));
+		c.icon("arrow-right", false, ax, ay, 20, Theme.mix(Theme.TEXT, PURPLE_DARK, hover));
 
 		if (hover > 0.01F) {
 			c.roundRectStroke(bx - 3, by - 3, bw + 6, bh + 6, 15, 2.5F, Theme.alpha(Theme.TEXT, hover * 0.9F));
@@ -102,48 +90,6 @@ public final class HomePage {
 		if (in.clicked(id)) {
 			VisorController.get().showBrowser("https://femboyware.xyz");
 		}
-	}
-
-	/** Sugar sprinkles slowly drifting down through the banner. */
-	static void sprinkles(UiCanvas c, float x, float y, float w, float h, float time) {
-		for (int i = 0; i < 28; i++) {
-			float column = fract(i * 0.618034F + 0.11F);
-			float speed = 6.0F + fract(i * 0.3711F) * 10.0F;
-			float fall = fract(i * 0.2357F + time * speed / (h + 24));
-			float sx = x + 12 + column * (w - 24);
-			float sy = y - 12 + fall * (h + 24);
-			boolean upright = (i & 1) == 0;
-			float sw = upright ? 3.5F : 10.0F;
-			float sh = upright ? 10.0F : 3.5F;
-			c.roundRect(sx - sw * 0.5F, sy - sh * 0.5F, sw, sh, 1.75F, Theme.alpha(SPRINKLES[i % SPRINKLES.length], 0.42F));
-		}
-	}
-
-	/** A giant pink frosted donut with a slowly turning ring of sprinkles. */
-	static void frostedDonut(UiCanvas c, float cx, float cy, float radius, float time) {
-		float hole = radius * 0.36F;
-		float middle = (radius + hole) * 0.5F;
-		float thickness = radius - hole;
-		float full = (float) (Math.PI * 2.0);
-		c.shadow(cx - radius, cy - radius + 7, radius * 2, radius * 2, radius, 16, 0x40000000);
-		c.arc(cx, cy, middle, thickness, 0, full, 0xFFE2A35E);
-		c.arc(cx, cy, middle, thickness * 0.62F, 0, full, 0xFFC9853F);
-		c.arc(cx, cy - 1.5F, middle, thickness * 0.80F, 0, full, FROSTING);
-		c.arc(cx, cy - 2.0F, middle + thickness * 0.22F, thickness * 0.10F, -1.25F, 2.2F, 0x8CFFFFFF);
-		for (int i = 0; i < 16; i++) {
-			double angle = i * Math.PI * 2.0 / 16.0 + time * 0.22 + fract(i * 0.477F) * 0.35;
-			float r = middle + (fract(i * 0.731F) - 0.5F) * thickness * 0.45F;
-			float sx = cx + (float) Math.sin(angle) * r;
-			float sy = cy - 1.5F - (float) Math.cos(angle) * r;
-			boolean upright = (i % 3) == 0;
-			float sw = upright ? 3.0F : 8.0F;
-			float sh = upright ? 8.0F : 3.0F;
-			c.roundRect(sx - sw * 0.5F, sy - sh * 0.5F, sw, sh, 1.5F, SPRINKLES[i % SPRINKLES.length]);
-		}
-	}
-
-	private static float fract(float value) {
-		return value - (float) Math.floor(value);
 	}
 
 	/** Search the web straight from home, plus a row of quick links that open the browser. */
