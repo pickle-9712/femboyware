@@ -79,7 +79,7 @@ public class FakePlayerModule extends Module {
 
 	private final StringSetting names = add(new StringSetting("Names", "One fake player for each name, separated by commas. Or use " + CommandManager.PREFIX + "fp add <names>", "FakePlayer"));
 	private final BoolSetting accountSkins = add(new BoolSetting("Account Skins", "Each fake player wears the real skin of the account with its name", true));
-	private final EnumSetting<Rank> rank = add(new EnumSetting<>("Rank", "Rank shown on fake players without one of their own, in nametags, tab and chat. Or use " + CommandManager.PREFIX + "fp rank", Rank.NONE));
+	private final EnumSetting<Rank> rank = add(new EnumSetting<>("Rank", "Rank shown on fake players without one of their own, in nametags, tab and chat (anyone on Anti Vanish's staff list is always staff). Or use " + CommandManager.PREFIX + "fp rank", Rank.NONE));
 	private final StringSetting staffTag = add(new StringSetting("Staff Tag", "How staff look: & colour codes (&#rrggbb for any colour) with {name} for the name. "
 		+ CommandManager.PREFIX + "fp rank copy staff <player> copies a real player's look", "&c&lSTAFF &c{name}"));
 	private final StringSetting mediaTag = add(new StringSetting("Media Tag", "How media look: & colour codes (&#rrggbb for any colour) with {name} for the name. "
@@ -891,6 +891,8 @@ public class FakePlayerModule extends Module {
 
 	/** The rank template for a fake player's name, or empty if it has none. */
 	private String tagFor(String name) {
+		// Named after someone on Anti Vanish's staff list: always staff
+		if (AntiVanishModule.onStaffList(name)) return staffTag.get();
 		Rank given = rankMap().getOrDefault(name.toLowerCase(Locale.ROOT), rank.get());
 		return switch (given) {
 			case STAFF -> staffTag.get();

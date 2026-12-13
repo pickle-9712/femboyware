@@ -161,6 +161,17 @@ public class AntiVanishModule extends Module {
 		};
 	}
 
+	/**
+	 * Whether {@code name} is on the staff list: Staff Names, or on DonutSMP someone seen with a staff
+	 * or dev star before. Fake players named after staff show as staff from this.
+	 */
+	public static boolean onStaffList(String name) {
+		if (name == null || dev.femboyware.FemboyWare.getModules() == null) return false;
+		AntiVanishModule module = dev.femboyware.FemboyWare.getModules().get(AntiVanishModule.class);
+		if (module != null && DonutStaff.listed(name, module.staffNames.get())) return true;
+		return DonutStaff.onDonut() && DonutStaff.knownRank(name) != null;
+	}
+
 	private boolean isStaff(String name, UUID id) {
 		if (DonutStaff.listed(name, staffNames.get())) return true;
 		if (DonutStaff.onDonut() && DonutStaff.knownRank(name) != null) return true; // seen with a staff or dev star
