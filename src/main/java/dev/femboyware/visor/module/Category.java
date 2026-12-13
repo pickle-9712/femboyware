@@ -2,12 +2,13 @@ package dev.femboyware.visor.module;
 
 /** Module categories, in the order they appear in the sidebar. */
 public enum Category {
-	COMBAT("Combat", "sword", "Fighting feedback, timing and target information", 0xFFF43F5E),
-	MOVEMENT("Movement", "sneaker-move", "Sprinting, sneaking and getting around", 0xFF22C55E),
-	RENDER("Render", "eye", "How the world and its entities are drawn", 0xFF8B5CF6),
-	PLAYER("Player", "user", "Your character, cosmetics and nameplates", 0xFF0EA5E9),
-	WORLD("World", "globe-hemisphere-west", "Maps, coordinates and the environment", 0xFF14B8A6),
-	MISC("Misc", "dots-three-outline", "Everything else that makes life easier", 0xFFF59E0B);
+	PVP("Pvp", "sword", "Attack, Legit and Protect", 0xFFF43F5E),
+	MOVEMENT("Movement", "sneaker-move", "Basic and Rage movement", 0xFF22C55E),
+	VISUAL("Visual", "eye", "Cosmetic, Esp and Larp", 0xFF8B5CF6),
+	UTILITY("Utility", "wrench", "World, Auto, Build, Equip, Player and Misc", 0xFFF59E0B),
+	HUD("HUD Elements", "monitor", "Everything drawn on your screen", 0xFF0EA5E9),
+	CLICKGUI("ClickGUI", "squares-four", "The menu itself and its background", 0xFFEC4899),
+	CUSTOMIZE("Customize", "palette", "Theme, Targets, Effects, Sky and Themes", 0xFF14B8A6);
 
 	private final String displayName;
 	private final String icon;

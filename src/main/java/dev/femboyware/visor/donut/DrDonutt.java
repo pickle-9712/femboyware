@@ -16,7 +16,7 @@ public final class DrDonutt extends Module {
 	private static final DrDonutt INSTANCE = new DrDonutt();
 
 	private DrDonutt() {
-		super("drdonutt", "DrDonutt", "Not in femboyware", "disco-ball", Category.RENDER);
+		super("drdonutt", "DrDonutt", "Not in femboyware", "disco-ball", Category.VISUAL);
 	}
 
 	public static DrDonutt get() {

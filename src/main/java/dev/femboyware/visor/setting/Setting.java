@@ -56,6 +56,13 @@ public abstract class Setting<T> {
 		}
 	}
 
+	/** Takes {@code value} as it is elsewhere, without running the change listener. */
+	public void syncFrom(T value) {
+		if (value != null) {
+			this.value = this.sanitize(value);
+		}
+	}
+
 	public void reset() {
 		this.set(this.defaultValue);
 	}
