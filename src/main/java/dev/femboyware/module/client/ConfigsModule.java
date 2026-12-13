@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import dev.femboyware.FemboyWare;
 import dev.femboyware.manager.CommandManager;
 import dev.femboyware.manager.ConfigManager;
+import dev.femboyware.manager.ConfigMarket;
 import dev.femboyware.module.Category;
 import dev.femboyware.module.Module;
 import dev.femboyware.setting.ButtonSetting;
@@ -33,6 +34,19 @@ public class ConfigsModule extends Module {
 	private final ButtonSetting importFile = add(new ButtonSetting("Import...", "Pick a config file from your computer, like one a friend sent, and use it. Your passwords and saved larp money stay yours", this::importFile));
 	private final ButtonSetting export = add(new ButtonSetting("Export...", "Save everything as it is now to a file to keep or send (passwords left out)", this::exportFile));
 	private final ButtonSetting folder = add(new ButtonSetting("Open Folder", "Opens femboyware/configs, with your configs and the backups", ConfigsModule::openFolder));
+
+	// Marketplace: configs other femboyware users posted on femboyware.xyz
+	private static final String LOADING = "(press Browse)";
+	private List<String> marketNames = List.of(LOADING);
+	private List<ConfigMarket.Listing> listings = List.of();
+	private boolean fetching;
+	private final MarketPick market = add(new MarketPick());
+	private final ButtonSetting browse = add(new ButtonSetting("Browse Marketplace", "Gets the configs other femboyware users posted, most used first", this::browse));
+	private final ButtonSetting use = add(new ButtonSetting("Use From Marketplace", "Downloads the marketplace config picked above and switches to it (what you have now is backed up first, and your passwords and larp money stay yours)", this::useListing));
+	private final StringSetting postName = add(new StringSetting("Post Name", "What to call your config on the marketplace", ""));
+	private final StringSetting postDescription = add(new StringSetting("Post Description", "A line about it for other people, like what server it's for", ""));
+	private final ButtonSetting post = add(new ButtonSetting("Post To Marketplace", "Posts everything as it is now for other femboyware users to use, under Post Name (passwords left out)", this::postConfig));
+	private final ButtonSetting unpost = add(new ButtonSetting("Delete My Post", "Takes the marketplace config picked above down, if you posted it", this::deleteListing));
 
 	public ConfigsModule() {
 		super("Configs", "Save, switch, import and export your whole setup", Category.MISC);
@@ -64,6 +78,126 @@ public class ConfigsModule extends Module {
 		public void fromJson(JsonElement element) {
 			value = element.getAsString();
 		}
+	}
+
+	private final class MarketPick extends ChoiceSetting {
+		MarketPick() {
+			super("Marketplace", "Configs other femboyware users posted; press Browse Marketplace to get them", LOADING, () -> marketNames);
+		}
+
+		@Override
+		public List<String> optionNames() {
+			return marketNames;
+		}
+
+		@Override
+		public void fromJson(JsonElement element) {
+			// What was posted changes; start from the list each time
+		}
+
+		@Override
+		public JsonElement toJson() {
+			return new com.google.gson.JsonPrimitive(LOADING);
+		}
+	}
+
+	private ConfigMarket.Listing picked() {
+		int index = marketNames.indexOf(market.get());
+		return index >= 0 && index < listings.size() ? listings.get(index) : null;
+	}
+
+	private void browse() {
+		if (fetching) return;
+		fetching = true;
+		ConfigMarket.list().whenComplete((found, error) -> mc.execute(() -> {
+			fetching = false;
+			if (error != null) {
+				ChatUtil.info("Couldn't get the marketplace: " + ConfigMarket.reason(error));
+				return;
+			}
+			listings = found;
+			marketNames = found.isEmpty() ? List.of("(nothing posted yet)") : found.stream().map(l -> (ConfigMarket.mine(l.id()) ? "[yours] " : "") + l.label()).toList();
+			market.set(marketNames.getFirst());
+			ChatUtil.info(found.isEmpty() ? "Nobody has posted a config yet: be the first with Post To Marketplace" : found.size() + " configs on the marketplace");
+		}));
+	}
+
+	private void useListing() {
+		ConfigMarket.Listing listing = picked();
+		if (listing == null) {
+			ChatUtil.info("Press Browse Marketplace and pick a config first");
+			return;
+		}
+		ConfigMarket.download(listing.id()).whenComplete((json, error) -> mc.execute(() -> {
+			if (error != null) {
+				ChatUtil.info("Couldn't download " + listing.name() + ": " + ConfigMarket.reason(error));
+				return;
+			}
+			// Kept as a config of your own too, so you can come back to it
+			String name = ConfigManager.clean(listing.name() + " by " + listing.author());
+			if (name.isEmpty()) name = "marketplace " + listing.id();
+			Path path = ConfigManager.profiles().resolve(name + ".json");
+			try {
+				Files.createDirectories(path.getParent());
+				Files.writeString(path, json.toString());
+			} catch (java.io.IOException e) {
+				ChatUtil.info("Couldn't save " + listing.name() + ": " + e.getMessage());
+				return;
+			}
+			String problem = config().importFrom(path);
+			if (problem != null) {
+				ChatUtil.info(problem);
+				try {
+					Files.deleteIfExists(path);
+				} catch (java.io.IOException ignored) {
+				}
+				return;
+			}
+			refresh();
+			profile.set(name);
+			config().save();
+			ChatUtil.info("Now using " + listing.name() + " by " + listing.author() + " (what you had is in configs/backups)");
+		}));
+	}
+
+	private void postConfig() {
+		String name = postName.get().trim();
+		if (name.isEmpty()) name = profile.get().equals(NONE) ? "" : profile.get();
+		if (name.isEmpty()) {
+			ChatUtil.info("Type a name in Post Name first");
+			return;
+		}
+		String author = mc.getUser() != null ? mc.getUser().getName() : "someone";
+		String posted = name;
+		ConfigMarket.post(name, author, postDescription.get().trim(), config().snapshot(true)).whenComplete((id, error) -> mc.execute(() -> {
+			if (error != null) {
+				ChatUtil.info("Couldn't post " + posted + ": " + ConfigMarket.reason(error));
+				return;
+			}
+			postName.set("");
+			postDescription.set("");
+			ChatUtil.info("Posted " + posted + " to the marketplace");
+			browse();
+		}));
+	}
+
+	private void deleteListing() {
+		ConfigMarket.Listing listing = picked();
+		if (listing == null) {
+			ChatUtil.info("Press Browse Marketplace and pick one of your posts first");
+			return;
+		}
+		if (!ConfigMarket.mine(listing.id())) {
+			ChatUtil.info("You can only delete configs you posted from this PC");
+			return;
+		}
+		ConfigMarket.delete(listing.id()).whenComplete((ok, error) -> mc.execute(() -> {
+			if (error != null) ChatUtil.info("Couldn't delete " + listing.name() + ": " + ConfigMarket.reason(error));
+			else {
+				ChatUtil.info("Took " + listing.name() + " off the marketplace");
+				browse();
+			}
+		}));
 	}
 
 	private static ConfigManager config() {
