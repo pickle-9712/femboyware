@@ -34,6 +34,15 @@ fabricApi {
     }
 }
 
+// Visor (VR headset) isn't ported to 26.2, so that jar leaves it out
+val withVisor = sc.current.version != "26.2"
+if (!withVisor) {
+    sourceSets.named("main") {
+        java.exclude("dev/femboyware/visor/**")
+        resources.exclude("assets/visor/**", "femboyware-visor.mixins.json")
+    }
+}
+
 java {
     targetCompatibility = requiredJava
     sourceCompatibility = requiredJava
@@ -50,6 +59,8 @@ tasks {
             "version" to project.version.toString(),
             "minecraft" to sc.properties.get<String>("mod.mc_compat"),
             "java" to requiredJava.majorVersion,
+            "visorEntry" to if (withVisor) ", \"dev.femboyware.visor.VisorClient\"" else "",
+            "visorMixins" to if (withVisor) ", \"femboyware-visor.mixins.json\"" else "",
         )
         inputs.properties(props)
         filesMatching("fabric.mod.json") { expand(props) }

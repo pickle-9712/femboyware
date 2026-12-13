@@ -68,7 +68,13 @@ stonecutter parameters {
         for (c in listOf("BlendFunction", "ColorTargetState", "DepthStencilState", "RenderPipeline")) gpu("com.mojang.blaze3d.pipeline.$c", "com.mojang.renderpearl.api.pipeline.$c")
         gpu("com.mojang.blaze3d.platform.CompareOp", "com.mojang.renderpearl.api.pipeline.CompareOp")
         gpu("com.mojang.blaze3d.systems.GpuDevice", "com.mojang.renderpearl.api.device.GpuDevice")
-        for (c in listOf("FilterMode", "GpuSampler", "GpuTexture", "GpuTextureView")) gpu("com.mojang.blaze3d.textures.$c", "com.mojang.renderpearl.api.textures.$c")
+        for (c in listOf("AddressMode", "FilterMode", "GpuSampler", "GpuTexture", "GpuTextureView")) gpu("com.mojang.blaze3d.textures.$c", "com.mojang.renderpearl.api.textures.$c")
+        for (c in listOf("CommandEncoder", "RenderPass")) gpu("com.mojang.blaze3d.systems.$c", "com.mojang.renderpearl.api.commands.$c")
+        gpu("com.mojang.blaze3d.vertex.VertexFormat", "com.mojang.renderpearl.api.vertex.VertexFormat")
+        gpu("com.mojang.blaze3d.GpuFormat", "com.mojang.renderpearl.api.GpuFormat")
+        gpu("com.mojang.blaze3d.PrimitiveTopology", "com.mojang.renderpearl.api.pipeline.PrimitiveTopology")
+        gpu("com.mojang.blaze3d.pipeline.BindGroupLayout", "com.mojang.renderpearl.api.pipeline.BindGroupLayout")
+        gpu("com.mojang.blaze3d.shaders.UniformType", "com.mojang.renderpearl.api.pipeline.UniformType")
         word3("RedStoneWireBlock", "RedstoneWireBlock")
         // Swings only animate now (the server works them out itself), and take an animation
         rename3("\\.swing\\(([\\w.]+)\\)", ".swing($1, net.minecraft.world.item.component.SwingAnimation.DEFAULT, false)",

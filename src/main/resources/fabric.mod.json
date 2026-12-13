@@ -8,9 +8,9 @@
 	"license": "GPL-3.0",
 	"environment": "client",
 	"entrypoints": {
-		"client": ["dev.femboyware.FemboyWare"]
+		"client": ["dev.femboyware.FemboyWare"${visorEntry}]
 	},
-	"mixins": ["femboyware.mixins.json"],
+	"mixins": ["femboyware.mixins.json"${visorMixins}],
 	"depends": {
 		"fabricloader": ">=0.19.5",
 		"minecraft": "${minecraft}",
