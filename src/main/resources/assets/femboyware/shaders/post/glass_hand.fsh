@@ -66,15 +66,14 @@ void main() {
     glow /= 24.0;
 
     float l = dot(after, Luma);
-    // Clear glass: the world behind, lightly tinted, with a faint hint of the item's shading
-    vec3 body = before * mix(vec3(1.0), Tint.rgb, 0.35) + Tint.rgb * 0.1;
-    body += Tint.rgb * (l - 0.4) * 0.35 * Params.x;
+    // Tinted glass: a solid wash of the colour, the world faintly through it, the item's shading on top
+    vec3 body = mix(before, Tint.rgb * (0.4 + 0.8 * l), 0.45 + 0.3 * Params.x);
     float sheen = pow(0.5 + 0.5 * sin((texCoord.x + texCoord.y) * 6.0 - Params.w * 1.5), 12.0) * 0.12;
     body += Tint.rgb * sheen;
     vec3 col = mix(before, body, m);
-    vec3 rim = mix(Tint.rgb, vec3(1.0), 0.45);
+    vec3 rim = mix(Tint.rgb, vec3(1.0), 0.55);
     col = mix(col, rim, clamp(outline * Params.y, 0.0, 1.0));
-    col += rim * inner * 0.45 * Params.y;
+    col += rim * inner * 0.7 * Params.y;
     col += Tint.rgb * glow * (1.0 - m) * Params.z;
     fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }

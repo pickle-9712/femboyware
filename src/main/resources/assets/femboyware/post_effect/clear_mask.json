@@ -1,0 +1,10 @@
+{
+    "passes": [
+        {
+            "vertex_shader": "minecraft:core/screenquad",
+            "fragment_shader": "femboyware:post/clear",
+            "inputs": [ { "sampler_name": "In", "target": "minecraft:main" } ],
+            "output": "femboyware:players_mask"
+        }
+    ]
+}

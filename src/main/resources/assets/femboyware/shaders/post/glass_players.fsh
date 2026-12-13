@@ -80,18 +80,17 @@ void main() {
         // Edges of each body part, from the skin's own shading
         float gx = lumaAt(texCoord + vec2(px.x, 0)) - lumaAt(texCoord - vec2(px.x, 0));
         float gy = lumaAt(texCoord + vec2(0, px.y)) - lumaAt(texCoord - vec2(0, px.y));
-        float inner = smoothstep(0.14, 0.4, length(vec2(gx, gy)));
+        float inner = smoothstep(0.1, 0.32, length(vec2(gx, gy)));
         float l = dot(color, Luma);
         vec3 back = behind(texCoord, px);
-        // Clear glass: what's behind, lightly tinted, a faint hint of the body's shading
-        vec3 body = back * mix(vec3(1.0), Tint.rgb, 0.35) + Tint.rgb * 0.1;
-        body += Tint.rgb * (l - 0.4) * 0.3 * Params.x;
+        // Tinted glass: a solid wash of the colour, the world faintly through it, the body's shading on top
+        vec3 body = mix(back, Tint.rgb * (0.35 + 0.75 * l), 0.4 + 0.3 * Params.x);
         float sheen = pow(0.5 + 0.5 * sin((texCoord.x + texCoord.y) * 8.0 - Params.w * 1.5), 12.0) * 0.12;
         body += Tint.rgb * sheen;
-        col = body + mix(Tint.rgb, vec3(1.0), 0.35) * inner * 0.4 * Params.y;
+        col = body + mix(Tint.rgb, vec3(1.0), 0.5) * inner * 0.7 * Params.y;
     }
     // Bright rim, whiter in the middle of the line
-    col = mix(col, mix(Tint.rgb, vec3(1.0), 0.45), clamp(outline * Params.y, 0.0, 1.0));
+    col = mix(col, mix(Tint.rgb, vec3(1.0), 0.55), clamp(outline * 1.2 * Params.y, 0.0, 1.0));
     col += Tint.rgb * glow * (1.0 - m) * Params.z;
     fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }

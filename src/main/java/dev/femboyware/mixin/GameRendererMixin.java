@@ -24,6 +24,7 @@ public class GameRendererMixin {
 		dev.femboyware.gui.WorldGui.renderPass();
 		// The laptop you've put down: its screen, working
 		dev.femboyware.module.larp.LaptopWorld.renderPass();
+		if (FemboyWare.getModules() != null) FemboyWare.getModules().get(dev.femboyware.module.render.GlassPlayersModule.class).endFrame();
 	}
 
 	/** FBI Raid: no hand in front of the camera while it films you being walked out. */
