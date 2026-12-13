@@ -53,7 +53,7 @@ public class ClickGuiScreen extends Screen {
 	private static final String[] CHANNEL_NAMES = {"Red", "Green", "Blue", "Alpha"};
 	private static final int[] CHANNEL_SHIFTS = {16, 8, 0, 24};
 
-	private enum RowType { NAV, FAVORITES, ENABLED, HUD_EDIT, GUI_SETTINGS, CONFIGS, RESET_ALL, HUD_DONE, CHIP, CARD, STAR, SWITCH, BACK, HEADER_SWITCH, SEARCH, COLUMN_HEADER, COLUMN_MODULE, GUI_STYLE, BIND, BOOL, BUTTON, NUMBER, ENUM, ENUM_OPTION, STRING, COLOR, KEY }
+	private enum RowType { NAV, FAVORITES, ENABLED, HUD_EDIT, GUI_SETTINGS, CONFIGS, MARKETPLACE, MARKET_EQUIP, MARKET_DELETE, RESET_ALL, HUD_DONE, CHIP, CARD, STAR, SWITCH, BACK, HEADER_SWITCH, SEARCH, COLUMN_HEADER, COLUMN_MODULE, GUI_STYLE, BIND, BOOL, BUTTON, NUMBER, ENUM, ENUM_OPTION, STRING, COLOR, KEY }
 
 	private record Row(RowType type, int x, int y, int width, int height, Category category, Module module, Setting<?> setting, int shift, Category.Group group) {
 		boolean contains(double mouseX, double mouseY) {
@@ -199,7 +199,7 @@ public class ClickGuiScreen extends Screen {
 
 	/** Modules that are opened rather than turned on: this menu itself, and Configs. */
 	private boolean settingsOnly(Module m) {
-		return m == module || m instanceof dev.femboyware.module.client.ConfigsModule;
+		return m == module || m instanceof dev.femboyware.module.client.ConfigsModule || m instanceof dev.femboyware.module.client.MarketplaceModule;
 	}
 
 	/** Every setting of {@code m} back to how it came, less saved data (the phone's balance and such). */
@@ -1115,6 +1115,7 @@ public class ClickGuiScreen extends Screen {
 		for (Category.Group g : OTHERS) y = navItem(context, RowType.NAV, g, icon(g), g == Category.Group.HUD ? "HUD Elements" : g.getDisplayName(), !favorites && !enabledView && group == g, x1, y, mouseX, mouseY, accent);
 		y = navItem(context, RowType.HUD_EDIT, null, "hud_editor", "HUD Editor", false, x1, y, mouseX, mouseY, accent);
 		y = navItem(context, RowType.CONFIGS, null, "configs", "Configs", open instanceof dev.femboyware.module.client.ConfigsModule, x1, y, mouseX, mouseY, accent);
+		y = navItem(context, RowType.MARKETPLACE, null, "star", "Marketplace", open instanceof dev.femboyware.module.client.MarketplaceModule, x1, y, mouseX, mouseY, accent);
 
 		// You, at the bottom
 		if (mc().player != null && y <= bottom - 20) {
@@ -1525,7 +1526,7 @@ public class ClickGuiScreen extends Screen {
 		Row star = new Row(RowType.STAR, sx - 2, y - 1, 14, 16, null, m, null, 0, null);
 		rows.add(star);
 		drawStar(context, m, sx, y + 2, star.contains(mouseX, mouseY), accent, 1);
-		if (!(m instanceof dev.femboyware.module.client.ConfigsModule)) {
+		if (!settingsOnly(m) || m == module) {
 			// Every setting back to how it came (Ctrl+Z brings yours back)
 			int rw = font.width("Reset") + 12, rx = sx - 8 - rw;
 			Row reset = new Row(RowType.RESET_ALL, rx, y, rw, 14, null, m, null, 0, null);
@@ -1544,7 +1545,64 @@ public class ClickGuiScreen extends Screen {
 			y += 10;
 		}
 		y += 4;
-		return renderSettings(context, m, x1, y, w, mouseX, mouseY, accent);
+		int end = renderSettings(context, m, x1, y, w, mouseX, mouseY, accent);
+		if (m instanceof dev.femboyware.module.client.MarketplaceModule market) end = renderMarket(context, market, x1, end + 6, x2, mouseX, mouseY, accent);
+		return end;
+	}
+
+	private static final int MARKET_PER_ROW = 5, MARKET_CARD_HEIGHT = 84, MARKET_GAP = 5;
+
+	/** The marketplace's configs as cards, five to a row: name, who posted it, what it is, and Equip. */
+	private int renderMarket(GuiGraphics context, dev.femboyware.module.client.MarketplaceModule market, int x1, int y, int x2, int mouseX, int mouseY, int accent) {
+		List<dev.femboyware.manager.ConfigMarket.Listing> all = market.listings();
+		context.drawString(font, "Configs from other femboyware users", x1 + 2, y, Theme.text());
+		y += 13;
+		if (all.isEmpty()) {
+			for (String line : wrap(market.status(), x2 - x1 - 4)) {
+				context.drawString(font, line, x1 + 2, y, Theme.muted());
+				y += 10;
+			}
+			return y;
+		}
+		int cw = (x2 - x1 - MARKET_GAP * (MARKET_PER_ROW - 1)) / MARKET_PER_ROW;
+		for (int i = 0; i < all.size(); i++) {
+			dev.femboyware.manager.ConfigMarket.Listing l = all.get(i);
+			int cx = x1 + (i % MARKET_PER_ROW) * (cw + MARKET_GAP);
+			int cy = y + (i / MARKET_PER_ROW) * (MARKET_CARD_HEIGHT + MARKET_GAP);
+			boolean over = mouseX >= cx && mouseX < cx + cw && mouseY >= cy && mouseY < cy + MARKET_CARD_HEIGHT;
+			float hover = ease("marketCard", l.id(), over ? 1 : 0, 14);
+			shape(context, cx, cy, cx + cw, cy + MARKET_CARD_HEIGHT, 6, mix(Theme.surface(), Theme.surfaceHover(), hover), settled(hover));
+			int tx = cx + 6, tw = cw - 12;
+			context.drawString(font, ellipsize(l.name(), tw), tx, cy + 6, Theme.text());
+			String by = "by " + l.author() + " · " + l.downloads() + (l.downloads() == 1 ? " use" : " uses");
+			context.drawString(font, ellipsize(by, tw), tx, cy + 17, fade(accent | 0xFF000000, 0.85f));
+			int ly = cy + 30;
+			List<String> lines = l.description().isBlank() ? List.of("No description") : wrap(l.description(), tw);
+			for (int j = 0; j < Math.min(3, lines.size()); j++) {
+				String line = j == 2 && lines.size() > 3 ? ellipsize(lines.get(j) + "...", tw) : lines.get(j);
+				context.drawString(font, ellipsize(line, tw), tx, ly, Theme.muted());
+				ly += 10;
+			}
+			// Equip along the bottom; your own posts get Delete beside it
+			int by1 = cy + MARKET_CARD_HEIGHT - 20, by2 = by1 + 14;
+			boolean mine = market.mine(l);
+			int equipRight = mine ? cx + cw - 6 - 34 - 4 : cx + cw - 6;
+			Row equip = new Row(RowType.MARKET_EQUIP, cx + 6, by1, equipRight - (cx + 6), 14, null, null, null, i, null);
+			rows.add(equip);
+			float eh = ease("marketEquip", l.id(), equip.contains(mouseX, mouseY) ? 1 : 0, 14);
+			shape(context, equip.x, by1, equipRight, by2, 5, ColorUtil.withAlpha(accent, 0x70 + Math.round(0x60 * eh)), settled(eh));
+			String label = "Equip";
+			context.drawString(font, label, equip.x + (equip.width - font.width(label)) / 2, by1 + 3, Theme.text());
+			if (mine) {
+				Row del = new Row(RowType.MARKET_DELETE, cx + cw - 6 - 34, by1, 34, 14, null, null, null, i, null);
+				rows.add(del);
+				float dh = ease("marketDelete", l.id(), del.contains(mouseX, mouseY) ? 1 : 0, 14);
+				shape(context, del.x, by1, del.x + del.width, by2, 5, mix(Theme.switchOff(), 0xFFD04050, dh), settled(dh));
+				context.drawString(font, "Delete", del.x + (del.width - font.width("Delete")) / 2, by1 + 3, Theme.text());
+			}
+		}
+		int rowsUsed = (all.size() + MARKET_PER_ROW - 1) / MARKET_PER_ROW;
+		return y + rowsUsed * (MARKET_CARD_HEIGHT + MARKET_GAP);
 	}
 
 	private List<String> wrap(String text, int maxWidth) {
@@ -1568,15 +1626,17 @@ public class ClickGuiScreen extends Screen {
 		int left = x + 8;
 		int right = x + w - 6;
 
-		Glass.rounded(context, x, y, x + w, y + ROW_HEIGHT + 2, 4, Theme.settingRow());
-		Row bind = new Row(RowType.BIND, x, y, w, ROW_HEIGHT + 2, null, m, null, 0, null);
-		hoverRow(context, bind, new Key("bind", m, 0), mouseX, mouseY);
-		String bindText = binding == m ? (bindingAdd ? "Bind: " + keyNames(m) + " + press a key..." : "Bind: press a key...") : "Bind: " + keyNames(m);
-		context.drawString(font, bindText, left, y + 4, Theme.muted());
-		String hint = "right-click: add key";
-		if (binding != m && left + font.width(bindText) + 10 + font.width(hint) <= right) context.drawString(font, hint, right - font.width(hint), y + 4, fade(Theme.muted(), 0.6f));
-		rows.add(bind);
-		y += ROW_HEIGHT + 5;
+		if (!(m instanceof dev.femboyware.module.client.MarketplaceModule)) {
+			Glass.rounded(context, x, y, x + w, y + ROW_HEIGHT + 2, 4, Theme.settingRow());
+			Row bind = new Row(RowType.BIND, x, y, w, ROW_HEIGHT + 2, null, m, null, 0, null);
+			hoverRow(context, bind, new Key("bind", m, 0), mouseX, mouseY);
+			String bindText = binding == m ? (bindingAdd ? "Bind: " + keyNames(m) + " + press a key..." : "Bind: press a key...") : "Bind: " + keyNames(m);
+			context.drawString(font, bindText, left, y + 4, Theme.muted());
+			String hint = "right-click: add key";
+			if (binding != m && left + font.width(bindText) + 10 + font.width(hint) <= right) context.drawString(font, hint, right - font.width(hint), y + 4, fade(Theme.muted(), 0.6f));
+			rows.add(bind);
+			y += ROW_HEIGHT + 5;
+		}
 
 		for (Setting<?> setting : m.getSettings()) {
 			if (!setting.isVisible()) continue;
@@ -1775,6 +1835,7 @@ public class ClickGuiScreen extends Screen {
 	private void openSettings(Module m) {
 		if (open != m) settingsAt = System.nanoTime();
 		open = m;
+		if (m instanceof dev.femboyware.module.client.MarketplaceModule market) market.opened();
 		openEnum = null;
 		selectedSetting = null;
 		settingGlide.alpha = 0;
@@ -1860,7 +1921,8 @@ public class ClickGuiScreen extends Screen {
 			if (!row.contains(mouseX, mouseY)) continue;
 			boolean left = button == GLFW.GLFW_MOUSE_BUTTON_LEFT, right = button == GLFW.GLFW_MOUSE_BUTTON_RIGHT;
 			switch (row.type) {
-				case NAV, FAVORITES, ENABLED, HUD_EDIT, GUI_SETTINGS, CONFIGS -> ripple(row, mouseX, mouseY, 5, false);
+				case NAV, FAVORITES, ENABLED, HUD_EDIT, GUI_SETTINGS, CONFIGS, MARKETPLACE -> ripple(row, mouseX, mouseY, 5, false);
+				case MARKET_EQUIP, MARKET_DELETE -> ripple(row, mouseX, mouseY, 4, true);
 				case RESET_ALL -> ripple(row, mouseX, mouseY, 6, true);
 				case CHIP -> ripple(row, mouseX, mouseY, 6, false);
 				case CARD -> ripple(row, mouseX, mouseY, 7, true);
@@ -1897,6 +1959,15 @@ public class ClickGuiScreen extends Screen {
 				case HUD_EDIT -> hudEditing = true;
 				case GUI_SETTINGS -> openSettings(dev.femboyware.FemboyWare.getModules().get(dev.femboyware.module.client.ClickGuiModule.class));
 				case CONFIGS -> openSettings(dev.femboyware.FemboyWare.getModules().get(dev.femboyware.module.client.ConfigsModule.class));
+				case MARKETPLACE -> openSettings(dev.femboyware.FemboyWare.getModules().get(dev.femboyware.module.client.MarketplaceModule.class));
+				case MARKET_EQUIP, MARKET_DELETE -> {
+					dev.femboyware.module.client.MarketplaceModule market = dev.femboyware.FemboyWare.getModules().get(dev.femboyware.module.client.MarketplaceModule.class);
+					List<dev.femboyware.manager.ConfigMarket.Listing> all = market.listings();
+					if (left && row.shift >= 0 && row.shift < all.size()) {
+						if (row.type == RowType.MARKET_EQUIP) market.equip(all.get(row.shift));
+						else market.delete(all.get(row.shift));
+					}
+				}
 				case RESET_ALL -> resetAll(row.module);
 				case HUD_DONE -> hudEditing = false;
 				case GUI_STYLE -> module.toggleStyle();

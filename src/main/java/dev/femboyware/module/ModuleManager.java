@@ -578,6 +578,7 @@ public class ModuleManager {
 		register(new dev.femboyware.module.utility.PerformanceModule());
 		register(new ClickGuiModule());
 		register(new dev.femboyware.module.client.ConfigsModule());
+		register(new dev.femboyware.module.client.MarketplaceModule());
 		register(new dev.femboyware.module.client.AntiVanishModule());
 		register(new dev.femboyware.module.utility.SpawnerProtectModule());
 		register(new dev.femboyware.module.utility.PlayerDetectionModule());
