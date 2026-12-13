@@ -22,8 +22,8 @@ public class GlassItemsModule extends Module {
 	private static final Identifier BEFORE = Identifier.fromNamespaceAndPath("femboyware", "hand_before");
 	private static final long STARTED = System.nanoTime();
 
-	private final ColorSetting color = add(new ColorSetting("Color", "The glass's colour", 0xFFD9DEEB));
-	private final NumberSetting tint = add(new NumberSetting("Tint", "How coloured the glass is (lower is clearer)", 0.55, 0, 1, 0.05));
+	private final ColorSetting color = add(new ColorSetting("Glass Color", "The glass's colour", 0xFF3D9BFF));
+	private final NumberSetting tint = add(new NumberSetting("Tint", "How much of the body's shading shows (lower is clearer)", 0.5, 0, 1, 0.05));
 	private final NumberSetting edges = add(new NumberSetting("Edges", "How bright the glowing edges are", 1, 0, 2, 0.05));
 	private final NumberSetting glow = add(new NumberSetting("Glow", "How far the glow spills round it", 0.6, 0, 2, 0.05));
 

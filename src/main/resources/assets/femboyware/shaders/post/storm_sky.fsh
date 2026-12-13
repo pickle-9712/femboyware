@@ -74,16 +74,16 @@ void main() {
     vec3 col = mix(vec3(0.035, 0.035, 0.045), vec3(0.2, 0.2, 0.23), smoothstep(0.35, 0.85, clouds * 0.7 + clouds2 * 0.4));
     col *= Params.w;
 
-    // Where the storm is active, lit from inside
-    float active = smoothstep(0.42, 0.72, fbm(p * 0.32 + vec2(t * 0.015, -t * 0.01)));
+    // Where the storm is storm, lit from inside
+    float storm = smoothstep(0.42, 0.72, fbm(p * 0.32 + vec2(t * 0.015, -t * 0.01)));
     float pulse = 0.65 + 0.35 * sin(t * 2.3 + clouds * 9.0) * sin(t * 5.1 + clouds2 * 7.0);
     float big = tendrils(p * 0.9, t, 22.0);
     float small = tendrils(p * 2.1 + 3.7, t * 1.3, 30.0);
-    float bolts = (big + small * 0.55) * active * pulse;
-    col += Tint.rgb * active * 0.18 * smoothstep(0.3, 0.8, clouds) * pulse;
+    float bolts = (big + small * 0.55) * storm * pulse;
+    col += Tint.rgb * storm * 0.18 * smoothstep(0.3, 0.8, clouds) * pulse;
     col += Tint.rgb * bolts * 1.6 * Params.z;
     // A soft halo round the brightest tendrils
-    col += Tint.rgb * pow(big, 0.35) * active * 0.08 * Params.z;
+    col += Tint.rgb * pow(big, 0.35) * storm * 0.08 * Params.z;
 
     // Darker towards and under the horizon
     col *= mix(0.25, 1.0, smoothstep(-0.25, 0.12, h));

@@ -53,7 +53,7 @@ void main() {
     // Inner lines: the edges of each face of the item
     float gx = lumaAt(texCoord + vec2(px.x, 0)) - lumaAt(texCoord - vec2(px.x, 0));
     float gy = lumaAt(texCoord + vec2(0, px.y)) - lumaAt(texCoord - vec2(0, px.y));
-    float inner = smoothstep(0.05, 0.22, length(vec2(gx, gy))) * m;
+    float inner = smoothstep(0.1, 0.3, length(vec2(gx, gy))) * m;
 
     // Soft glow spilling outside
     float glow = 0.0;
@@ -66,12 +66,15 @@ void main() {
     glow /= 24.0;
 
     float l = dot(after, Luma);
-    vec3 body = mix(before, Tint.rgb * (0.25 + 0.9 * l), Params.x);
-    // A slow sheen across the glass
-    float sheen = pow(0.5 + 0.5 * sin((texCoord.x + texCoord.y) * 6.0 - Params.w * 1.5), 12.0) * 0.15;
+    // Clear glass: the world behind, lightly tinted, with a faint hint of the item's shading
+    vec3 body = before * mix(vec3(1.0), Tint.rgb, 0.35) + Tint.rgb * 0.1;
+    body += Tint.rgb * (l - 0.4) * 0.35 * Params.x;
+    float sheen = pow(0.5 + 0.5 * sin((texCoord.x + texCoord.y) * 6.0 - Params.w * 1.5), 12.0) * 0.12;
     body += Tint.rgb * sheen;
     vec3 col = mix(before, body, m);
-    col += Tint.rgb * clamp(max(outline, inner * 0.7), 0.0, 1.0) * Params.y;
+    vec3 rim = mix(Tint.rgb, vec3(1.0), 0.45);
+    col = mix(col, rim, clamp(outline * Params.y, 0.0, 1.0));
+    col += rim * inner * 0.45 * Params.y;
     col += Tint.rgb * glow * (1.0 - m) * Params.z;
     fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
