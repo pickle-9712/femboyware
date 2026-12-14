@@ -1890,7 +1890,14 @@ public class ClickGuiScreen extends Screen {
 		searching = false;
 
 		if (binding != null || bindingKey != null) {
+			// Middle and side mouse buttons bind; left and right click cancel
+			int code = button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT ? -2 : dev.femboyware.util.KeyUtil.mouseCode(button);
+			if (code >= 0 && binding != null) {
+				if (bindingAdd) binding.addKey(code);
+				else binding.setKey(code);
+			} else if (code >= 0) bindingKey.set(code);
 			binding = null;
+			bindingAdd = false;
 			bindingKey = null;
 			return true;
 		}
@@ -2366,8 +2373,7 @@ public class ClickGuiScreen extends Screen {
 	}
 
 	private static String keyName(int key) {
-		if (key < 0) return "None";
-		return InputConstants.Type.KEYSYM.getOrCreate(key).getDisplayName().getString();
+		return dev.femboyware.util.KeyUtil.keyName(key);
 	}
 
 	private String numberValue(NumberSetting number) {

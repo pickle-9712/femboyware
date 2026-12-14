@@ -490,8 +490,7 @@ public class StarGuiScreen extends Screen {
 	}
 
 	private static String keyName(int key) {
-		if (key < 0) return "None";
-		return InputConstants.Type.KEYSYM.getOrCreate(key).getDisplayName().getString();
+		return dev.femboyware.util.KeyUtil.keyName(key);
 	}
 
 	private static String number(NumberSetting n) {
@@ -2149,6 +2148,10 @@ public class StarGuiScreen extends Screen {
 		mouseY = (float) y;
 		boolean wasTyping = typingSetting != null || focusedField >= 0 || searchFocused;
 		if (bindingModule != null || bindingKey != null) {
+			// Middle and side mouse buttons bind; left and right click cancel
+			int code = button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT ? -2 : dev.femboyware.util.KeyUtil.mouseCode(button);
+			if (code >= 0 && bindingModule != null) bindingModule.setKey(code);
+			else if (code >= 0) bindingKey.set(code);
 			bindingModule = null;
 			bindingKey = null;
 			return true;

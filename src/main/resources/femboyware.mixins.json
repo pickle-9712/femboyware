@@ -5,6 +5,7 @@
 	"compatibilityLevel": "JAVA_${java}",
 	"client": [
 		"MouseHandlerAccessor",
+		"MouseBindMixin",
 		"GlassSkinModelMixin",
 		"PictureInPictureGlassMixin",
 		"RenderTypeAccessor",
