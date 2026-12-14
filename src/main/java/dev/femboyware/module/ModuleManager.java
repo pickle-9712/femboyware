@@ -464,6 +464,7 @@ public class ModuleManager {
 		register(new dev.femboyware.module.effects.SnowGroundModule());
 		register(new dev.femboyware.module.effects.WetGroundModule());
 		register(new dev.femboyware.module.effects.FogModule());
+		register(new dev.femboyware.module.effects.CreamyKeysModule());
 		register(new dev.femboyware.module.effects.WorldColorModule());
 		register(new dev.femboyware.module.effects.AstralArmorModule());
 		register(new dev.femboyware.module.effects.AstralItemsModule());

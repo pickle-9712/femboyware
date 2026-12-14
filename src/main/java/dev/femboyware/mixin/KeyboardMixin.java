@@ -16,6 +16,7 @@ public class KeyboardMixin {
 	@Inject(method = "keyPress", at = @At("HEAD"))
 	private void femboyware$onKey(long window, int action, KeyEvent input, CallbackInfo ci) {
 		Minecraft mc = Minecraft.getInstance();
+		if (FemboyWare.getModules() != null) FemboyWare.getModules().get(dev.femboyware.module.effects.CreamyKeysModule.class).onKeyAction(input.key(), action);
 		if (action != GLFW.GLFW_PRESS) return;
 		if (input.key() == GLFW.GLFW_KEY_UNKNOWN) return;
 		net.minecraft.client.gui.screens.Screen screen = Mc.screen();
