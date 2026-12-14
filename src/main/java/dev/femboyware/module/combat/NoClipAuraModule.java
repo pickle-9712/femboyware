@@ -33,6 +33,7 @@ public class NoClipAuraModule extends Module {
 	private final BoolSetting rotate = add(new BoolSetting("Rotate", "Look at them for the hit (packet only, your camera doesn't move)", true));
 	private final BoolSetting teamCheck = add(new BoolSetting("Team Check", "Leave players on your team alone", false));
 	private final BoolSetting antiSuffocate = add(new BoolSetting("Anti Suffocate", "No suffocation damage: holds your movement back from the server while your head's in a wall, and hits from a spot where your head's in the open (like the target's own hole)", true));
+	private final BoolSetting bestWeapon = add(new BoolSetting("Best Weapon", "Switches to an axe when they're holding up a shield towards you, and to a mace when you're coming down on them from above; otherwise leaves your slot alone", true));
 	private final BreachSwap breach = new BreachSwap(s -> add(s), () -> true, true);
 
 	private Phase phase = Phase.IN;
@@ -211,7 +212,31 @@ public class NoClipAuraModule extends Module {
 
 	@Override
 	public void onPreAttack(Entity target) {
+		if (pickWeapon(target)) return;
 		breach.onPreAttack(target);
+	}
+
+	/**
+	 * Best Weapon: an axe against a raised shield (it disables it), a mace when you're above them
+	 * (the smash). Only in those two cases; true when it switched to an axe, so Breach Swap doesn't
+	 * swap that hit to a mace.
+	 */
+	private boolean pickWeapon(Entity target) {
+		if (!bestWeapon.get() || !flying() || mc.player == null || !(target instanceof Player player)) return false;
+		if (player.isBlocking() && TargetUtil.isFacing(player, mc.player.getEyePosition())) {
+			if (mc.player.getMainHandItem().is(net.minecraft.tags.ItemTags.AXES)) return true;
+			int axe = dev.femboyware.util.InventoryUtil.findHotbar(stack -> stack.is(net.minecraft.tags.ItemTags.AXES));
+			if (axe >= 0) {
+				dev.femboyware.util.InventoryUtil.select(axe);
+				return true;
+			}
+			return false;
+		}
+		if (mc.player.getY() >= player.getBoundingBox().maxY - 0.2 && !mc.player.getMainHandItem().is(net.minecraft.world.item.Items.MACE)) {
+			int mace = dev.femboyware.util.InventoryUtil.findHotbar(stack -> stack.is(net.minecraft.world.item.Items.MACE));
+			if (mace >= 0) dev.femboyware.util.InventoryUtil.select(mace);
+		}
+		return false;
 	}
 
 	@Override
