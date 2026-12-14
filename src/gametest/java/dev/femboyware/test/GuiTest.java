@@ -132,6 +132,18 @@ public class GuiTest implements FabricClientGameTest {
 			});
 			context.waitTicks(12);
 			context.takeScreenshot("gui_08_toasts_glass_hand");
+			// With a screen effect on (like a server resource pack's), the hand draws into its own depth: only the hand should be glass
+			context.runOnClient(mc -> {
+				try {
+					setField(mc.gameRenderer, "spectatedEntityPostEffect", net.minecraft.resources.Identifier.withDefaultNamespace("spider"));
+					setField(mc.gameRenderer, "spectatedEntityEffectActive", true);
+				} catch (Exception e) {
+					throw new RuntimeException(e);
+				}
+			});
+			context.waitTicks(10);
+			context.takeScreenshot("gui_08b_glass_hand_with_effect");
+			context.runOnClient(mc -> mc.gameRenderer.clearSpectatedEntityPostEffect());
 
 			// Glass on yourself, third person
 			context.runOnClient(mc -> {

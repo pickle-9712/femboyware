@@ -12,4 +12,9 @@ public interface GameRendererAccessor {
 
 	@Accessor("fogRenderer")
 	net.minecraft.client.renderer.fog.FogRenderer femboyware$getFog();
+
+	//? if >=26.3 {
+	/*@Accessor("hud3DTarget")
+	com.mojang.blaze3d.pipeline.RenderTarget femboyware$getHud3D();
+	*///?}
 }

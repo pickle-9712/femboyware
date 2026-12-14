@@ -20,6 +20,7 @@ public class GlassItemsModule extends Module {
 	private static final Identifier SNAP = Identifier.fromNamespaceAndPath("femboyware", "hand_snap");
 	private static final Identifier GLASS = Identifier.fromNamespaceAndPath("femboyware", "glass_hand");
 	private static final Identifier BEFORE = Identifier.fromNamespaceAndPath("femboyware", "hand_before");
+	private static final Identifier HAND_DEPTH = Identifier.fromNamespaceAndPath("femboyware", "hand_depth");
 	private static final long STARTED = System.nanoTime();
 	/** 26.x clears depth to 0 (reversed), 1.21.11 to 1. */
 	//? if >=26.1 {
@@ -65,7 +66,7 @@ public class GlassItemsModule extends Module {
 	public void afterHand() {
 		if (!snapped || !isEnabled() || before == null) return;
 		snapped = false;
-		PostChain effect = PostFx.chain(GLASS, Set.of(PostChain.MAIN_TARGET_ID, BEFORE));
+		PostChain effect = PostFx.chain(GLASS, Set.of(PostChain.MAIN_TARGET_ID, BEFORE, HAND_DEPTH));
 		if (effect == null) return;
 		int c = color.get();
 		float time = (float) (((System.nanoTime() - STARTED) / 1e9) % 3600);
@@ -76,6 +77,21 @@ public class GlassItemsModule extends Module {
 				.putVec4(tint.getFloat(), edges.getFloat(), glow.getFloat(), time)
 				.get());
 		}
-		PostFx.run(effect, Map.of(BEFORE, before));
+		PostFx.run(effect, Map.of(BEFORE, before, HAND_DEPTH, handDepth()));
+	}
+
+	/**
+	 * The depth the hand was drawn into: on 26.3, while any screen effect is on (a sky or visual
+	 * effect, spectating a mob), the hand gets a depth buffer of its own and the main one still holds
+	 * the whole world, which turned everything to glass.
+	 */
+	private RenderTarget handDepth() {
+		//? if >=26.3 {
+		/*if (!mc.gameRenderer.getAppliedPostEffects().isEmpty()) {
+			RenderTarget hud = ((dev.femboyware.mixin.GameRendererAccessor) mc.gameRenderer).femboyware$getHud3D();
+			if (hud != null) return hud;
+		}
+		*///?}
+		return dev.femboyware.util.Mc.mainRenderTarget();
 	}
 }

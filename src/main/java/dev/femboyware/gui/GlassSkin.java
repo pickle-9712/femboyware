@@ -13,11 +13,12 @@ import net.minecraft.world.entity.player.PlayerSkin;
 
 /**
  * Your skin turned to glass, for the main menu's 3D model when Glass Players is on, made to look
- * like glass players in game: see-through with a light frosted wash of the glass colour, your skin's
- * features (face, hair, clothes, hat and jacket) as thin bright lines, and a dark rim with a bright
- * one inside it round each part. It's 4x a normal skin's size so the lines stay thin.
+ * like glass players in game: see-through (the back of each part hidden, so it never looks like a
+ * wireframe) with a light frosted wash of the glass colour and your skin's shading, your skin's
+ * features (hat and jacket flattened on) as thin bright lines, and a bright rim round each part.
+ * It's 4x a normal skin's size so the lines stay thin.
  */
-final class GlassSkin {
+public final class GlassSkin {
 	private static final int SCALE = 4;
 	private static final Identifier ID = Identifier.fromNamespaceAndPath("femboyware", "glass_skin");
 
@@ -29,6 +30,11 @@ final class GlassSkin {
 	private static PlayerSkin skin;
 
 	private GlassSkin() {
+	}
+
+	/** Whether {@code texture} is the glass skin (drawn with its back faces hidden). */
+	public static boolean isGlass(Identifier texture) {
+		return ID.equals(texture);
 	}
 
 	/** {@code source} as glass in {@code color}. */
@@ -45,20 +51,14 @@ final class GlassSkin {
 		boolean slim = model == PlayerModelType.SLIM;
 		NativeImage image = new NativeImage(64 * SCALE, 64 * SCALE, true);
 		// Inner layer: frosted see-through glass with a rim
-		box(image, src, color, 0, 0, 8, 8, 8, true);
-		box(image, src, color, 16, 16, 8, 12, 4, true);
-		box(image, src, color, 40, 16, slim ? 3 : 4, 12, 4, true);
-		box(image, src, color, 32, 48, slim ? 3 : 4, 12, 4, true);
-		box(image, src, color, 0, 16, 4, 12, 4, true);
-		box(image, src, color, 16, 48, 4, 12, 4, true);
-		// Outer layer (hat, jacket): only its lines, so it never shows as ghost blocks
+		// Each part with its hat or jacket layer flattened onto it, so those show on the body itself
+		box(image, src, color, 0, 0, 32, 0, 8, 8, 8);
+		box(image, src, color, 16, 16, 16, 32, 8, 12, 4);
+		box(image, src, color, 40, 16, 40, 32, slim ? 3 : 4, 12, 4);
+		box(image, src, color, 32, 48, 48, 48, slim ? 3 : 4, 12, 4);
+		box(image, src, color, 0, 16, 0, 32, 4, 12, 4);
+		box(image, src, color, 16, 48, 0, 48, 4, 12, 4);
 		if (src != null) {
-			box(image, src, color, 32, 0, 8, 8, 8, false);
-			box(image, src, color, 16, 32, 8, 12, 4, false);
-			box(image, src, color, 40, 32, slim ? 3 : 4, 12, 4, false);
-			box(image, src, color, 48, 48, slim ? 3 : 4, 12, 4, false);
-			box(image, src, color, 0, 32, 4, 12, 4, false);
-			box(image, src, color, 0, 48, 4, 12, 4, false);
 			src.close();
 		}
 		Minecraft minecraft = Minecraft.getInstance();
@@ -114,58 +114,56 @@ final class GlassSkin {
 	}
 
 	/** One part's six faces, laid out like a skin's box at {@code u, v} (in normal skin pixels). */
-	private static void box(NativeImage image, NativeImage src, int color, int u, int v, int w, int h, int d, boolean inner) {
-		face(image, src, color, u + d, v, w, d, 1.15f, inner);
-		face(image, src, color, u + d + w, v, w, d, 0.7f, inner);
-		face(image, src, color, u, v + d, d, h, 0.85f, inner);
-		face(image, src, color, u + d, v + d, w, h, 1f, inner);
-		face(image, src, color, u + d + w, v + d, d, h, 0.85f, inner);
-		face(image, src, color, u + d + w + d, v + d, w, h, 0.8f, inner);
+	/** One part's six faces, laid out like a skin's box at {@code u, v}, its outer layer at {@code ou, ov} (in normal skin pixels). */
+	private static void box(NativeImage image, NativeImage src, int color, int u, int v, int ou, int ov, int w, int h, int d) {
+		int dx = ou - u, dy = ov - v;
+		face(image, src, color, u + d, v, w, d, 1.15f, dx, dy);
+		face(image, src, color, u + d + w, v, w, d, 0.7f, dx, dy);
+		face(image, src, color, u, v + d, d, h, 0.85f, dx, dy);
+		face(image, src, color, u + d, v + d, w, h, 1f, dx, dy);
+		face(image, src, color, u + d + w, v + d, d, h, 0.85f, dx, dy);
+		face(image, src, color, u + d + w + d, v + d, w, h, 0.8f, dx, dy);
 	}
 
-	private static void face(NativeImage image, NativeImage src, int color, int x, int y, int w, int h, float light, boolean inner) {
+	private static void face(NativeImage image, NativeImage src, int color, int x, int y, int w, int h, float light, int dx, int dy) {
 		int x0 = x * SCALE, y0 = y * SCALE, fw = w * SCALE, fh = h * SCALE;
 		// Frosted glass: a light wash of the glass colour you can see through, like glass players in game
 		int frost = mix(color, 0xFFFFFFFF, 0.55f);
 		for (int py = 0; py < fh; py++) {
 			for (int px = 0; px < fw; px++) {
 				int sx = px / SCALE, sy = py / SCALE, subX = px % SCALE, subY = py % SCALE;
-				int pixel = at(src, x, y, w, h, sx, sy, inner);
-				int out = 0, a = 0;
-				if (inner) {
-					float shine = Math.max(0, 1 - Math.abs((px / (float) fw) - (py / (float) fh) * 0.6f - 0.25f) * 5);
-					out = scale(frost, light);
-					a = Math.round(0x5A + 0x30 * shine);
-				}
+				int pixel = at(src, x, y, dx, dy, sx, sy);
+				// Your skin's shading faintly under the glass, and a soft diagonal shine
+				float shine = Math.max(0, 1 - Math.abs((px / (float) fw) - (py / (float) fh) * 0.6f - 0.25f) * 5);
+				int out = scale(frost, light * (0.78f + 0.3f * luma(pixel)));
+				int a = Math.round(0x58 + 0x30 * shine);
 				// Your skin's features as thin bright lines where its colours change, like the glass shader draws them
-				boolean line = (subX == SCALE - 1 && sx + 1 < w && differs(pixel, at(src, x, y, w, h, sx + 1, sy, inner)))
-					|| (subY == SCALE - 1 && sy + 1 < h && differs(pixel, at(src, x, y, w, h, sx, sy + 1, inner)));
+				boolean line = (subX == SCALE - 1 && sx + 1 < w && differs(pixel, at(src, x, y, dx, dy, sx + 1, sy)))
+					|| (subY == SCALE - 1 && sy + 1 < h && differs(pixel, at(src, x, y, dx, dy, sx, sy + 1)));
 				if (line) {
 					out = 0xFFFFFFFF;
 					a = 0xD8;
 				}
-				if (inner) {
-					// The rim: a dark line on the outside with a bright one just inside it
-					int edge = Math.min(Math.min(px, fw - 1 - px), Math.min(py, fh - 1 - py));
-					if (edge == 0) {
-						out = 0xFF2A2D33;
-						a = 0xE6;
-					} else if (edge == 1) {
-						out = 0xFFF4FAFF;
-						a = 0xD0;
-					}
+				// A bright glassy rim along each edge, fading inwards
+				int edge = Math.min(Math.min(px, fw - 1 - px), Math.min(py, fh - 1 - py));
+				if (edge == 0) {
+					out = mix(color, 0xFFFFFFFF, 0.75f);
+					a = 0xD0;
+				} else if (edge == 1) {
+					out = mix(color, 0xFFFFFFFF, 0.6f);
+					a = Math.max(a, 0x80);
 				}
 				if (a > 0) image.setPixel(x0 + px, y0 + py, (out & 0x00FFFFFF) | a << 24);
 			}
 		}
 	}
 
-	/** The skin's pixel at {@code sx, sy} in a face; see-through outer-layer pixels count as none. */
-	private static int at(NativeImage src, int x, int y, int w, int h, int sx, int sy, boolean inner) {
-		if (src == null) return inner ? 0xFF808080 : 0;
-		int pixel = src.getPixel(x + sx, y + sy);
-		if (inner) return pixel | 0xFF000000;
-		return (pixel >>> 24) < 16 ? 0 : pixel | 0xFF000000;
+	/** The skin's pixel at {@code sx, sy} in a face, with its hat or jacket pixel on top where there is one. */
+	private static int at(NativeImage src, int x, int y, int dx, int dy, int sx, int sy) {
+		if (src == null) return 0xFF808080;
+		int over = src.getPixel(x + dx + sx, y + dy + sy);
+		if ((over >>> 24) >= 128) return over | 0xFF000000;
+		return src.getPixel(x + sx, y + sy) | 0xFF000000;
 	}
 
 	/**
