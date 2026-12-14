@@ -6,7 +6,7 @@
 	"environment": "client",
 	"entrypoints": {
 		"client": ["dev.femboyware.test.MuteTests"],
-		"fabric-client-gametest": ["dev.femboyware.test.RaidTest"]
+		"fabric-client-gametest": ["dev.femboyware.test.GuiTest"]
 	},
 	"depends": {
 		"femboyware": "*"

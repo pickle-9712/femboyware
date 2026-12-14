@@ -148,16 +148,16 @@ public class ColorsModule extends Module {
 			Map.entry("Island Text", 0xFFF3F6FB),
 			Map.entry("Island Equalizer", 0xFFDFE7F3),
 			Map.entry("Island Time", 0xFFFFFFFF),
-			Map.entry("Swirl Tint", 0xFFE6ECF5),
-			Map.entry("Glow 1", 0x80D9E2F0),
-			Map.entry("Glow 2", 0x66A9B6CA),
-			Map.entry("Glow 3", 0x5CFFFFFF),
-			Map.entry("Glow 4", 0x4A7C8799),
-			Map.entry("Glow 5", 0x5CC3CFE2),
+			Map.entry("Swirl Tint", 0xFF8F99A9),
+			Map.entry("Glow 1", 0x5CB8C2D2),
+			Map.entry("Glow 2", 0x4C8E9BB0),
+			Map.entry("Glow 3", 0x2EFFFFFF),
+			Map.entry("Glow 4", 0x445C6677),
+			Map.entry("Glow 5", 0x3CA9B6CA),
 			Map.entry("Top Shade", 0x70000000),
 			Map.entry("Bottom Shade", 0x80000000),
 			Map.entry("Title Color", 0xFFFFFFFF),
-			Map.entry("Tagline Color", 0xFF4A5466),
+			Map.entry("Tagline Color", 0xFFDCE3EC),
 			Map.entry("Main Button", 0xFF5E6878),
 			Map.entry("Main Button Hover", 0xFF7D8899),
 			Map.entry("Other Button", 0xF01C1F25),
@@ -519,6 +519,11 @@ public class ColorsModule extends Module {
 				} catch (RuntimeException bad) {
 					setting.reset();
 				}
+			}
+			// The colour-only presets colour the module list and watermark with their own gradient, not the pink pastel
+			if (STYLES.contains(name)) {
+				if (listColors.is(HudColors.PASTEL)) listColors.set(HudColors.GRADIENT);
+				if (watermarkColors.is(HudColors.PASTEL)) watermarkColors.set(HudColors.GRADIENT);
 			}
 			if (!STYLES.contains(name)) BrandingModule.rename(name);
 		} catch (IOException | RuntimeException e) {

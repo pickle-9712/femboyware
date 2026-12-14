@@ -146,6 +146,13 @@ public class FemboyTitleScreen extends Screen {
 		}
 	}
 
+	/** Light text with a faint shadow under it, so it still reads on a light background like White Storm's. */
+	private void soft(GuiGraphics context, Component text, int x, int y, int color) {
+		float lum = (0.299f * ((color >> 16) & 255) + 0.587f * ((color >> 8) & 255) + 0.114f * (color & 255)) / 255f;
+		if (lum > 0.6f) context.drawString(font, text, x, y + 1, 0x50000000, false);
+		context.drawString(font, text, x, y, color, false);
+	}
+
 	private void renderCanvas(GuiGraphics context, int mouseX, int mouseY) {
 		int center = canvasWidth / 2;
 
@@ -157,10 +164,10 @@ public class FemboyTitleScreen extends Screen {
 		boolean noTagline = taglineText == null || taglineText.isBlank();
 		Component title = text(dev.femboyware.module.theme.BrandingModule.name(), CleanFontModule.TITLE);
 		// No tagline: the title moves down into its space, just above the buttons
-		context.drawString(font, title, center - font.width(title) / 2, titleY + (noTagline ? 12 : 0), Theme.menuTitle(), false);
+		soft(context, title, center - font.width(title) / 2, titleY + (noTagline ? 12 : 0), Theme.menuTitle());
 		if (!noTagline) {
 			Component tagline = text(taglineText, CleanFontModule.CLEAN);
-			context.drawString(font, tagline, center - font.width(tagline) / 2, titleY + 22, Theme.menuTagline(), false);
+			soft(context, tagline, center - font.width(tagline) / 2, titleY + 22, Theme.menuTagline());
 		}
 
 		int y = titleY + TITLE_BLOCK;

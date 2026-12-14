@@ -32,15 +32,19 @@ float lumaAt(vec2 uv) {
     return dot(texture(InSampler, uv).rgb, Luma);
 }
 
-// What's behind the player, guessed from the nearest pixels around them in eight directions
-vec3 behind(vec2 uv, vec2 px) {
+// What's behind the player, guessed from the nearest pixels around them in eight directions. The
+// steps grow with the screen, so a player right up close (half the screen wide) still finds the world
+// round them instead of falling back to their own skin.
+vec3 behind(vec2 uv, vec2 px, vec3 fallback) {
     vec3 sum = vec3(0.0);
     float weight = 0.0;
+    float reach = max(1.0, InSize.y / 720.0);
     for (int i = 0; i < 8; i++) {
         float a = float(i) * 0.785398 + 0.39;
-        vec2 dir = vec2(cos(a), sin(a)) * px;
-        for (int s = 1; s <= 14; s++) {
+        vec2 dir = vec2(cos(a), sin(a)) * px * reach;
+        for (int s = 1; s <= 26; s++) {
             vec2 q = uv + dir * float(s * s) * 0.9;
+            if (q.x < 0.0 || q.y < 0.0 || q.x > 1.0 || q.y > 1.0) break;
             if (maskAt(q) < 0.5) {
                 float w = 1.0 / float(s);
                 sum += texture(InSampler, q).rgb * w;
@@ -49,7 +53,7 @@ vec3 behind(vec2 uv, vec2 px) {
             }
         }
     }
-    return weight > 0.0 ? sum / weight : texture(InSampler, uv).rgb * 0.5;
+    return weight > 0.0 ? sum / weight : fallback;
 }
 
 void main() {
@@ -98,7 +102,7 @@ void main() {
         float gy = lumaAt(texCoord + vec2(0, px.y)) - lumaAt(texCoord - vec2(0, px.y));
         float inner = smoothstep(0.1, 0.32, length(vec2(gx, gy)));
         float l = dot(color, Luma);
-        vec3 back = behind(texCoord, px);
+        vec3 back = behind(texCoord, px, mix(vec3(0.55), tint, 0.35));
         // Tinted glass: a solid wash of the colour, the world faintly through it, the body's shading on top
         vec3 body = mix(back, tint * (0.35 + 0.75 * l), 0.4 + 0.3 * Params.x);
         float sheen = pow(0.5 + 0.5 * sin((texCoord.x + texCoord.y) * 8.0 - Params.w * 1.5), 12.0) * 0.12;

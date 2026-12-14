@@ -102,12 +102,12 @@ public class ModuleNotificationsModule extends HudElement {
 
 	@Override
 	public int width(boolean editing) {
-		return WIDTH;
+		return style.get() == Style.GLASS_CARDS ? CARD_W : WIDTH;
 	}
 
 	@Override
 	public int height(boolean editing) {
-		return HEIGHT;
+		return style.get() == Style.GLASS_CARDS ? CARD_H : HEIGHT;
 	}
 
 	private long life(Toast toast) {

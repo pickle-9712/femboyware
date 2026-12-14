@@ -822,7 +822,8 @@ public class StarGuiScreen extends Screen {
 			widths[i] = d + (full - d) * sel;
 			total += widths[i] + (i > 0 ? gap : 0);
 		}
-		float x = canvasW / 2 - total / 2;
+		// Centred, but never over the name on a narrow window
+		float x = Math.max(bx + 12, canvasW / 2 - total / 2);
 		for (int i = 0; i < items.size(); i++) {
 			Object item = items.get(i);
 			float w = widths[i];

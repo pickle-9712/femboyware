@@ -12,10 +12,10 @@ import net.minecraft.world.entity.player.PlayerModelType;
 import net.minecraft.world.entity.player.PlayerSkin;
 
 /**
- * Your skin turned to glass, for the main menu's 3D model when Glass Players is on: every pixel of
- * your skin keeps its detail, washed in the glass colour and lit up a little, the outer layer (hat,
- * jacket) included, and each part's edges glow cyan-white like glass players in game. It's 4x a
- * normal skin's size so the glowing edges stay thin.
+ * Your skin turned to glass, for the main menu's 3D model when Glass Players is on, made to look
+ * like glass players in game: see-through with a light frosted wash of the glass colour, your skin's
+ * features (face, hair, clothes, hat and jacket) as thin bright lines, and a dark rim with a bright
+ * one inside it round each part. It's 4x a normal skin's size so the lines stay thin.
  */
 final class GlassSkin {
 	private static final int SCALE = 4;
@@ -44,14 +44,14 @@ final class GlassSkin {
 		if (same && src == null) return skin;
 		boolean slim = model == PlayerModelType.SLIM;
 		NativeImage image = new NativeImage(64 * SCALE, 64 * SCALE, true);
-		// Inner layer: solid glass with lit edges
+		// Inner layer: frosted see-through glass with a rim
 		box(image, src, color, 0, 0, 8, 8, 8, true);
 		box(image, src, color, 16, 16, 8, 12, 4, true);
 		box(image, src, color, 40, 16, slim ? 3 : 4, 12, 4, true);
 		box(image, src, color, 32, 48, slim ? 3 : 4, 12, 4, true);
 		box(image, src, color, 0, 16, 4, 12, 4, true);
 		box(image, src, color, 16, 48, 4, 12, 4, true);
-		// Outer layer: only where your skin has something
+		// Outer layer (hat, jacket): only its lines, so it never shows as ghost blocks
 		if (src != null) {
 			box(image, src, color, 32, 0, 8, 8, 8, false);
 			box(image, src, color, 16, 32, 8, 12, 4, false);
@@ -125,29 +125,60 @@ final class GlassSkin {
 
 	private static void face(NativeImage image, NativeImage src, int color, int x, int y, int w, int h, float light, boolean inner) {
 		int x0 = x * SCALE, y0 = y * SCALE, fw = w * SCALE, fh = h * SCALE;
+		// Frosted glass: a light wash of the glass colour you can see through, like glass players in game
+		int frost = mix(color, 0xFFFFFFFF, 0.55f);
 		for (int py = 0; py < fh; py++) {
-			float down = fh <= 1 ? 0 : py / (float) (fh - 1);
 			for (int px = 0; px < fw; px++) {
-				int pixel = src != null ? src.getPixel(x + px / SCALE, y + py / SCALE) : 0xFF808080;
-				int alpha = pixel >>> 24;
-				if (!inner && alpha < 16) continue;
-				// Your skin's colours under the glass: keep the detail, wash it in the glass colour, light it up
-				int glass = mix(pixel | 0xFF000000, color, 0.45f);
-				glass = scale(glass, light * (1.15f - 0.3f * down));
-				// A soft diagonal shine across each face, like light on glass
-				float band = (px / (float) fw) - (py / (float) fh) * 0.6f - 0.25f;
-				float shine = Math.max(0, 1 - Math.abs(band) * 5);
-				glass = mix(glass, 0xFFFFFFFF, 0.2f * shine);
-				// Solid, like a normal skin: see-through layers looked like ghost blocks floating off the body
-				int a = inner ? 0xFF : alpha;
-				// Every face's edges glow, the outer layer's too, so the rim sits on what you see
-				int edge = Math.min(Math.min(px, fw - 1 - px), Math.min(py, fh - 1 - py));
-				int out = glass;
-				if (edge == 0) out = mix(glass, 0xFFE8FBFF, inner ? 0.8f : 0.7f);
-				else if (edge == 1) out = mix(glass, 0xFFBFEFFF, 0.35f);
-				image.setPixel(x0 + px, y0 + py, (out & 0x00FFFFFF) | a << 24);
+				int sx = px / SCALE, sy = py / SCALE, subX = px % SCALE, subY = py % SCALE;
+				int pixel = at(src, x, y, w, h, sx, sy, inner);
+				int out = 0, a = 0;
+				if (inner) {
+					float shine = Math.max(0, 1 - Math.abs((px / (float) fw) - (py / (float) fh) * 0.6f - 0.25f) * 5);
+					out = scale(frost, light);
+					a = Math.round(0x5A + 0x30 * shine);
+				}
+				// Your skin's features as thin bright lines where its colours change, like the glass shader draws them
+				boolean line = (subX == SCALE - 1 && sx + 1 < w && differs(pixel, at(src, x, y, w, h, sx + 1, sy, inner)))
+					|| (subY == SCALE - 1 && sy + 1 < h && differs(pixel, at(src, x, y, w, h, sx, sy + 1, inner)));
+				if (line) {
+					out = 0xFFFFFFFF;
+					a = 0xD8;
+				}
+				if (inner) {
+					// The rim: a dark line on the outside with a bright one just inside it
+					int edge = Math.min(Math.min(px, fw - 1 - px), Math.min(py, fh - 1 - py));
+					if (edge == 0) {
+						out = 0xFF2A2D33;
+						a = 0xE6;
+					} else if (edge == 1) {
+						out = 0xFFF4FAFF;
+						a = 0xD0;
+					}
+				}
+				if (a > 0) image.setPixel(x0 + px, y0 + py, (out & 0x00FFFFFF) | a << 24);
 			}
 		}
+	}
+
+	/** The skin's pixel at {@code sx, sy} in a face; see-through outer-layer pixels count as none. */
+	private static int at(NativeImage src, int x, int y, int w, int h, int sx, int sy, boolean inner) {
+		if (src == null) return inner ? 0xFF808080 : 0;
+		int pixel = src.getPixel(x + sx, y + sy);
+		if (inner) return pixel | 0xFF000000;
+		return (pixel >>> 24) < 16 ? 0 : pixel | 0xFF000000;
+	}
+
+	/**
+	 * A strong change in brightness between two solid pixels, the same kind of edge the in-game shader
+	 * picks out; a hat or jacket pixel next to an empty one isn't, or its box would show as wires.
+	 */
+	private static boolean differs(int a, int b) {
+		if ((a >>> 24) == 0 || (b >>> 24) == 0) return false;
+		return Math.abs(luma(a) - luma(b)) > 0.2f;
+	}
+
+	private static float luma(int c) {
+		return (0.299f * ((c >> 16) & 255) + 0.587f * ((c >> 8) & 255) + 0.114f * (c & 255)) / 255f;
 	}
 
 	private static int scale(int c, float f) {
