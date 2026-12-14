@@ -65,6 +65,7 @@ import dev.femboyware.module.effects.WingsModule;
 import dev.femboyware.module.hud.ArmorModule;
 import dev.femboyware.module.hud.CoordinatesModule;
 import dev.femboyware.module.hud.InfoModule;
+import dev.femboyware.module.hud.ImageModule;
 import dev.femboyware.module.hud.KeystrokesModule;
 import dev.femboyware.module.hud.IslandModule;
 import dev.femboyware.module.hud.LyricsModule;
@@ -640,6 +641,9 @@ public class ModuleManager {
 		register(new PotionEffectsModule());
 		register(new ArmorModule());
 		register(new InfoModule());
+		register(new ImageModule("Image", "1", 70, 30));
+		register(new ImageModule("Image 2", "2", 70, 50));
+		register(new ImageModule("Image 3", "3", 70, 70));
 		register(new dev.femboyware.module.hud.StatsCardModule());
 		register(new dev.femboyware.module.hud.CompassBarModule());
 		register(new KeystrokesModule());

@@ -30,6 +30,11 @@ public class ClickGuiModule extends Module {
 	private final dev.femboyware.setting.BoolSetting backgroundBlur = add(new dev.femboyware.setting.BoolSetting("Background Blur", "Frosted glass over the game behind the menu", true)).visibleWhen(() -> style.get() == Style.STARLIGHT);
 	private final dev.femboyware.setting.NumberSetting backgroundDim = add(new dev.femboyware.setting.NumberSetting("Background Dim", "How much the game darkens behind the menu", 0.94, 0, 1, 0.02)).visibleWhen(() -> style.get() == Style.STARLIGHT);
 	private final dev.femboyware.setting.BoolSetting starfield = add(new dev.femboyware.setting.BoolSetting("Starfield", "Twinkling stars behind the menu", true)).visibleWhen(() -> style.get() == Style.STARLIGHT);
+	private final dev.femboyware.setting.BoolSetting window = add(new dev.femboyware.setting.BoolSetting("Window", "The menu as a window over the game: drag its top bar to move it, an edge or corner to resize it, double-click the top bar to fill the screen", true)).visibleWhen(() -> style.get() == Style.STARLIGHT);
+	private final dev.femboyware.setting.NumberSetting windowX = add(new dev.femboyware.setting.NumberSetting("Window X", "Where the window is, as a share of the screen", 0.08, 0, 1, 0.0001)).visibleWhen(() -> false);
+	private final dev.femboyware.setting.NumberSetting windowY = add(new dev.femboyware.setting.NumberSetting("Window Y", "Where the window is, as a share of the screen", 0.07, 0, 1, 0.0001)).visibleWhen(() -> false);
+	private final dev.femboyware.setting.NumberSetting windowW = add(new dev.femboyware.setting.NumberSetting("Window Width", "How wide the window is, as a share of the screen", 0.84, 0.05, 1, 0.0001)).visibleWhen(() -> false);
+	private final dev.femboyware.setting.NumberSetting windowH = add(new dev.femboyware.setting.NumberSetting("Window Height", "How tall the window is, as a share of the screen", 0.86, 0.05, 1, 0.0001)).visibleWhen(() -> false);
 	private final dev.femboyware.setting.BoolSetting pauseSingleplayer = add(new dev.femboyware.setting.BoolSetting("Pause Singleplayer", "Pause the game while the menu is open", false)).visibleWhen(() -> style.get() == Style.STARLIGHT);
 	/** Set once the Starlight menu has been switched to for you, so picking another style afterwards sticks. */
 	private final dev.femboyware.setting.BoolSetting frostedHud = add(new dev.femboyware.setting.BoolSetting("Frosted Glass", "HUD elements on frosted glass (off: plain dark cards)", true)).visibleWhen(() -> false);
@@ -50,6 +55,22 @@ public class ClickGuiModule extends Module {
 
 	public float interfaceScale() {
 		return (float) (interfaceScale.get() / 100.0);
+	}
+
+	public boolean window() {
+		return window.get();
+	}
+
+	/** The window's place and size as shares of the screen: x, y, width, height. */
+	public float[] windowRect() {
+		return new float[]{windowX.getFloat(), windowY.getFloat(), windowW.getFloat(), windowH.getFloat()};
+	}
+
+	public void setWindowRect(float x, float y, float w, float h) {
+		windowX.set((double) x);
+		windowY.set((double) y);
+		windowW.set((double) w);
+		windowH.set((double) h);
 	}
 
 	public boolean backgroundBlur() {

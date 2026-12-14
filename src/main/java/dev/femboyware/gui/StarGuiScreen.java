@@ -152,6 +152,17 @@ public class StarGuiScreen extends Screen {
 	private float canvasW, canvasH, scale;
 	private int density;
 	private float mouseX, mouseY;
+	/** The window's place and size on the screen in GUI pixels (the whole screen when Window is off). */
+	private float winX, winY, winW, winH;
+	/** What's being dragged: MOVE, or the edges being pulled (1 left, 2 right, 4 top, 8 bottom). */
+	private int winDrag;
+	private double winDragX, winDragY;
+	private final float[] winStart = new float[4];
+	/** Where the window was before a double-click filled the screen with it. */
+	private static float[] winRestore;
+	private static final int MOVE = 16;
+	/** The smallest the window goes, in menu units, so the top bar still fits. */
+	private static final float MIN_W = 470, MIN_H = 280;
 
 	private volatile List<ConfigMarket.Listing> listings = List.of();
 	private volatile String discoverStatus = "Loading...";
@@ -570,6 +581,17 @@ public class StarGuiScreen extends Screen {
 		float open = Math.min(1, (System.nanoTime() - openedAt) / 1e9f / 0.25f) * (1 - closeFade());
 		float dim = Minecraft.getInstance().level == null ? 1 : module.backgroundDim();
 		int a = Math.round(255 * dim * open);
+		boolean win = module.window();
+		if (win) {
+			// A window: the game shows round it, a little darker, and a soft shadow sits under it
+			updateWindow();
+			context.fill(0, 0, width, height, fade(Minecraft.getInstance().level == null ? 0xFF000000 | SHADE : 0x58000000, open));
+			glow(context, winX + winW / 2, winY + winH / 2 + 6, winW * 1.3f, winH * 1.4f, fade(0xFF000000, 0.6f * open));
+			context.enableScissor(Math.round(winX), Math.round(winY), Math.round(winX + winW), Math.round(winY + winH));
+			context.pose().pushMatrix();
+			context.pose().translate(winX, winY);
+			context.pose().scale(winW / width, winH / height);
+		}
 		// The default look keeps its violet nebula; any other theme gets it in grey, tinted the theme's colour
 		boolean themed = (Theme.panel() & 0xFFFFFF) != (dev.femboyware.module.theme.ColorsModule.DEFAULT_PANEL & 0xFFFFFF);
 		if (themed) context.blit(RenderPipelines.GUI_TEXTURED, greyNebula(), 0, 0, 0, 0, width, height, 960, 540, 960, 540, (a << 24) | nebulaTint());
@@ -586,6 +608,113 @@ public class StarGuiScreen extends Screen {
 		context.fillGradient(0, 0, width, height / 6, fade(0xFF000000 | SHADE, 0.55f * k), SHADE);
 		context.fillGradient(0, height - height / 5, width, height, SHADE, fade(0xFF000000 | SHADE, 0.45f * k));
 		if (module.starfield()) stars(context, open * Math.max(0.35f, dim));
+		if (win) {
+			context.pose().popMatrix();
+			context.disableScissor();
+		}
+	}
+
+	// ---------------------------------------------------------------- window
+
+	private float starScale() {
+		int d = Math.max(2, Math.min(UiScale.MAX_DENSITY, Math.round(UiScale.canvasDensity() * module.interfaceScale())));
+		return (float) (d / Minecraft.getInstance().getWindow().getGuiScale());
+	}
+
+	/** Puts the window where it was saved, kept on the screen and no smaller than the menu needs. */
+	private void updateWindow() {
+		if (!module.window()) {
+			winX = winY = 0;
+			winW = width;
+			winH = height;
+			return;
+		}
+		if (winDrag != 0) return;
+		float[] r = module.windowRect();
+		setWindow(r[0] * width, r[1] * height, r[2] * width, r[3] * height, false);
+	}
+
+	private void setWindow(float x, float y, float w, float h, boolean save) {
+		float s = starScale();
+		float mw = Math.min(width, MIN_W * s), mh = Math.min(height, MIN_H * s);
+		winW = Math.max(mw, Math.min(width, w));
+		winH = Math.max(mh, Math.min(height, h));
+		winX = Math.max(0, Math.min(width - winW, x));
+		winY = Math.max(0, Math.min(height - winH, y));
+		if (save && width > 0 && height > 0) module.setWindowRect(winX / width, winY / height, winW / width, winH / height);
+	}
+
+	/** Which edges of the window are under the mouse (screen pixels); the bottom right corner has a bigger grip. */
+	private int edgesAt(double mx, double my) {
+		float g = 3, c = 9;
+		if (mx < winX - g || mx > winX + winW + g || my < winY - g || my > winY + winH + g) return 0;
+		int e = 0;
+		if (mx < winX + g) e |= 1;
+		if (mx > winX + winW - g) e |= 2;
+		if (my < winY + g) e |= 4;
+		if (my > winY + winH - g) e |= 8;
+		if (mx > winX + winW - c && my > winY + winH - c) e |= 2 | 8;
+		return e;
+	}
+
+	private void startWindowDrag(int what, double mx, double my) {
+		winDrag = what;
+		winDragX = mx;
+		winDragY = my;
+		winStart[0] = winX;
+		winStart[1] = winY;
+		winStart[2] = winW;
+		winStart[3] = winH;
+	}
+
+	private void dragWindow(double mx, double my) {
+		float dx = (float) (mx - winDragX), dy = (float) (my - winDragY);
+		float x = winStart[0], y = winStart[1], w = winStart[2], h = winStart[3];
+		float s = starScale();
+		float mw = Math.min(width, MIN_W * s), mh = Math.min(height, MIN_H * s);
+		if (winDrag == MOVE) {
+			x += dx;
+			y += dy;
+		} else {
+			if ((winDrag & 1) != 0) {
+				float right = x + w;
+				x = Math.max(0, Math.min(right - mw, x + dx));
+				w = right - x;
+			}
+			if ((winDrag & 2) != 0) w = Math.max(mw, Math.min(width - x, w + dx));
+			if ((winDrag & 4) != 0) {
+				float bottom = y + h;
+				y = Math.max(0, Math.min(bottom - mh, y + dy));
+				h = bottom - y;
+			}
+			if ((winDrag & 8) != 0) h = Math.max(mh, Math.min(height - y, h + dy));
+		}
+		setWindow(x, y, w, h, true);
+	}
+
+	/** Double-click on the top bar: fill the screen, or go back to where it was. */
+	private void toggleFull() {
+		if (winW >= width - 1 && winH >= height - 1) {
+			float[] r = winRestore != null ? winRestore : new float[]{0.08f * width, 0.07f * height, 0.84f * width, 0.86f * height};
+			setWindow(r[0], r[1], r[2], r[3], true);
+		} else {
+			winRestore = new float[]{winX, winY, winW, winH};
+			setWindow(0, 0, width, height, true);
+		}
+	}
+
+	/** A thin edge round the window and the grip in its bottom right corner, lit while it's held or under the mouse. */
+	private void windowFrame(GuiGraphics context) {
+		StarDraw.outline(context, 0, 0, canvasW, canvasH, 0, 0x2AFFFFFF, 1);
+		double rx = winX + mouseX * scale, ry = winY + mouseY * scale;
+		boolean hot = (winDrag != 0 && winDrag != MOVE) || edgesAt(rx, ry) == (2 | 8);
+		int c = hot ? fade(accent(), 0.95f) : 0x50FFFFFF;
+		for (int gx = 0; gx < 3; gx++) {
+			for (int gy = 0; gx + gy < 3; gy++) {
+				float px = canvasW - 4 - gx * 3.2f, py = canvasH - 4 - gy * 3.2f;
+				StarDraw.rect(context, px - 0.8f, py - 0.8f, px + 0.8f, py + 0.8f, 0.8f, c);
+			}
+		}
 	}
 
 	private static final Identifier GLOW = Identifier.fromNamespaceAndPath("femboyware", "textures/gui/glow.png");
@@ -706,14 +835,16 @@ public class StarGuiScreen extends Screen {
 		double guiScale = Minecraft.getInstance().getWindow().getGuiScale();
 		density = Math.max(2, Math.min(UiScale.MAX_DENSITY, Math.round(UiScale.canvasDensity() * module.interfaceScale())));
 		scale = (float) (density / guiScale);
-		canvasW = width / scale;
-		canvasH = height / scale;
-		this.mouseX = rawMouseX / scale;
-		this.mouseY = rawMouseY / scale;
+		updateWindow();
+		canvasW = winW / scale;
+		canvasH = winH / scale;
+		this.mouseX = (rawMouseX - winX) / scale;
+		this.mouseY = (rawMouseY - winY) / scale;
 		hits.clear();
 		clipY1 = -1e9f;
 		clipY2 = 1e9f;
 		context.pose().pushMatrix();
+		context.pose().translate(winX, winY);
 		context.pose().scale(scale, scale);
 		UiScale.begin(density);
 		try {
@@ -734,6 +865,7 @@ public class StarGuiScreen extends Screen {
 			pageContent(context);
 			footer(context);
 			toast(context);
+			if (module.window()) windowFrame(context);
 			if (modal != Modal.NONE) {
 				// Only the dialog can be clicked while it's open; a click outside closes it
 				hits.clear();
@@ -2143,7 +2275,7 @@ public class StarGuiScreen extends Screen {
 		int button = click.button();
 		if (closeAt != 0) return true;
 		if (hudEditing) return hudClick(click.x(), click.y(), button);
-		double x = click.x() / scale, y = click.y() / scale;
+		double x = (click.x() - winX) / scale, y = (click.y() - winY) / scale;
 		mouseX = (float) x;
 		mouseY = (float) y;
 		boolean wasTyping = typingSetting != null || focusedField >= 0 || searchFocused;
@@ -2160,11 +2292,24 @@ public class StarGuiScreen extends Screen {
 		int keepField = focusedField;
 		focusedField = -1;
 		searchFocused = false;
+		if (module.window() && button == GLFW.GLFW_MOUSE_BUTTON_LEFT && openChoice == null) {
+			int edges = edgesAt(click.x(), click.y());
+			if (edges != 0) {
+				startWindowDrag(edges, click.x(), click.y());
+				return true;
+			}
+		}
 		for (int i = hits.size() - 1; i >= 0; i--) {
 			Hit h = hits.get(i);
 			if (!h.contains(x, y)) continue;
 			Runnable action = button == GLFW.GLFW_MOUSE_BUTTON_LEFT ? h.left : button == GLFW.GLFW_MOUSE_BUTTON_RIGHT ? h.right : button == GLFW.GLFW_MOUSE_BUTTON_MIDDLE ? h.middle : null;
 			if (action != null) action.run();
+			return true;
+		}
+		// The top bar's empty space moves the window; a double-click fills the screen with it
+		if (module.window() && button == GLFW.GLFW_MOUSE_BUTTON_LEFT && modal == Modal.NONE && x >= 0 && x < canvasW && y >= 0 && y < 44) {
+			if (doubled) toggleFull();
+			else startWindowDrag(MOVE, click.x(), click.y());
 			return true;
 		}
 		if (wasTyping && keepField == 10) focusedField = -1;
@@ -2178,13 +2323,18 @@ public class StarGuiScreen extends Screen {
 		draggingElement = null;
 		resizingElement = null;
 		draggingPanel = false;
+		winDrag = 0;
 		return true;
 	}
 
 	@Override
 	public boolean mouseDragged(MouseButtonEvent click, double offsetX, double offsetY) {
-		mouseX = (float) (click.x() / scale);
-		mouseY = (float) (click.y() / scale);
+		if (winDrag != 0) {
+			dragWindow(click.x(), click.y());
+			return true;
+		}
+		mouseX = (float) ((click.x() - winX) / scale);
+		mouseY = (float) ((click.y() - winY) / scale);
 		if (dragNumber != null || dragColor != null) updateDrag();
 		return true;
 	}
