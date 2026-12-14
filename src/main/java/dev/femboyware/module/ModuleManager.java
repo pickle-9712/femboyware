@@ -274,6 +274,7 @@ public class ModuleManager {
 		register(new dev.femboyware.module.combat.ShieldBreakerModule());
 		register(new dev.femboyware.module.combat.TotemHitModule());
 		register(new dev.femboyware.module.combat.LungeSwapModule());
+		register(new dev.femboyware.module.combat.SpearMaceBotModule());
 		register(new dev.femboyware.module.combat.AutoCartModule());
 		register(new dev.femboyware.module.combat.WTapModule());
 		register(new dev.femboyware.module.combat.AntiTrapModule());
