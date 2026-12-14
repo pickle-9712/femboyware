@@ -79,6 +79,8 @@ public class StarGuiScreen extends Screen {
 		MODAL = 0xF6000000 | StarDraw.lerp(0xFF000000 | base, 0xFF1A1A20, 0.3f) & 0xFFFFFF;
 		GLOW_A = Theme.blob(1) | 0xFF000000;
 		GLOW_B = Theme.blob(4) | 0xFF000000;
+		boolean themed = (Theme.panel() & 0xFFFFFF) != (dev.femboyware.module.theme.ColorsModule.DEFAULT_PANEL & 0xFFFFFF);
+		SHADE = themed ? StarDraw.lerp(0xFF000000 | (Theme.panel() & 0xFFFFFF), 0xFF000000, 0.5f) & 0xFFFFFF : 0x05030A;
 	}
 
 	private static final String[] SWATCH_NAMES = {"Pink", "Lilac", "Rose", "Crimson", "Sunset", "Gold", "Mint", "Aqua", "Ocean", "Ice", "Mono"};
@@ -399,10 +401,10 @@ public class StarGuiScreen extends Screen {
 		}
 		float tx = x + 8;
 		if (iconName != null) {
-			icon(context, iconName, tx + 3.5f, y + h / 2, 7, TEXT);
+			icon(context, iconName, tx + 3.5f, y + h / 2, 7, primary ? onAccent() : TEXT);
 			tx += 11;
 		}
-		text(context, label, tx, y + h / 2 - 2.9f, s, TEXT, true);
+		text(context, label, tx, y + h / 2 - 2.9f, s, primary ? onAccent() : TEXT, true);
 		if (action != null) hit(x, y, x + w, y + h, action);
 		return w;
 	}
@@ -413,7 +415,7 @@ public class StarGuiScreen extends Screen {
 		StarDraw.gradient(context, x, y, x + w, y + h, h / 2, fade(accentLeft(), t), fade(accentRight(), t));
 		float r = h / 2 - 1.6f;
 		float cx = x + h / 2 + t * (w - h);
-		StarDraw.circle(context, cx, y + h / 2, r, 0xFFFFFFFF);
+		StarDraw.circle(context, cx, y + h / 2, r, StarDraw.lerp(0xFFFFFFFF, onAccent() == 0xFFFFFFFF ? 0xFFFFFFFF : 0xFF3A4252, t));
 	}
 
 	private String groupTitle(Category.Group g) {
@@ -448,7 +450,7 @@ public class StarGuiScreen extends Screen {
 		};
 	}
 
-	private String moduleIcon(Module m) {
+	public static String moduleIcon(Module m) {
 		if (m instanceof ClickGuiModule) return "monitor";
 		if (m instanceof ConfigsModule) return "layers";
 		if (m instanceof MarketplaceModule) return "compass";
@@ -569,8 +571,11 @@ public class StarGuiScreen extends Screen {
 		float open = Math.min(1, (System.nanoTime() - openedAt) / 1e9f / 0.25f) * (1 - closeFade());
 		float dim = Minecraft.getInstance().level == null ? 1 : module.backgroundDim();
 		int a = Math.round(255 * dim * open);
-		context.blit(RenderPipelines.GUI_TEXTURED, NEBULA, 0, 0, 0, 0, width, height, 960, 540, 960, 540, (a << 24) | 0x9A9AA6);
-		context.fill(0, 0, width, height, fade(0x40060410, dim * open));
+		// The default look keeps its violet nebula; any other theme gets it in grey, tinted the theme's colour
+		boolean themed = (Theme.panel() & 0xFFFFFF) != (dev.femboyware.module.theme.ColorsModule.DEFAULT_PANEL & 0xFFFFFF);
+		if (themed) context.blit(RenderPipelines.GUI_TEXTURED, greyNebula(), 0, 0, 0, 0, width, height, 960, 540, 960, 540, (a << 24) | nebulaTint());
+		else context.blit(RenderPipelines.GUI_TEXTURED, NEBULA, 0, 0, 0, 0, width, height, 960, 540, 960, 540, (a << 24) | 0x9A9AA6);
+		context.fill(0, 0, width, height, fade(0x40000000 | SHADE, dim * open));
 		// Slow clouds of colour drifting about: the accent, a violet and a deep blue
 		double t = (System.nanoTime() - STARTED * 1_000_000L) / 1e9;
 		float k = dim * open;
@@ -579,12 +584,51 @@ public class StarGuiScreen extends Screen {
 		glow(context, width * (0.55f + 0.08f * (float) Math.sin(t * 0.04)), height * (0.18f + 0.05f * (float) Math.sin(t * 0.08)), width * 0.7f, height * 0.55f, fade(GLOW_A, 0.26f * k));
 		glow(context, width * (0.08f + 0.04f * (float) Math.cos(t * 0.09)), height * 0.12f, width * 0.35f, height * 0.45f, fade(accent(), 0.10f * k));
 		// A dark edge round the screen pulls the eye to the middle
-		context.fillGradient(0, 0, width, height / 6, fade(0xFF05030A, 0.55f * k), 0x0005030A);
-		context.fillGradient(0, height - height / 5, width, height, 0x0005030A, fade(0xFF05030A, 0.45f * k));
+		context.fillGradient(0, 0, width, height / 6, fade(0xFF000000 | SHADE, 0.55f * k), SHADE);
+		context.fillGradient(0, height - height / 5, width, height, SHADE, fade(0xFF000000 | SHADE, 0.45f * k));
 		if (module.starfield()) stars(context, open * Math.max(0.35f, dim));
 	}
 
 	private static final Identifier GLOW = Identifier.fromNamespaceAndPath("femboyware", "textures/gui/glow.png");
+	private static final Identifier GREY_NEBULA = Identifier.fromNamespaceAndPath("femboyware", "starlight_grey_nebula");
+	private static boolean greyMade;
+	/** The darkest tone of the theme, for the shade over the background and round its edges. */
+	private static int SHADE = 0x05030A;
+
+	/** The theme's panel colour, lifted to a mid tone and softened, to tint the grey nebula with. */
+	private static int nebulaTint() {
+		int p = Theme.panel() & 0xFFFFFF;
+		int r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
+		int max = Math.max(1, Math.max(r, Math.max(g, b)));
+		float f = 0xB4 / (float) max;
+		int tint = 0xFF000000 | Math.min(255, Math.round(r * f)) << 16 | Math.min(255, Math.round(g * f)) << 8 | Math.min(255, Math.round(b * f));
+		return StarDraw.lerp(tint, 0xFFA4A6AC, 0.45f) & 0xFFFFFF;
+	}
+
+	/** The nebula picture without its colour, made once from the original. */
+	private static Identifier greyNebula() {
+		if (greyMade) return GREY_NEBULA;
+		greyMade = true;
+		var minecraft = Minecraft.getInstance();
+		try (var in = minecraft.getResourceManager().getResource(NEBULA).orElseThrow().open()) {
+			com.mojang.blaze3d.platform.NativeImage image = com.mojang.blaze3d.platform.NativeImage.read(in);
+			for (int y = 0; y < image.getHeight(); y++) {
+				for (int x = 0; x < image.getWidth(); x++) {
+					int c = image.getPixel(x, y);
+					int l = Math.round(0.299f * ((c >> 16) & 255) + 0.587f * ((c >> 8) & 255) + 0.114f * (c & 255));
+					// Brighter, since the colour it lost made it look lighter than its grey
+					l = Math.min(255, Math.round(l * 1.25f));
+					image.setPixel(x, y, (c & 0xFF000000) | l << 16 | l << 8 | l);
+				}
+			}
+			var texture = new net.minecraft.client.renderer.texture.DynamicTexture(() -> "femboyware grey nebula", image);
+			minecraft.getTextureManager().register(GREY_NEBULA, texture);
+			texture.upload();
+			return GREY_NEBULA;
+		} catch (Exception e) {
+			return NEBULA;
+		}
+	}
 
 	/** A soft round glow of {@code color} (its alpha is how strong), {@code w} by {@code h} about the centre. */
 	private static void glow(GuiGraphics context, float cx, float cy, float w, float h, int color) {
@@ -748,7 +792,7 @@ public class StarGuiScreen extends Screen {
 		// The logo
 		glow(context, 25, cy, 34, 34, fade(accent(), 0.45f));
 		StarDraw.gradient(context, 18, cy - 7, 32, cy + 7, 7, accentLeft(), accentRight());
-		icon(context, "sparkle", 25, cy, 8, 0xFFFFFFFF);
+		icon(context, "sparkle", 25, cy, 8, onAccent());
 		// The name (from Branding), letter by letter with even spacing; a "ware" or "client" ending in the accent
 		String brand = dev.femboyware.module.theme.BrandingModule.name().toUpperCase(java.util.Locale.ROOT);
 		int split = brand.length();
@@ -797,7 +841,7 @@ public class StarGuiScreen extends Screen {
 			} else icon(context, iconOf(item), iconX, cy, 8.5f, StarDraw.lerp(StarDraw.lerp(0xFFC9C5D4, 0xFFFFFFFF, hv), onAccent(), sel));
 			if (sel > 0.05f) {
 				context.enableScissor(Math.round(x), Math.round(cy - d / 2), Math.round(x + w), Math.round(cy + d / 2));
-				text(context, label(item), x + d - 2, cy - 2.9f, 0.72f, fade(TEXT, sel), true);
+				text(context, label(item), x + d - 2, cy - 2.9f, 0.72f, fade(onAccent(), sel), true);
 				context.disableScissor();
 			}
 			Object target = item;
@@ -995,7 +1039,7 @@ public class StarGuiScreen extends Screen {
 		}
 		StarDraw.gradient(context, cx - 40, cy - 40, cx + 40, cy + 40, 40, accentLeft(), accentRight());
 		String letter = name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(Locale.ROOT);
-		textCenter(context, letter, cx, cy - 15, 4f, 0xFFFFFFFF, true);
+		textCenter(context, letter, cx, cy - 15, 4f, onAccent(), true);
 		for (int i = 0; i < 60; i++) {
 			double a = i / 60.0 * Math.PI * 2;
 			float px = cx + (float) Math.cos(a) * 54, py = cy + (float) Math.sin(a) * 12 + 4;
@@ -1088,8 +1132,8 @@ public class StarGuiScreen extends Screen {
 			boolean sel = (i == 1) == discover;
 			float s = ease("cfgtab" + i, sel, 14);
 			if (s > 0.01f) StarDraw.gradient(context, sx, y + 2, sx + ws[i], y + h - 2, (h - 4) / 2, fade(accentLeft(), s), fade(accentRight(), s));
-			icon(context, icons[i], sx + 10, y + h / 2, 7, StarDraw.lerp(MUTED, TEXT, s));
-			text(context, tabs[i], sx + 16, y + h / 2 - 2.9f, 0.72f, StarDraw.lerp(MUTED, TEXT, s), true);
+			icon(context, icons[i], sx + 10, y + h / 2, 7, StarDraw.lerp(MUTED, onAccent(), s));
+			text(context, tabs[i], sx + 16, y + h / 2 - 2.9f, 0.72f, StarDraw.lerp(MUTED, onAccent(), s), true);
 			boolean toDiscover = i == 1;
 			hit(sx, y, sx + ws[i], y + h, () -> {
 				discover = toDiscover;
@@ -1730,7 +1774,7 @@ public class StarGuiScreen extends Screen {
 					boolean sel = c.selectedIndex() == i;
 					float st = ease(new Key("seg" + i, c), sel, 14);
 					if (st > 0.01f) StarDraw.gradient(context, sx, by + 2, sx + ow, by + bh - 2, (bh - 4) / 2, fade(accentLeft(), st), fade(accentRight(), st));
-					textCenter(context, options.get(i), sx + ow / 2, by + bh / 2 - 2.6f, 0.66f, StarDraw.lerp(MUTED, TEXT, st), true);
+					textCenter(context, options.get(i), sx + ow / 2, by + bh / 2 - 2.6f, 0.66f, StarDraw.lerp(MUTED, onAccent(), st), true);
 					int index = i;
 					hit(sx, by, sx + ow, by + bh, () -> c.setIndex(index), c::reset, null);
 					sx += ow;
@@ -1815,7 +1859,7 @@ public class StarGuiScreen extends Screen {
 			float bx = x2 - bw, by = y + 7.5f;
 			boolean hover = over(bx, by, x2, by + 15);
 			StarDraw.gradient(context, bx, by, x2, by + 15, 7.5f, StarDraw.lerp(accentLeft(), 0xFFFFFFFF, hover ? 0.12f : 0), StarDraw.lerp(accentRight(), 0xFFFFFFFF, hover ? 0.12f : 0));
-			textCenter(context, ellipsize(s.getName(), bw - 10, 0.68f, true), bx + bw / 2, by + 4.6f, 0.68f, TEXT, true);
+			textCenter(context, ellipsize(s.getName(), bw - 10, 0.68f, true), bx + bw / 2, by + 4.6f, 0.68f, onAccent(), true);
 			hit(bx, by, x2, by + 15, b::press);
 		} else {
 			rowText(context, s.getName(), s.getDescription(), x1, y, x2 - x1);

@@ -15,7 +15,7 @@ layout(std140) uniform SamplerInfo {
 };
 
 layout(std140) uniform GlassConfig {
-    vec4 Tint;   // rgb tint
+    vec4 Tint;   // rgb tint; a = 0: each player's own colour, read from the mask
     vec4 Params; // x = glass tint, y = edge glow, z = outer glow, w = time
 };
 
@@ -58,11 +58,16 @@ void main() {
     float m = maskAt(texCoord);
 
     float hi = m, lo = m;
+    vec3 nearCol = vec3(0.0);
+    float nearW = 0.0;
     for (int i = 0; i < 8; i++) {
         float a = float(i) * 0.785398;
-        float s = maskAt(texCoord + vec2(cos(a), sin(a)) * px * 1.6);
+        vec2 q = texCoord + vec2(cos(a), sin(a)) * px * 1.6;
+        float s = maskAt(q);
         hi = max(hi, s);
         lo = min(lo, s);
+        nearCol += texture(MaskSampler, q).rgb * s;
+        nearW += s;
     }
     float outline = hi - lo;
 
@@ -70,10 +75,21 @@ void main() {
     for (int r = 1; r <= 3; r++) {
         for (int i = 0; i < 8; i++) {
             float a = float(i) * 0.785398 + float(r) * 0.4;
-            glow += maskAt(texCoord + vec2(cos(a), sin(a)) * px * float(r) * 5.0);
+            vec2 q = texCoord + vec2(cos(a), sin(a)) * px * float(r) * 5.0;
+            float s = maskAt(q);
+            glow += s;
+            nearCol += texture(MaskSampler, q).rgb * s * 0.25;
+            nearW += s * 0.25;
         }
     }
     glow /= 24.0;
+
+    // One colour for everyone, or each player's own from the glow buffer
+    vec3 tint = Tint.rgb;
+    if (Tint.a < 0.5) {
+        if (m > 0.5) tint = texture(MaskSampler, texCoord).rgb;
+        else if (nearW > 0.0) tint = nearCol / nearW;
+    }
 
     vec3 col = color;
     if (m > 0.5) {
@@ -84,13 +100,13 @@ void main() {
         float l = dot(color, Luma);
         vec3 back = behind(texCoord, px);
         // Tinted glass: a solid wash of the colour, the world faintly through it, the body's shading on top
-        vec3 body = mix(back, Tint.rgb * (0.35 + 0.75 * l), 0.4 + 0.3 * Params.x);
+        vec3 body = mix(back, tint * (0.35 + 0.75 * l), 0.4 + 0.3 * Params.x);
         float sheen = pow(0.5 + 0.5 * sin((texCoord.x + texCoord.y) * 8.0 - Params.w * 1.5), 12.0) * 0.12;
-        body += Tint.rgb * sheen;
-        col = body + mix(Tint.rgb, vec3(1.0), 0.5) * inner * 0.7 * Params.y;
+        body += tint * sheen;
+        col = body + mix(tint, vec3(1.0), 0.5) * inner * 0.7 * Params.y;
     }
     // Bright rim, whiter in the middle of the line
-    col = mix(col, mix(Tint.rgb, vec3(1.0), 0.55), clamp(outline * 1.2 * Params.y, 0.0, 1.0));
-    col += Tint.rgb * glow * (1.0 - m) * Params.z;
+    col = mix(col, mix(tint, vec3(1.0), 0.55), clamp(outline * 1.2 * Params.y, 0.0, 1.0));
+    col += tint * glow * (1.0 - m) * Params.z;
     fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }

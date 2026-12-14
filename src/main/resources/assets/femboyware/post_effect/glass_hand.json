@@ -6,7 +6,8 @@
             "fragment_shader": "femboyware:post/glass_hand",
             "inputs": [
                 { "sampler_name": "In", "target": "minecraft:main" },
-                { "sampler_name": "Before", "target": "femboyware:hand_before" }
+                { "sampler_name": "Before", "target": "femboyware:hand_before" },
+                { "sampler_name": "Depth", "target": "minecraft:main", "use_depth_buffer": true }
             ],
             "output": "swap",
             "uniforms": {

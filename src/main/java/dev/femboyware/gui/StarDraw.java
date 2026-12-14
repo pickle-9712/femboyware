@@ -40,7 +40,7 @@ public final class StarDraw {
 	private static int nextId;
 
 	/** Everything drawn is faded by this much (for things fading in and out); 1 is fully shown. */
-	static float alpha = 1;
+	public static float alpha = 1;
 
 	private StarDraw() {
 	}

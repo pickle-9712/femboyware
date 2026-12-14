@@ -23,6 +23,8 @@ import net.minecraft.util.Mth;
 public class ModuleNotificationsModule extends HudElement {
 	public enum Where { TOASTS, CHAT, BOTH, HIDDEN }
 
+	public enum Style { GLASS_CARDS, CLASSIC }
+
 	private static final int WIDTH = 120;
 	private static final int MAX_WIDTH = 230;
 	private static final int HEIGHT = 18;
@@ -32,8 +34,9 @@ public class ModuleNotificationsModule extends HudElement {
 
 	private enum Kind { ON, OFF, ALERT }
 
-	private record Toast(String title, String text, Kind kind, long shownAt) {}
+	private record Toast(String title, String text, Kind kind, long shownAt, String icon) {}
 
+	private final EnumSetting<Style> style = add(new EnumSetting<>("Style", "Glass Cards: frosted cards with the module's icon and a switch, like the menu. Classic: the small strips", Style.GLASS_CARDS));
 	private final BoolSetting toggles = add(new BoolSetting("Module Toggles", "A pop-up when a module turns on or off", true));
 	private final EnumSetting<Where> alerts = add(new EnumSetting<>("Alerts", "Where the client's alerts go (staff joining, things found, warnings)", Where.TOASTS));
 	private final NumberSetting duration = add(new NumberSetting("Duration", "Seconds each notification stays", 2.5, 1, 10, 0.5));
@@ -58,7 +61,8 @@ public class ModuleNotificationsModule extends HudElement {
 		if (self == null || !self.isEnabled() || !self.toggles.get() || module instanceof ClickGuiModule || module == self) return;
 		// Toggling the same module again replaces its notification instead of stacking up
 		self.toasts.removeIf(toast -> toast.kind != Kind.ALERT && toast.title.equals(module.getName()));
-		self.push(new Toast(module.getName(), "", module.isEnabled() ? Kind.ON : Kind.OFF, System.currentTimeMillis()));
+		self.push(new Toast(module.getName(), "", module.isEnabled() ? Kind.ON : Kind.OFF, System.currentTimeMillis(),
+			dev.femboyware.gui.StarGuiScreen.moduleIcon(module)));
 	}
 
 	/**
@@ -81,7 +85,7 @@ public class ModuleNotificationsModule extends HudElement {
 			title = message.substring(0, colon);
 			text = message.substring(colon + 2);
 		}
-		Toast toast = new Toast(title, text, Kind.ALERT, System.currentTimeMillis());
+		Toast toast = new Toast(title, text, Kind.ALERT, System.currentTimeMillis(), "sparkle");
 		var mc = net.minecraft.client.Minecraft.getInstance();
 		if (mc.isSameThread()) self.push(toast);
 		else mc.execute(() -> self.push(toast));
@@ -134,7 +138,11 @@ public class ModuleNotificationsModule extends HudElement {
 	protected void draw(GuiGraphics context, int left, int top, boolean editing) {
 		long now = System.currentTimeMillis();
 		toasts.removeIf(toast -> now - toast.shownAt > life(toast));
-		List<Toast> shown = toasts.isEmpty() && editing ? List.of(new Toast("Module Notifications", "", Kind.ON, now - SLIDE)) : toasts;
+		if (style.get() == Style.GLASS_CARDS) {
+			drawCards(context, left, top, editing, now);
+			return;
+		}
+		List<Toast> shown = toasts.isEmpty() && editing ? List.of(new Toast("Module Notifications", "", Kind.ON, now - SLIDE, "hud")) : toasts;
 		int offset = 0;
 		for (int i = 0; i < shown.size(); i++) {
 			Toast toast = shown.get(shown.size() - 1 - i);
@@ -180,5 +188,107 @@ public class ModuleNotificationsModule extends HudElement {
 				context.drawString(mc.font, state, x + w - 6 - mc.font.width(state), y + 5, on ? accentColor() : mutedColor());
 			}
 		}
+	}
+
+	// ---------------------------------------------------------------- glass cards
+
+	private static final int CARD_W = 150, CARD_H = 30, CARD_MAX_W = 240;
+
+	/** Frosted cards like the menu's: the module's icon in a tile, its name, Enabled or Disabled, and a switch. */
+	private void drawCards(GuiGraphics context, int left, int top, boolean editing, long now) {
+		List<Toast> shown = toasts.isEmpty() && editing ? List.of(new Toast("Module Notifications", "", Kind.ON, now - SLIDE, "hud")) : toasts;
+		int accent = accentColor() | 0xFF000000;
+		int text = textColor();
+		int muted = usesCustomColors() ? mutedColor() : dev.femboyware.gui.HudKit.MUTED;
+		int offset = 0;
+		for (int i = 0; i < shown.size(); i++) {
+			Toast toast = shown.get(shown.size() - 1 - i);
+			long age = now - toast.shownAt, life = life(toast);
+			boolean alert = toast.kind == Kind.ALERT;
+			List<String> lines = alert ? cardLines(toast.text, CARD_MAX_W - 44) : List.of();
+			int w = CARD_W, h = CARD_H;
+			if (alert) {
+				float textWidth = dev.femboyware.gui.HudKit.width(toast.title, 0.7f, true);
+				for (String line : lines) textWidth = Math.max(textWidth, dev.femboyware.gui.HudKit.width(line, 0.6f, false));
+				w = Mth.clamp(Math.round(textWidth) + 46, CARD_W, CARD_MAX_W);
+				h = Math.max(CARD_H, 17 + lines.size() * 9 + 5);
+			}
+
+			// Slides in from the nearest side with a little overshoot, fades as it goes
+			float in = Mth.clamp(age / (float) (SLIDE * 1.6f), 0, 1);
+			float out = Mth.clamp((life - age) / (float) SLIDE, 0, 1);
+			float back = 1.7f;
+			float easedIn = 1 + (back + 1) * (float) Math.pow(in - 1, 3) + back * (float) Math.pow(in - 1, 2);
+			float eased = Math.min(easedIn, out * out * (3 - 2 * out));
+			float slide = (1 - eased) * (w + 12) * (onRight() ? 1 : -1);
+			int y = onBottom() ? top + CARD_H - offset - h : top + offset;
+			float x = (onRight() ? left + CARD_W - w : left) + slide;
+			offset += h + GAP + 1;
+			float alpha = Mth.clamp(Math.min(in * 2, out), 0, 1);
+			dev.femboyware.gui.StarDraw.alpha = alpha;
+
+			context.pose().pushMatrix();
+			context.pose().translate(x - Math.round(x), 0);
+			int cx = Math.round(x);
+			dev.femboyware.gui.HudKit.card(context, cx, y, cx + w, y + h, 8);
+			// Icon tile: the accent when on (or for alerts), faint glass when off
+			boolean lit = toast.kind != Kind.OFF;
+			float tx = cx + 6, ty = y + (alert ? 6 : (h - 19) / 2f);
+			if (lit) {
+				dev.femboyware.gui.StarDraw.gradient(context, tx, ty, tx + 19, ty + 19, 5.5f, accent, dev.femboyware.gui.StarDraw.lerp(accent, 0xFFFFFFFF, 0.25f));
+			} else {
+				dev.femboyware.gui.StarDraw.rect(context, tx, ty, tx + 19, ty + 19, 5.5f, 0x1AFFFFFF);
+			}
+			int iconColor = lit ? onColor(accent) : muted;
+			dev.femboyware.gui.HudKit.icon(context, toast.icon, tx + 9.5f, ty + 9.5f, 10, fade(iconColor, alpha));
+			if (alert) {
+				dev.femboyware.gui.HudKit.text(context, dev.femboyware.gui.HudKit.fit(toast.title, w - 36, 0.7f, true), cx + 32, y + 6, 0.7f, fade(accent, alpha), true);
+				for (int l = 0; l < lines.size(); l++) dev.femboyware.gui.HudKit.text(context, lines.get(l), cx + 32, y + 16 + l * 9, 0.6f, fade(text, alpha), false);
+				// Time left, along the bottom
+				float left01 = 1 - Mth.clamp(age / (float) life, 0, 1);
+				dev.femboyware.gui.StarDraw.rect(context, cx + 8, y + h - 3, cx + 8 + (w - 16) * left01, y + h - 2, 0.5f, (accent & 0xFFFFFF) | 0x90000000);
+			} else {
+				boolean on = toast.kind == Kind.ON;
+				dev.femboyware.gui.HudKit.text(context, dev.femboyware.gui.HudKit.fit(toast.title, w - 64, 0.7f, true), cx + 32, y + 7, 0.7f, fade(text, alpha), true);
+				dev.femboyware.gui.HudKit.text(context, on ? "Enabled" : "Disabled", cx + 32, y + 17, 0.58f, fade(on ? accent : muted, alpha), false);
+				// The switch, flicking over as the card comes in
+				float flick = Mth.clamp((age - SLIDE * 0.6f) / 180f, 0, 1);
+				float k = on ? flick : 1 - flick;
+				float sx = cx + w - 26, sy = y + h / 2f - 5;
+				dev.femboyware.gui.StarDraw.rect(context, sx, sy, sx + 18, sy + 10, 5, dev.femboyware.gui.StarDraw.lerp(0x40FFFFFF, accent, k));
+				dev.femboyware.gui.StarDraw.circle(context, sx + 5 + 8 * k, sy + 5, 3.6f, 0xFFFFFFFF);
+			}
+			context.pose().popMatrix();
+			dev.femboyware.gui.StarDraw.alpha = 1;
+		}
+	}
+
+	/** White, or dark slate on a very light accent so the icon still shows. */
+	private static int onColor(int accent) {
+		float lum = (0.299f * ((accent >> 16) & 255) + 0.587f * ((accent >> 8) & 255) + 0.114f * (accent & 255)) / 255f;
+		return lum > 0.72f ? 0xFF2B3240 : 0xFFFFFFFF;
+	}
+
+	private static int fade(int color, float alpha) {
+		return (Math.round((color >>> 24) * alpha) << 24) | (color & 0xFFFFFF);
+	}
+
+	/** The alert's text in Inter, over at most two lines that fit {@code width}. */
+	private static List<String> cardLines(String text, int width) {
+		List<String> lines = new ArrayList<>();
+		StringBuilder line = new StringBuilder();
+		for (String word : text.split(" ")) {
+			String next = line.isEmpty() ? word : line + " " + word;
+			if (dev.femboyware.gui.HudKit.width(next, 0.6f, false) > width && !line.isEmpty()) {
+				lines.add(line.toString());
+				line = new StringBuilder(word);
+			} else line = new StringBuilder(next);
+		}
+		if (!line.isEmpty()) lines.add(line.toString());
+		if (lines.size() > 2) {
+			String second = String.join(" ", lines.subList(1, lines.size()));
+			lines = new ArrayList<>(List.of(lines.get(0), dev.femboyware.gui.HudKit.fit(second, width, 0.6f, false)));
+		}
+		return lines;
 	}
 }

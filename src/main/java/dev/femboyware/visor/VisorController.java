@@ -900,7 +900,31 @@ public final class VisorController {
 	// ------------------------------------------------------------------------------------------
 	// Per frame update (start of GameRenderer.render)
 
+	/** Whether the headset has asked the game for typed text (26.3 only sends it while something has). */
+	private boolean textInputOn;
+
+	/**
+	 * 26.3 only sends typed characters while a text box has turned text input on, which the game's
+	 * own boxes do and the headset never did: keys like Backspace worked, letters never arrived.
+	 */
+	private void syncTextInput() {
+		boolean want = this.capturesKeyboard() && dev.femboyware.util.Mc.screen() == null;
+		if (want == this.textInputOn) {
+			return;
+		}
+		this.textInputOn = want;
+		//? if >=26.3 {
+		/*var input = Minecraft.getInstance().textInputManager();
+		if (want) {
+			input.startTextInput(this);
+		} else {
+			input.stopTextInput(this);
+		}
+		*///?}
+	}
+
 	public void beginFrame(float partialTick) {
+		this.syncTextInput();
 		this.frameIndex++;
 		this.partialTick = partialTick;
 		long now = System.nanoTime();

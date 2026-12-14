@@ -134,14 +134,18 @@ final class GlassSkin {
 				// Your skin's colours under the glass: keep the detail, wash it in the glass colour, light it up
 				int glass = mix(pixel | 0xFF000000, color, 0.45f);
 				glass = scale(glass, light * (1.15f - 0.3f * down));
-				int out = (glass & 0x00FFFFFF) | (inner ? 0xE0000000 : Math.min(alpha, 0xC8) << 24);
-				if (inner) {
-					int edge = Math.min(Math.min(px, fw - 1 - px), Math.min(py, fh - 1 - py));
-					if (edge == 0) out = mix(glass, 0xFFE8FBFF, 0.85f);
-					else if (edge == 1) out = mix(glass, 0xFFBFEFFF, 0.45f);
-					else if (edge == 2) out = (mix(glass, 0xFF9FDFFF, 0.15f) & 0x00FFFFFF) | 0xE0000000;
-				}
-				image.setPixel(x0 + px, y0 + py, out);
+				// A soft diagonal shine across each face, like light on glass
+				float band = (px / (float) fw) - (py / (float) fh) * 0.6f - 0.25f;
+				float shine = Math.max(0, 1 - Math.abs(band) * 5);
+				glass = mix(glass, 0xFFFFFFFF, 0.2f * shine);
+				// Solid, like a normal skin: see-through layers looked like ghost blocks floating off the body
+				int a = inner ? 0xFF : alpha;
+				// Every face's edges glow, the outer layer's too, so the rim sits on what you see
+				int edge = Math.min(Math.min(px, fw - 1 - px), Math.min(py, fh - 1 - py));
+				int out = glass;
+				if (edge == 0) out = mix(glass, 0xFFE8FBFF, inner ? 0.8f : 0.7f);
+				else if (edge == 1) out = mix(glass, 0xFFBFEFFF, 0.35f);
+				image.setPixel(x0 + px, y0 + py, (out & 0x00FFFFFF) | a << 24);
 			}
 		}
 	}

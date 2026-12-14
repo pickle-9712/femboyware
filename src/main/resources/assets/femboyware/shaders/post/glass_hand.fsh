@@ -2,10 +2,13 @@
 #extension GL_ARB_separate_shader_objects : require
 
 // Glass Items: your hand and what's in it turn to tinted glass with glowing edges.
-// The hand is found by comparing the frame before it was drawn (Before) with after (In).
+// The hand is found from the depth buffer: the game clears it just before drawing the hand, so
+// only the hand has depth. (Comparing colours before and after left speckled holes wherever the
+// hand matched what was behind it.)
 
 uniform sampler2D InSampler;
 uniform sampler2D BeforeSampler;
+uniform sampler2D DepthSampler;
 
 layout(location = 0) in vec2 texCoord;
 
@@ -15,7 +18,7 @@ layout(std140) uniform SamplerInfo {
 };
 
 layout(std140) uniform GlassConfig {
-    vec4 Tint;   // rgb tint
+    vec4 Tint;   // rgb tint; a = 1 when depth is reversed (cleared to 0), 0 when cleared to 1
     vec4 Params; // x = glass tint, y = edge glow, z = outer glow, w = time
 };
 
@@ -24,10 +27,8 @@ layout(location = 0) out vec4 fragColor;
 const vec3 Luma = vec3(0.299, 0.587, 0.114);
 
 float maskAt(vec2 uv) {
-    vec3 a = texture(InSampler, uv).rgb;
-    vec3 b = texture(BeforeSampler, uv).rgb;
-    vec3 d = abs(a - b);
-    return smoothstep(0.006, 0.035, max(d.r, max(d.g, d.b)));
+    float d = texture(DepthSampler, uv).r;
+    return Tint.a > 0.5 ? step(0.0000001, d) : step(d, 0.9999999);
 }
 
 float lumaAt(vec2 uv) {

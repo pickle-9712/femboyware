@@ -27,6 +27,17 @@ public class GlassPlayersModule extends Module {
 	private static final long STARTED = System.nanoTime();
 
 	private final ColorSetting color = add(new ColorSetting("Glass Tint Color", "The glass's colour (blue like the original)", 0xFF3D9BFF));
+	public enum ColorMode {
+		STATIC, RAINBOW, PULSE, TEAM
+	}
+
+	private final dev.femboyware.setting.EnumSetting<ColorMode> colorMode = add(new dev.femboyware.setting.EnumSetting<>("Color Mode",
+		"Static: the tint colour. Rainbow: cycles through every colour. Pulse: breathes between the tint and white. Team: each player's team or rank colour (from their name), the tint if they have none",
+		ColorMode.STATIC));
+	private final NumberSetting speed = add(new NumberSetting("Speed", "How fast Rainbow and Pulse change", 1, 0.1, 5, 0.1))
+		.visibleWhen(() -> colorMode.get() == ColorMode.RAINBOW || colorMode.get() == ColorMode.PULSE);
+	private final dev.femboyware.setting.BoolSetting friendsOwn = add(new dev.femboyware.setting.BoolSetting("Friends Color", "Your friends get their own glass colour", false));
+	private final ColorSetting friendColor = add(new ColorSetting("Friend Glass Color", "The glass colour for friends", 0xFF55FF88)).visibleWhen(friendsOwn::get);
 	private final NumberSetting tint = add(new NumberSetting("Tint", "How much of the body's shading shows (lower is clearer)", 0.5, 0, 1, 0.05));
 	private final NumberSetting edges = add(new NumberSetting("Edges", "How bright the glowing edges are", 1, 0, 2, 0.05));
 	private final NumberSetting glow = add(new NumberSetting("Glow", "How far the glow spills round them", 0.6, 0, 2, 0.05));
@@ -61,13 +72,81 @@ public class GlassPlayersModule extends Module {
 
 	private int pick(Entity entity) {
 		if (!(entity instanceof Player player) || player.isSpectator() || mc.player == null) return 0;
-		if (entity == mc.player) return yourself.get() ? color.get() | 0xFF000000 : 0;
+		if (entity == mc.player) return yourself.get() ? colorFor(player) : 0;
 		// Invisible players (vanished staff, potions) would otherwise show as a glowing outline of nothing
 		if (player.isInvisibleTo(mc.player)) return 0;
 		double max = distance.get();
 		if (entity.distanceToSqr(mc.player) > max * max) return 0;
 		if (!throughWalls.get() && !mc.player.hasLineOfSight(entity)) return 0;
-		return color.get() | 0xFF000000;
+		return colorFor(player);
+	}
+
+	/** Whether players can each have their own colour (the shader then reads it from the glow buffer). */
+	private boolean perPlayer() {
+		return colorMode.get() == ColorMode.TEAM || friendsOwn.get();
+	}
+
+	private int colorFor(Player player) {
+		if (friendsOwn.get() && player != mc.player && FemboyWare.getFriends() != null && FemboyWare.getFriends().isFriend(player)) return friendColor.get() | 0xFF000000;
+		if (colorMode.get() == ColorMode.TEAM) {
+			int team = teamColor(player);
+			if (team != 0) return team;
+		}
+		return current();
+	}
+
+	/** The glass colour right now, for everyone without a colour of their own. */
+	private int current() {
+		int c = color.get() | 0xFF000000;
+		float t = (float) ((System.nanoTime() - STARTED) / 1e9) * speed.getFloat();
+		return switch (colorMode.get()) {
+			case RAINBOW -> hsv((t * 0.15f) % 1f, 0.7f, 1f);
+			case PULSE -> {
+				float k = 0.5f + 0.5f * (float) Math.sin(t * 2.5);
+				yield mix(c, 0xFFFFFFFF, k * 0.55f);
+			}
+			default -> c;
+		};
+	}
+
+	/** The rank or team colour at the start of their name in the tab list or chat (their name carries the team colour); 0 if none. */
+	private int teamColor(Player player) {
+		net.minecraft.network.chat.Component name = null;
+		if (mc.getConnection() != null) {
+			var info = mc.getConnection().getPlayerInfo(player.getUUID());
+			if (info != null) name = info.getTabListDisplayName();
+		}
+		int c = firstColor(name);
+		if (c == 0) c = firstColor(player.getDisplayName());
+		return c;
+	}
+
+	private static int firstColor(net.minecraft.network.chat.Component text) {
+		if (text == null) return 0;
+		for (net.minecraft.network.chat.Component part : text.toFlatList()) {
+			var color = part.getStyle().getColor();
+			if (color == null || part.getString().isBlank()) continue;
+			int rgb = color.getValue() & 0xFFFFFF;
+			// Plain white names have no rank colour
+			if (rgb == 0xFFFFFF) return 0;
+			return rgb | 0xFF000000;
+		}
+		return 0;
+	}
+
+	private static int hsv(float h, float s, float v) {
+		float r = Math.abs(h * 6 - 3) - 1, g = 2 - Math.abs(h * 6 - 2), b = 2 - Math.abs(h * 6 - 4);
+		r = v * (1 - s + s * Math.clamp(r, 0, 1));
+		g = v * (1 - s + s * Math.clamp(g, 0, 1));
+		b = v * (1 - s + s * Math.clamp(b, 0, 1));
+		return 0xFF000000 | Math.round(r * 255) << 16 | Math.round(g * 255) << 8 | Math.round(b * 255);
+	}
+
+	private static int mix(int a, int b, float t) {
+		int r = Math.round(((a >> 16) & 255) * (1 - t) + ((b >> 16) & 255) * t);
+		int g = Math.round(((a >> 8) & 255) * (1 - t) + ((b >> 8) & 255) * t);
+		int bl = Math.round((a & 255) * (1 - t) + (b & 255) * t);
+		return 0xFF000000 | r << 16 | g << 8 | bl;
 	}
 
 	/**
@@ -95,11 +174,11 @@ public class GlassPlayersModule extends Module {
 		if (mask == null) return;
 		PostChain effect = PostFx.chain(EFFECT, Set.of(PostChain.MAIN_TARGET_ID, MASK));
 		if (effect == null) return;
-		int c = color.get();
+		int c = current();
 		float time = (float) (((System.nanoTime() - STARTED) / 1e9) % 3600);
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			PostFx.uniforms(effect, "GlassConfig", Std140Builder.onStack(stack, 32)
-				.putVec4(((c >> 16) & 0xFF) / 255f, ((c >> 8) & 0xFF) / 255f, (c & 0xFF) / 255f, 1)
+				.putVec4(((c >> 16) & 0xFF) / 255f, ((c >> 8) & 0xFF) / 255f, (c & 0xFF) / 255f, perPlayer() ? 0 : 1)
 				.putVec4(tint.getFloat(), edges.getFloat(), glow.getFloat(), time)
 				.get());
 		}
