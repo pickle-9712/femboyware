@@ -23,6 +23,7 @@ public class TriggerBotModule extends Module {
 	private final NumberSetting minDelay = add(new NumberSetting("Min Delay", "Fewest ticks to wait once something is under the crosshair", 0, 0, 10, 1));
 	private final NumberSetting maxDelay = add(new NumberSetting("Max Delay", "Most ticks to wait once something is under the crosshair", 2, 0, 10, 1));
 	private final BoolSetting critsOnly = add(new BoolSetting("Crits Only", "While you're in the air, only hit on the way down", true));
+	private final BoolSetting requireWeapon = add(new BoolSetting("Require Weapon", "Only hit while you're holding a sword, axe, mace or trident, so it doesn't go off on someone you're just looking at", true));
 	private final BoolSetting notWhileUsing = add(new BoolSetting("Not While Using", "Don't hit while eating, drinking or blocking", true));
 
 	private final Random random = new Random();
@@ -41,6 +42,10 @@ public class TriggerBotModule extends Module {
 	@Override
 	public void onTick() {
 		if (Mc.screen() != null || (notWhileUsing.get() && mc.player.isUsingItem())) return;
+		if (requireWeapon.get() && !holdingWeapon()) {
+			seen = null;
+			return;
+		}
 		Entity target = mc.hitResult instanceof EntityHitResult hit ? hit.getEntity() : null;
 		if (!valid(target)) {
 			seen = null;
@@ -60,6 +65,12 @@ public class TriggerBotModule extends Module {
 		if (critsOnly.get() && !mc.player.onGround() && !mc.player.isInWater() && !mc.player.onClimbable() && mc.player.getDeltaMovement().y > -0.08) return;
 		mc.gameMode.attack(mc.player, target);
 		mc.player.swing(InteractionHand.MAIN_HAND);
+	}
+
+	private boolean holdingWeapon() {
+		var stack = mc.player.getMainHandItem();
+		return stack.is(net.minecraft.tags.ItemTags.SWORDS) || stack.is(net.minecraft.tags.ItemTags.AXES)
+			|| stack.is(net.minecraft.world.item.Items.MACE) || stack.is(net.minecraft.world.item.Items.TRIDENT);
 	}
 
 	private boolean valid(Entity entity) {
