@@ -6,6 +6,7 @@
 	"client": [
 		"MouseHandlerAccessor",
 		"GlassSkinModelMixin",
+		"PictureInPictureGlassMixin",
 		"RenderTypeAccessor",
 		"RenderSetupAccessor",
 		"TextureBindingAccessor",

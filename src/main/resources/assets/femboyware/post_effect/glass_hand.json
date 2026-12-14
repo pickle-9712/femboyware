@@ -7,7 +7,8 @@
             "inputs": [
                 { "sampler_name": "In", "target": "minecraft:main" },
                 { "sampler_name": "Before", "target": "femboyware:hand_before" },
-                { "sampler_name": "Depth", "target": "femboyware:hand_depth", "use_depth_buffer": true }
+                { "sampler_name": "Depth", "target": "femboyware:hand_depth", "use_depth_buffer": true },
+                { "sampler_name": "DepthBefore", "target": "femboyware:hand_depth_before" }
             ],
             "output": "swap",
             "uniforms": {

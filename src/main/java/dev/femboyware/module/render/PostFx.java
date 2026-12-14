@@ -53,7 +53,11 @@ final class PostFx {
 
 	/** Runs {@code effect} over the main framebuffer; {@code extra} are other framebuffers it reads or writes. */
 	static void run(PostChain effect, Map<Identifier, RenderTarget> extra) {
-		RenderTarget main = Mc.mainRenderTarget();
+		runOn(effect, Mc.mainRenderTarget(), extra);
+	}
+
+	/** Runs {@code effect} with {@code main} standing in for the main framebuffer. */
+	static void runOn(PostChain effect, RenderTarget main, Map<Identifier, RenderTarget> extra) {
 		FrameGraphBuilder graph = new FrameGraphBuilder();
 		Map<Identifier, ResourceHandle<RenderTarget>> handles = new HashMap<>();
 		handles.put(PostChain.MAIN_TARGET_ID, graph.importExternal("main", main));

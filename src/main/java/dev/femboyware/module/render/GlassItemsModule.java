@@ -21,20 +21,21 @@ public class GlassItemsModule extends Module {
 	private static final Identifier GLASS = Identifier.fromNamespaceAndPath("femboyware", "glass_hand");
 	private static final Identifier BEFORE = Identifier.fromNamespaceAndPath("femboyware", "hand_before");
 	private static final Identifier HAND_DEPTH = Identifier.fromNamespaceAndPath("femboyware", "hand_depth");
+	private static final Identifier DEPTH_BEFORE = Identifier.fromNamespaceAndPath("femboyware", "hand_depth_before");
 	private static final long STARTED = System.nanoTime();
-	/** 26.x clears depth to 0 (reversed), 1.21.11 to 1. */
-	//? if >=26.1 {
-	/*private static final float REVERSED_DEPTH = 1;
-	*///?} else {
-	private static final float REVERSED_DEPTH = 0;
-	//?}
 
 	private final ColorSetting color = add(new ColorSetting("Glass Tint Color", "The glass's colour (blue like the original)", 0xFF3D9BFF));
 	private final NumberSetting tint = add(new NumberSetting("Tint", "How much of the body's shading shows (lower is clearer)", 0.5, 0, 1, 0.05));
 	private final NumberSetting edges = add(new NumberSetting("Edges", "How bright the glowing edges are", 1, 0, 2, 0.05));
 	private final NumberSetting glow = add(new NumberSetting("Glow", "How far the glow spills round it", 0.6, 0, 2, 0.05));
 
+	//? if >=26.3 {
+	/*// The depth buffer the game hands the hand pass this frame
+	public static com.mojang.renderpearl.api.textures.GpuTextureView handDepthView;
+	*///?}
 	private RenderTarget before;
+	/** The hand's depth buffer just before it drew, packed into a colour. */
+	private RenderTarget depthBefore;
 	private boolean snapped;
 
 	public GlassItemsModule() {
@@ -55,42 +56,36 @@ public class GlassItemsModule extends Module {
 	public void beforeHand() {
 		snapped = false;
 		if (!isEnabled() || mc.level == null || headsetOn()) return;
-		PostChain effect = PostFx.chain(SNAP, Set.of(PostChain.MAIN_TARGET_ID, BEFORE));
+		PostChain effect = PostFx.chain(SNAP, Set.of(PostChain.MAIN_TARGET_ID, BEFORE, HAND_DEPTH, DEPTH_BEFORE));
 		if (effect == null) return;
 		before = PostFx.screenTarget(before, "femboyware hand before");
-		PostFx.run(effect, Map.of(BEFORE, before));
+		depthBefore = PostFx.screenTarget(depthBefore, "femboyware hand depth before");
+		PostFx.run(effect, Map.of(BEFORE, before, HAND_DEPTH, handDepth(), DEPTH_BEFORE, depthBefore));
 		snapped = true;
 	}
 
 	/** Once the hand is drawn: turn what changed into glass. */
 	public void afterHand() {
-		if (!snapped || !isEnabled() || before == null) return;
+		if (!snapped || !isEnabled() || before == null || depthBefore == null) return;
 		snapped = false;
-		PostChain effect = PostFx.chain(GLASS, Set.of(PostChain.MAIN_TARGET_ID, BEFORE, HAND_DEPTH));
+		PostChain effect = PostFx.chain(GLASS, Set.of(PostChain.MAIN_TARGET_ID, BEFORE, HAND_DEPTH, DEPTH_BEFORE));
 		if (effect == null) return;
 		int c = color.get();
 		float time = (float) (((System.nanoTime() - STARTED) / 1e9) % 3600);
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			PostFx.uniforms(effect, "GlassConfig", Std140Builder.onStack(stack, 32)
-				// The alpha says which way depth runs: the hand is found where depth isn't the cleared value
-				.putVec4(((c >> 16) & 0xFF) / 255f, ((c >> 8) & 0xFF) / 255f, (c & 0xFF) / 255f, REVERSED_DEPTH)
+				.putVec4(((c >> 16) & 0xFF) / 255f, ((c >> 8) & 0xFF) / 255f, (c & 0xFF) / 255f, 1)
 				.putVec4(tint.getFloat(), edges.getFloat(), glow.getFloat(), time)
 				.get());
 		}
-		PostFx.run(effect, Map.of(BEFORE, before, HAND_DEPTH, handDepth()));
+		PostFx.run(effect, Map.of(BEFORE, before, HAND_DEPTH, handDepth(), DEPTH_BEFORE, depthBefore));
 	}
 
-	/**
-	 * The depth the hand was drawn into: on 26.3, while any screen effect is on (a sky or visual
-	 * effect, spectating a mob), the hand gets a depth buffer of its own and the main one still holds
-	 * the whole world, which turned everything to glass.
-	 */
+	/** The framebuffer whose depth the hand draws into: on 26.3 it gets one of its own while any screen effect is on. */
 	private RenderTarget handDepth() {
 		//? if >=26.3 {
-		/*if (!mc.gameRenderer.getAppliedPostEffects().isEmpty()) {
-			RenderTarget hud = ((dev.femboyware.mixin.GameRendererAccessor) mc.gameRenderer).femboyware$getHud3D();
-			if (hud != null) return hud;
-		}
+		/*RenderTarget hud = ((dev.femboyware.mixin.GameRendererAccessor) mc.gameRenderer).femboyware$getHud3D();
+		if (hud != null && handDepthView != null && hud.getDepthTextureView() == handDepthView) return hud;
 		*///?}
 		return dev.femboyware.util.Mc.mainRenderTarget();
 	}

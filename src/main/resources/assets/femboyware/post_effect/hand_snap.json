@@ -6,6 +6,12 @@
             "inputs": [ { "sampler_name": "In", "target": "minecraft:main" } ],
             "uniforms": { "BlitConfig": [ { "name": "ColorModulate", "type": "vec4", "value": [ 1.0, 1.0, 1.0, 1.0 ] } ] },
             "output": "femboyware:hand_before"
+        },
+        {
+            "vertex_shader": "minecraft:core/screenquad",
+            "fragment_shader": "femboyware:post/depth_pack",
+            "inputs": [ { "sampler_name": "Depth", "target": "femboyware:hand_depth", "use_depth_buffer": true } ],
+            "output": "femboyware:hand_depth_before"
         }
     ]
 }

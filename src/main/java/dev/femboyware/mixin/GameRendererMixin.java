@@ -34,10 +34,19 @@ public class GameRendererMixin {
 	}
 
 	/** Glass Items: keep the frame just before the hand draws, so what the hand changes can become glass. */
+	//? if >=26.3 {
+	/*@Inject(method = "renderItemInHand", at = @At("HEAD"))
+	private void femboyware$glassBefore(net.minecraft.client.renderer.state.level.CameraRenderState camera, net.minecraft.client.renderer.state.level.PlayerRenderState player,
+										com.mojang.renderpearl.api.textures.GpuTextureView depth, CallbackInfo ci) {
+		dev.femboyware.module.render.GlassItemsModule.handDepthView = depth;
+		if (FemboyWare.getModules() != null) FemboyWare.getModules().get(dev.femboyware.module.render.GlassItemsModule.class).beforeHand();
+	}
+	*///?} else {
 	@Inject(method = "renderItemInHand", at = @At("HEAD"))
 	private void femboyware$glassBefore(CallbackInfo ci) {
 		if (FemboyWare.getModules() != null) FemboyWare.getModules().get(dev.femboyware.module.render.GlassItemsModule.class).beforeHand();
 	}
+	//?}
 
 	//? if >=26.1 {
 	/*@Inject(method = "renderItemInHand", at = @At("TAIL"))

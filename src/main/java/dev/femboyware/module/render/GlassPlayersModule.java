@@ -184,4 +184,33 @@ public class GlassPlayersModule extends Module {
 		}
 		PostFx.run(effect, Map.of(MASK, mask));
 	}
+
+	private static final Identifier MENU = Identifier.fromNamespaceAndPath("femboyware", "menu_glass");
+	/** Set while the main menu shows its player model this frame, so that model (and no other) turns to glass. */
+	public static boolean menuModel;
+	private static WrappedTarget menuTarget;
+
+	//? if >=26.3 {
+	/*// The main menu's player model, just drawn on its own: the same glass shader as players in
+	// game, with the menu showing through it instead of a guess at what's behind.
+	public static void glassMenuModel(com.mojang.renderpearl.api.textures.GpuTexture texture, com.mojang.renderpearl.api.textures.GpuTextureView view) {
+		if (!menuModel || texture == null || view == null) return;
+		menuModel = false;
+		GlassPlayersModule glass = active();
+		if (glass == null) return;
+		PostChain effect = PostFx.chain(MENU, Set.of(PostChain.MAIN_TARGET_ID));
+		if (effect == null) return;
+		if (menuTarget == null) menuTarget = new WrappedTarget();
+		menuTarget.wrap(texture, view);
+		int c = glass.glassColor();
+		float time = (float) (((System.nanoTime() - STARTED) / 1e9) % 3600);
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			PostFx.uniforms(effect, "GlassConfig", Std140Builder.onStack(stack, 32)
+				.putVec4(((c >> 16) & 0xFF) / 255f, ((c >> 8) & 0xFF) / 255f, (c & 0xFF) / 255f, 1)
+				.putVec4(glass.tint.getFloat(), glass.edges.getFloat(), glass.glow.getFloat(), time)
+				.get());
+		}
+		PostFx.runOn(effect, menuTarget, Map.of());
+	}
+	*///?}
 }
