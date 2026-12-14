@@ -111,6 +111,14 @@ public class StarGuiScreen extends Screen {
 	private StringSetting typingSetting;
 	private final StringBuilder nameField = new StringBuilder(), descField = new StringBuilder(), discoverSearch = new StringBuilder();
 	private int focusedField = -1;
+	/** Cursor and selection for each text box, by what it edits. */
+	private final Map<Object, TextEditor> editors = new HashMap<>();
+	/** The box being drag-selected, where its text starts and its text size. */
+	private TextEditor textDrag;
+	private float textDragX, textDragScale;
+	/** About the click being handled: the box that had focus before it, double-click, Shift. */
+	private TextEditor clickPrev;
+	private boolean clickDoubled, clickShift;
 	private Module bindingModule;
 	private KeySetting bindingKey;
 	private NumberSetting dragNumber;
@@ -614,6 +622,74 @@ public class StarGuiScreen extends Screen {
 		}
 	}
 
+	// ---------------------------------------------------------------- text boxes
+
+	private TextEditor editorFor(StringSetting setting) {
+		return editors.computeIfAbsent(setting, k -> new TextEditor(setting));
+	}
+
+	private TextEditor bufferEditor(StringBuilder buffer) {
+		return editors.computeIfAbsent(buffer, k -> new TextEditor(buffer::toString, v -> {
+			buffer.setLength(0);
+			buffer.append(v.length() > 60 ? v.substring(0, 60) : v);
+		}));
+	}
+
+	private TextEditor searchEditor() {
+		return editors.computeIfAbsent("search", k -> new TextEditor(() -> search, v -> {
+			search = v;
+			scroll = smooth = 0;
+		}));
+	}
+
+	/** The box that has focus, or null. */
+	private TextEditor activeEditor() {
+		if (typingSetting != null) return editorFor(typingSetting);
+		StringBuilder field = fieldBuffer();
+		if (field != null) return bufferEditor(field);
+		return searchFocused ? searchEditor() : null;
+	}
+
+	/** A click in a box whose text starts at {@code textX}: puts the cursor there (Shift selects to it, a double-click takes the word) and starts drag-selecting. */
+	private void textClick(TextEditor editor, float textX, float size) {
+		editor.clickAt(t -> tw(t, size, false), mouseX - (textX - editor.starScroll), clickShift && clickPrev == editor);
+		if (clickDoubled) editor.selectWord();
+		textDrag = editor;
+		textDragX = textX;
+		textDragScale = size;
+	}
+
+	/**
+	 * The text of a box you can type in, from {@code tx} to {@code right}. Focused, it's the whole
+	 * text scrolled to keep the cursor in view, with the selection and a caret; otherwise it's cut
+	 * short with dots.
+	 */
+	private void boxText(GuiGraphics context, TextEditor editor, String value, String placeholder, float tx, float right, float y1, float y2, float ty, float size, boolean focused) {
+		if (!focused) {
+			editor.starScroll = 0;
+			text(context, ellipsize(value.isEmpty() ? placeholder : value, right - tx, size, false), tx, ty, size, value.isEmpty() ? FAINT : TEXT, false);
+			return;
+		}
+		float inner = right - tx;
+		int cursor = editor.cursor(), anchor = editor.anchor();
+		float caret = tw(value.substring(0, cursor), size, false);
+		float sc = editor.starScroll;
+		if (caret - sc > inner - 1) sc = caret - inner + 1;
+		if (caret - sc < 0) sc = caret;
+		sc = Math.max(0, Math.min(sc, Math.max(0, tw(value, size, false) - inner + 1)));
+		editor.starScroll = sc;
+		float ox = tx - sc;
+		context.enableScissor((int) Math.floor(tx - 1), Math.round(y1), (int) Math.ceil(right + 1), Math.round(y2));
+		if (cursor != anchor) {
+			float a = tw(value.substring(0, Math.min(cursor, anchor)), size, false), b = tw(value.substring(0, Math.max(cursor, anchor)), size, false);
+			StarDraw.rect(context, ox + a, y1 + 3, ox + b, y2 - 3, 0, fade(accent(), 0.45f));
+		}
+		if (value.isEmpty()) text(context, placeholder, tx, ty, size, FAINT, false);
+		else text(context, value, ox, ty, size, TEXT, false);
+		if (editor.caretOn()) StarDraw.rect(context, ox + caret - 0.3f, y1 + 3.5f, ox + caret + 0.4f, y2 - 3.5f, 0, TEXT);
+		context.disableScissor();
+	}
+
 	// ---------------------------------------------------------------- window
 
 	private float starScale() {
@@ -991,11 +1067,13 @@ public class StarGuiScreen extends Screen {
 		StarDraw.outline(context, sx, cy - sh / 2, sx + sw, cy + sh / 2, sh / 2, searchFocused ? fade(accent(), 0.8f) : 0x16FFFFFF, 1);
 		icon(context, "search", sx + 10, cy, 7, MUTED);
 		String shown = search.isEmpty() ? "Search" : search;
-		boolean caret = searchFocused && (System.currentTimeMillis() / 500) % 2 == 0;
-		text(context, ellipsize(shown, sw - 34, 0.7f, false) + (caret ? "|" : ""), sx + 17, cy - 2.8f, 0.7f, search.isEmpty() ? MUTED : TEXT, false);
+		boxText(context, searchEditor(), search, shown, sx + 17, sx + sw - 18, cy - sh / 2, cy + sh / 2, cy - 2.8f, 0.7f, searchFocused);
 		StarDraw.rect(context, sx + sw - 15, cy - 5, sx + sw - 6, cy + 5, 2.5f, 0x16FFFFFF);
 		textCenter(context, "/", sx + sw - 10.5f, cy - 2.6f, 0.62f, FAINT, false);
-		hit(sx, cy - sh / 2, sx + sw, cy + sh / 2, () -> searchFocused = true);
+		hit(sx, cy - sh / 2, sx + sw, cy + sh / 2, () -> {
+			searchFocused = true;
+			textClick(searchEditor(), sx + 17, 0.7f);
+		});
 	}
 
 	private boolean selected(Object item) {
@@ -1243,8 +1321,11 @@ public class StarGuiScreen extends Screen {
 			StarDraw.outline(context, fx, y, fx + fw, y + h, h / 2, focused ? fade(accent(), 0.7f) : 0x14FFFFFF, 1);
 			icon(context, "search", fx + 9, y + h / 2, 6.5f, MUTED);
 			String shown = discoverSearch.isEmpty() ? "Search configs" : discoverSearch.toString();
-			text(context, ellipsize(shown, fw - 26, 0.68f, false) + (focused && (System.currentTimeMillis() / 500) % 2 == 0 ? "|" : ""), fx + 16, y + h / 2 - 2.8f, 0.68f, discoverSearch.isEmpty() ? MUTED : TEXT, false);
-			hit(fx, y, fx + fw, y + h, () -> focusedField = 10);
+			boxText(context, bufferEditor(discoverSearch), discoverSearch.toString(), shown, fx + 16, fx + fw - 10, y, y + h, y + h / 2 - 2.8f, 0.68f, focused);
+			hit(fx, y, fx + fw, y + h, () -> {
+				focusedField = 10;
+				textClick(bufferEditor(discoverSearch), fx + 16, 0.68f);
+			});
 			right = fx - 8;
 		}
 		// Library | Discover
@@ -1587,11 +1668,11 @@ public class StarGuiScreen extends Screen {
 		StarDraw.rect(context, x1, y, x2, y + h, 6, focused ? 0x20FFFFFF : 0x12FFFFFF);
 		StarDraw.outline(context, x1, y, x2, y + h, 6, focused ? fade(accent(), 0.8f) : 0x16FFFFFF, 1);
 		String shown = value.isEmpty() ? placeholder : value.toString();
-		boolean caret = focused && (System.currentTimeMillis() / 500) % 2 == 0;
-		text(context, ellipsize(shown, x2 - x1 - 16, 0.72f, false) + (caret ? "|" : ""), x1 + 7, y + h / 2 - 2.9f, 0.72f, value.isEmpty() ? FAINT : TEXT, false);
+		boxText(context, bufferEditor(value), value.toString(), placeholder, x1 + 7, x2 - 9, y, y + h, y + h / 2 - 2.9f, 0.72f, focused);
 		hit(x1, y, x2, y + h, () -> {
 			focusedField = index;
 			typingSetting = null;
+			textClick(bufferEditor(value), x1 + 7, 0.72f);
 		});
 	}
 
@@ -1965,17 +2046,11 @@ public class StarGuiScreen extends Screen {
 			boolean focused = typingSetting == str;
 			StarDraw.rect(context, fx, fy, x2, fy + fh, 5, focused ? 0x22FFFFFF : 0x12FFFFFF);
 			StarDraw.outline(context, fx, fy, x2, fy + fh, 5, focused ? fade(accent(), 0.8f) : 0x14FFFFFF, 1);
-			boolean caret = focused && (System.currentTimeMillis() / 500) % 2 == 0;
-			String value = str.get();
-			String shownText = value.isEmpty() && !focused ? "Empty" : value;
-			if (tw(shownText, 0.66f, false) > fw - 14) {
-				while (shownText.length() > 1 && tw("..." + shownText, 0.66f, false) > fw - 14) shownText = shownText.substring(1);
-				shownText = "..." + shownText;
-			}
-			text(context, shownText + (caret ? "|" : ""), fx + 6, fy + fh / 2 - 2.6f, 0.66f, value.isEmpty() && !focused ? FAINT : TEXT, false);
+			boxText(context, editorFor(str), str.get(), "Empty", fx + 6, x2 - 6, fy, fy + fh, fy + fh / 2 - 2.6f, 0.66f, focused);
 			hit(fx, fy, x2, fy + fh, () -> {
 				typingSetting = str;
 				focusedField = -1;
+				textClick(editorFor(str), fx + 6, 0.66f);
 			}, str::reset, null);
 		} else if (s instanceof KeySetting k) {
 			String key = bindingKey == k ? "Press a key..." : keyName(k.get());
@@ -2232,7 +2307,9 @@ public class StarGuiScreen extends Screen {
 	private static List<HudElement> hudElements() {
 		List<HudElement> elements = new ArrayList<>();
 		for (Module m : FemboyWare.getModules().getModules(Category.ELEMENTS)) {
-			if (m instanceof HudElement element && m.isEnabled() && element.width(true) > 0) elements.add(element);
+			if (m instanceof HudElement element && m.isEnabled()) {
+				for (HudElement part : element.parts()) if (part.width(true) > 0) elements.add(part);
+			}
 		}
 		return elements;
 	}
@@ -2259,6 +2336,7 @@ public class StarGuiScreen extends Screen {
 				return true;
 			}
 			if (mx >= left && mx < right && my >= top && my < bottom) {
+				if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && element.editorRightClick()) return true;
 				draggingElement = element;
 				elementOffsetX = (int) mx - left;
 				elementOffsetY = (int) my - top;
@@ -2279,6 +2357,9 @@ public class StarGuiScreen extends Screen {
 		mouseX = (float) x;
 		mouseY = (float) y;
 		boolean wasTyping = typingSetting != null || focusedField >= 0 || searchFocused;
+		clickPrev = activeEditor();
+		clickDoubled = doubled;
+		clickShift = click.hasShiftDown();
 		if (bindingModule != null || bindingKey != null) {
 			// Middle and side mouse buttons bind; left and right click cancel
 			int code = button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT ? -2 : dev.femboyware.util.KeyUtil.mouseCode(button);
@@ -2324,6 +2405,7 @@ public class StarGuiScreen extends Screen {
 		resizingElement = null;
 		draggingPanel = false;
 		winDrag = 0;
+		textDrag = null;
 		return true;
 	}
 
@@ -2335,6 +2417,11 @@ public class StarGuiScreen extends Screen {
 		}
 		mouseX = (float) ((click.x() - winX) / scale);
 		mouseY = (float) ((click.y() - winY) / scale);
+		if (textDrag != null) {
+			float size = textDragScale;
+			textDrag.dragAt(t -> tw(t, size, false), mouseX - (textDragX - textDrag.starScroll));
+			return true;
+		}
 		if (dragNumber != null || dragColor != null) updateDrag();
 		return true;
 	}
@@ -2387,8 +2474,6 @@ public class StarGuiScreen extends Screen {
 			return true;
 		}
 		if (typing()) {
-			StringBuilder field = fieldBuffer();
-			String value = typingSetting != null ? typingSetting.get() : field != null ? field.toString() : search;
 			if (key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
 				boolean enter = key != GLFW.GLFW_KEY_ESCAPE;
 				if (enter && modal == Modal.NAME) saveNamed();
@@ -2402,19 +2487,14 @@ public class StarGuiScreen extends Screen {
 				}
 				return true;
 			}
-			if (key == GLFW.GLFW_KEY_BACKSPACE && !value.isEmpty()) {
-				value = input.hasControlDown() ? "" : value.substring(0, value.length() - 1);
-				setTyped(value);
-				return true;
-			}
-			if (key == GLFW.GLFW_KEY_V && input.hasControlDown()) {
-				setTyped(value + Minecraft.getInstance().keyboardHandler.getClipboard().replaceAll("[\\r\\n\\t]+", " "));
-				return true;
-			}
 			if (key == GLFW.GLFW_KEY_TAB && modal == Modal.PUBLISH) {
 				focusedField = focusedField == 0 ? 1 : 0;
+				TextEditor next = activeEditor();
+				if (next != null) next.end();
 				return true;
 			}
+			TextEditor editor = activeEditor();
+			if (editor != null) editor.keyPressed(input);
 			return true;
 		}
 		if (key == GLFW.GLFW_KEY_ESCAPE) {
@@ -2429,6 +2509,7 @@ public class StarGuiScreen extends Screen {
 		}
 		if (key == GLFW.GLFW_KEY_SLASH && modal == Modal.NONE) {
 			searchFocused = true;
+			searchEditor().end();
 			return true;
 		}
 		// The menu's own bind closes it again (not the very press that opened it)
@@ -2448,18 +2529,6 @@ public class StarGuiScreen extends Screen {
 		};
 	}
 
-	private void setTyped(String value) {
-		if (typingSetting != null) typingSetting.set(value);
-		else if (fieldBuffer() != null) {
-			StringBuilder b = fieldBuffer();
-			b.setLength(0);
-			b.append(value.length() > 60 ? value.substring(0, 60) : value);
-		} else if (searchFocused) {
-			search = value;
-			scroll = smooth = 0;
-		}
-	}
-
 	@Override
 	public boolean charTyped(CharacterEvent input) {
 		if (closeAt != 0) return true;
@@ -2467,9 +2536,8 @@ public class StarGuiScreen extends Screen {
 		if (!input.isAllowedChatCharacter()) return true;
 		String c = input.codepointAsString();
 		if (typing()) {
-			StringBuilder field = fieldBuffer();
-			String value = typingSetting != null ? typingSetting.get() : field != null ? field.toString() : search;
-			setTyped(value + c);
+			TextEditor editor = activeEditor();
+			if (editor != null) editor.type(c);
 			return true;
 		}
 		// Typing anywhere searches
@@ -2477,6 +2545,7 @@ public class StarGuiScreen extends Screen {
 			searchFocused = true;
 			search = c;
 			scroll = smooth = 0;
+			searchEditor().end();
 		}
 		return true;
 	}

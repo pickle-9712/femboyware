@@ -17,7 +17,10 @@ final class TextEditor {
 	/** Space between the box edge and the text. */
 	private static final int PADDING = 2;
 
-	private final StringSetting setting;
+	private final java.util.function.Supplier<String> getter;
+	private final java.util.function.Consumer<String> setter;
+	/** The Starlight menu's own scroll for this box, in menu units. */
+	float starScroll;
 	private int cursor;
 	/** Other end of the selection; equal to {@link #cursor} when nothing is selected. */
 	private int anchor;
@@ -27,8 +30,57 @@ final class TextEditor {
 	private long lastActivity;
 
 	TextEditor(StringSetting setting) {
-		this.setting = setting;
-		cursor = anchor = setting.get().length();
+		this(setting::get, setting::set);
+	}
+
+	TextEditor(java.util.function.Supplier<String> getter, java.util.function.Consumer<String> setter) {
+		this.getter = getter;
+		this.setter = setter;
+		cursor = anchor = getter.get().length();
+	}
+
+	int cursor() {
+		clamp();
+		return cursor;
+	}
+
+	int anchor() {
+		clamp();
+		return anchor;
+	}
+
+	/** Puts the cursor after the last letter, nothing selected. */
+	void end() {
+		cursor = anchor = text().length();
+		lastActivity = System.currentTimeMillis();
+	}
+
+	/** Whether the caret shows this frame: solid while typing or moving, blinking once idle. */
+	boolean caretOn() {
+		long now = System.currentTimeMillis();
+		return now - lastActivity < 500 || (now / 500) % 2 == 0;
+	}
+
+	/** Puts the cursor at {@code x}, measured from where the text starts, using the caller's own text widths. */
+	void clickAt(java.util.function.ToDoubleFunction<String> width, double x, boolean extend) {
+		clamp();
+		lastActivity = System.currentTimeMillis();
+		moveTo(indexAt(width, x), extend);
+	}
+
+	void dragAt(java.util.function.ToDoubleFunction<String> width, double x) {
+		clickAt(width, x, true);
+	}
+
+	private int indexAt(java.util.function.ToDoubleFunction<String> width, double x) {
+		String text = text();
+		double before = 0;
+		for (int i = 0; i < text.length(); i++) {
+			double after = width.applyAsDouble(text.substring(0, i + 1));
+			if (x < (before + after) / 2.0) return i;
+			before = after;
+		}
+		return text.length();
 	}
 
 	// ---------------------------------------------------------------- editing
@@ -91,7 +143,7 @@ final class TextEditor {
 		String text = text();
 		int start = Math.min(cursor, anchor);
 		int end = Math.max(cursor, anchor);
-		setting.set(text.substring(0, start) + replacement + text.substring(end));
+		setter.accept(text.substring(0, start) + replacement + text.substring(end));
 		cursor = anchor = start + replacement.length();
 	}
 
@@ -201,7 +253,7 @@ final class TextEditor {
 	// ---------------------------------------------------------------- helpers
 
 	private String text() {
-		return setting.get();
+		return getter.get();
 	}
 
 	/** The setting can change elsewhere, e.g. a config load; keep the indices inside the text. */

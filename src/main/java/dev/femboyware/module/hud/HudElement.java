@@ -63,6 +63,39 @@ public abstract class HudElement extends Module {
 		return usesCustomColors() ? customBackground.get() : themed;
 	}
 
+	/**
+	 * What the HUD editor moves about: just this element, or for an element holding several
+	 * things (like Image's pictures) each of them on its own.
+	 */
+	public java.util.List<HudElement> parts() {
+		return java.util.List.of(this);
+	}
+
+	/** Right-clicked in the HUD editor; true if it did something with it. */
+	public boolean editorRightClick() {
+		return false;
+	}
+
+	/** Its place as percents of the screen's spare room, for elements that save their own parts. */
+	public double xPercent() {
+		return x.get();
+	}
+
+	public double yPercent() {
+		return y.get();
+	}
+
+	public void setPercent(double px, double py) {
+		x.set(px);
+		y.set(py);
+	}
+
+	/** Hides X and Y from its settings, for elements whose parts each have their own place. */
+	protected void hidePosition() {
+		x.visibleWhen(() -> false);
+		y.visibleWhen(() -> false);
+	}
+
 	/** Whether its corner can be dragged in the ClickGUI to resize it. */
 	public boolean resizable() {
 		return false;

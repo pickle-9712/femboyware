@@ -602,7 +602,9 @@ public class ClickGuiScreen extends Screen {
 	private static List<HudElement> hudElements() {
 		List<HudElement> elements = new ArrayList<>();
 		for (Module m : FemboyWare.getModules().getModules(Category.ELEMENTS)) {
-			if (m instanceof HudElement element && m.isEnabled() && element.width(true) > 0) elements.add(element);
+			if (m instanceof HudElement element && m.isEnabled()) {
+				for (HudElement part : element.parts()) if (part.width(true) > 0) elements.add(part);
+			}
 		}
 		return elements;
 	}
@@ -2086,6 +2088,17 @@ public class ClickGuiScreen extends Screen {
 				}
 			}
 			return true;
+		}
+		if (button == GLFW.GLFW_MOUSE_BUTTON_RIGHT && hudEditing) {
+			List<HudElement> elements = hudElements();
+			for (int i = elements.size() - 1; i >= 0; i--) {
+				HudElement element = elements.get(i);
+				int left = element.left(width, true), top = element.top(height, true);
+				if (click.x() >= left && click.x() < left + element.width(true) && click.y() >= top && click.y() < top + element.height(true)) {
+					if (element.editorRightClick()) return true;
+					break;
+				}
+			}
 		}
 		if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && hudEditing) {
 			List<HudElement> elements = hudElements();
