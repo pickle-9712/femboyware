@@ -180,5 +180,904 @@
 				"name": "femboyware:ui/car_start"
 			}
 		]
+	},
+	"keys.creamy": {
+		"sounds": [
+			{
+				"name": "femboyware:keys/creamy/corsair_lmb_down"
+			},
+			{
+				"name": "femboyware:keys/creamy/corsair_mmb_down"
+			},
+			{
+				"name": "femboyware:keys/creamy/hit"
+			},
+			{
+				"name": "femboyware:keys/creamy/hit1"
+			},
+			{
+				"name": "femboyware:keys/creamy/hit2"
+			},
+			{
+				"name": "femboyware:keys/creamy/hit3"
+			},
+			{
+				"name": "femboyware:keys/creamy/hit4_f"
+			},
+			{
+				"name": "femboyware:keys/creamy/laser"
+			},
+			{
+				"name": "femboyware:keys/creamy/ponk"
+			}
+		]
+	},
+	"keys.cherrymx_black_abs": {
+		"sounds": [
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_01"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_02"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_03"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_04"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_05"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_06"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_07"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_08"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_09"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_10"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_11"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_12"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_13"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_14"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_15"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_16"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_17"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_18"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_19"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_20"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_21"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_22"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_23"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_24"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_25"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_26"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_27"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_28"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_29"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_30"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_31"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_32"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_33"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_34"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_35"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_36"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_37"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_38"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_39"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_abs/key_40"
+			}
+		]
+	},
+	"keys.cherrymx_black_pbt": {
+		"sounds": [
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_01"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_02"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_03"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_04"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_05"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_06"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_07"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_08"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_09"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_10"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_11"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_12"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_13"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_14"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_15"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_16"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_17"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_18"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_19"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_20"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_21"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_22"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_23"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_24"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_25"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_26"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_27"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_28"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_29"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_30"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_31"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_32"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_33"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_34"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_35"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_36"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_37"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_38"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_39"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_black_pbt/key_40"
+			}
+		]
+	},
+	"keys.cherrymx_blue_abs": {
+		"sounds": [
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_01"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_02"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_03"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_04"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_05"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_06"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_07"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_08"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_09"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_10"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_11"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_12"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_13"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_14"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_15"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_16"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_17"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_18"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_19"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_20"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_21"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_22"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_23"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_24"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_25"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_26"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_27"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_28"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_29"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_30"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_31"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_32"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_33"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_34"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_35"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_36"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_37"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_38"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_39"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs/key_40"
+			}
+		]
+	},
+	"keys.cherrymx_blue_abs_2": {
+		"sounds": [
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_01"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_02"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_03"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_04"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_05"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_06"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_07"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_08"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_09"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_10"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_11"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_12"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_13"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_14"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_15"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_16"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_17"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_18"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_19"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_20"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_21"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_22"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_23"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_24"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_25"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_26"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_27"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_28"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_29"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_30"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_31"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_32"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_33"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_34"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_35"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_36"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_37"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_38"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_39"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_blue_abs_2/key_40"
+			}
+		]
+	},
+	"keys.cherrymx_brown_abs": {
+		"sounds": [
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_01"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_02"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_03"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_04"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_05"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_06"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_07"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_08"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_09"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_10"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_11"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_12"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_13"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_14"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_15"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_16"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_17"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_18"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_19"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_20"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_21"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_22"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_23"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_24"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_25"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_26"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_27"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_28"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_29"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_30"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_31"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_32"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_33"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_34"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_35"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_36"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_37"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_38"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_39"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_abs/key_40"
+			}
+		]
+	},
+	"keys.cherrymx_brown_pbt": {
+		"sounds": [
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_01"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_02"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_03"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_04"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_05"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_06"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_07"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_08"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_09"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_10"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_11"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_12"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_13"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_14"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_15"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_16"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_17"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_18"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_19"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_20"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_21"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_22"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_23"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_24"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_25"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_26"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_27"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_28"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_29"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_30"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_31"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_32"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_33"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_34"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_35"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_36"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_37"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_38"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_39"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_brown_pbt/key_40"
+			}
+		]
+	},
+	"keys.cherrymx_red_abs": {
+		"sounds": [
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_01"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_02"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_03"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_04"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_05"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_06"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_07"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_08"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_09"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_10"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_11"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_12"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_13"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_14"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_15"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_16"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_17"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_18"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_19"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_20"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_21"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_22"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_23"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_24"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_25"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_26"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_27"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_28"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_29"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_30"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_31"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_32"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_33"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_34"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_35"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_36"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_37"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_38"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_39"
+			},
+			{
+				"name": "femboyware:keys/cherrymx_red_abs/key_40"
+			}
+		]
 	}
 }
