@@ -657,12 +657,21 @@ public final class VisorController {
 	}
 
 	public boolean isPageTyping() {
-		return this.pageTyping;
+		return this.pageTyping || this.alwaysTyping();
+	}
+
+	/**
+	 * While the browser window is up, every key goes to the page: no clicking a text box first, and
+	 * Escape takes the headset off. Not over a fullscreen or VR video, whose keys control the video.
+	 */
+	private boolean alwaysTyping() {
+		return this.state == State.ON && this.app == App.BROWSER && this.capturingKey == null && this.focusedText == null
+			&& !this.cinemaTarget && !VrMode.get().active();
 	}
 
 	/** True while typed keys belong to the headset UI instead of the game. */
 	public boolean capturesKeyboard() {
-		return this.state == State.ON && (this.capturingKey != null || this.focusedText != null || this.pageTyping);
+		return this.state == State.ON && (this.capturingKey != null || this.focusedText != null || this.pageTyping || this.alwaysTyping());
 	}
 
 	/** @return true when the key event was used by the headset */
@@ -705,11 +714,12 @@ public final class VisorController {
 			return true;
 		}
 		boolean control = (event.modifiers() & GLFW.GLFW_MOD_CONTROL) != 0;
-		if (this.pageTyping) {
+		if (this.isPageTyping()) {
 			if (key == GLFW.GLFW_KEY_ESCAPE) {
+				// Escape always gets you out: it takes the headset off
 				if (action == 1) {
 					this.stopPageTyping(true);
-					VisorSounds.play(VisorSounds.CLICK, 0.5F);
+					this.remove();
 				}
 			} else if (control && key == GLFW.GLFW_KEY_V) {
 				if (action == 1) {
@@ -745,7 +755,7 @@ public final class VisorController {
 		if (!this.capturesKeyboard() || dev.femboyware.util.Mc.screen() != null) {
 			return false;
 		}
-		if (this.pageTyping) {
+		if (this.isPageTyping()) {
 			BrowserSession.get().insertText(event.codepointAsString());
 			return true;
 		}

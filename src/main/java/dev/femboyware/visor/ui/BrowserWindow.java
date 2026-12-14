@@ -461,21 +461,6 @@ public final class BrowserWindow {
 				controller.stopPageTyping(false);
 			}
 		}
-
-		float typing = this.anim.get("browser.typing", controller.isPageTyping(), 14.0F);
-		if (typing > 0.01F) {
-			String label = "Typing on the page  ·  Esc to stop";
-			float tw = f.medium.width(label, 13) + 58;
-			float tx = x + (w - tw) * 0.5F;
-			float ty = y + h - 54 + (1.0F - typing) * 10.0F;
-			c.pushAlpha(typing);
-			c.shadow(tx, ty + 3, tw, 36, 18, 14, 0x77000000);
-			c.roundRect(tx, ty, tw, 36, 18, 0xF2202226);
-			c.roundRectStroke(tx, ty, tw, 36, 18, 1.5F, Theme.alpha(Theme.accentBright(), 0.9F));
-			c.icon("keyboard", true, tx + 25, ty + 18, 19, Theme.accentBright());
-			c.textMiddle(f.medium, label, tx + 44, ty + 18, 13, Theme.TEXT);
-			c.popAlpha();
-		}
 	}
 
 	private void releasePointer(BrowserSession s) {
