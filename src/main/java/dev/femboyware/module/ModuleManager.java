@@ -551,6 +551,7 @@ public class ModuleManager {
 		register(new AutoArmorModule());
 		register(new AutoEatModule());
 		register(new AutoRespawnModule());
+		register(new dev.femboyware.module.utility.DeathRecapModule());
 		register(new AutoToolModule());
 		register(new AirPlaceModule());
 		register(new LiquidInteractModule());

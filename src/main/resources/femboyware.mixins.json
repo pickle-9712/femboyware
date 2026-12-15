@@ -6,6 +6,7 @@
 	"client": [
 		"MouseHandlerAccessor",
 		"MouseBindMixin",
+		"DeathScreenRecapMixin",
 		"GlassSkinModelMixin",
 		"PictureInPictureGlassMixin",
 		"RenderTypeAccessor",
