@@ -28,9 +28,27 @@ public class StormSkyModule extends Module {
 		super("Storm Sky", "A dark storm sky full of flowing lightning", Category.SKY);
 	}
 
-	/** After the world's drawn: paints the storm wherever the sky shows. */
-	public void apply() {
+	/** Set when the storm already went in under the world this frame (26.x), so the late pass skips. */
+	private boolean underWorld;
+
+	/** Straight after the sky, before the world (26.x): the whole screen is still sky here. */
+	public void applyUnderWorld() {
 		if (!isEnabled() || mc.level == null) return;
+		paint();
+		underWorld = true;
+	}
+
+	/** After the world's drawn: paints the storm wherever the sky shows, unless it went in under the world already. */
+	public void apply() {
+		if (underWorld) {
+			underWorld = false;
+			return;
+		}
+		if (!isEnabled() || mc.level == null) return;
+		paint();
+	}
+
+	private void paint() {
 		PostChain effect = PostFx.chain(EFFECT, Set.of(PostChain.MAIN_TARGET_ID));
 		if (effect == null) return;
 		Camera camera = Mc.camera();
