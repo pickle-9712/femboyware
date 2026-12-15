@@ -26,6 +26,8 @@ public class SkyLanternsModule extends SkyFxModule {
 	private static final class Lantern {
 		double x, y, z;
 		final float speed, phase, tint;
+		/** How much it shows: it fades out under anything built over it instead of cutting through it. */
+		float shown;
 
 		Lantern(double x, double y, double z, float speed, float phase, float tint) {
 			this.x = x;
@@ -63,11 +65,14 @@ public class SkyLanternsModule extends SkyFxModule {
 		boolean releasing = !nightOnly.get() || night() > 0.3f;
 		// The first batch fills the whole sky; after that new ones start from below
 		boolean filling = lanterns.isEmpty();
+		float s = size.getFloat();
 		while (releasing && lanterns.size() < count.getInt()) {
 			double angle = random.nextDouble() * Math.PI * 2, distance = 8 + Math.sqrt(random.nextDouble()) * (range - 8);
 			double y = cam.y + (filling ? -15 + random.nextDouble() * 110 : -20 - random.nextDouble() * 10);
-			lanterns.add(new Lantern(cam.x + Math.cos(angle) * distance, y, cam.z + Math.sin(angle) * distance,
-				0.7f + random.nextFloat() * 0.6f, random.nextFloat() * 100, random.nextFloat()));
+			double x = cam.x + Math.cos(angle) * distance, z = cam.z + Math.sin(angle) * distance;
+			// Released from open sky: above anything built or growing where it starts, never inside it
+			y = Math.max(y, topAt(x, z, s) + s);
+			lanterns.add(new Lantern(x, y, z, 0.7f + random.nextFloat() * 0.6f, random.nextFloat() * 100, random.nextFloat()));
 		}
 		if (lanterns.isEmpty()) return;
 
@@ -77,23 +82,38 @@ public class SkyLanternsModule extends SkyFxModule {
 			// A slow wander on the breeze
 			lantern.x += Math.sin(time * 0.3 + lantern.phase) * delta * 0.4;
 			lantern.z += Math.cos(time * 0.25 + lantern.phase) * delta * 0.4;
+			// Drifted over a pillar or under a roof: fade away rather than poke through it
+			boolean clear = lantern.y - s > topAt(lantern.x, lantern.z, s);
+			lantern.shown = Math.max(0, Math.min(1, lantern.shown + (clear ? delta : -delta) * 3));
 		}
 
-		float s = size.getFloat();
 		if (glow.get()) {
 			VertexConsumer light = FxRender.textured(event, FxRender.GLOW, true, false);
 			for (Lantern lantern : lanterns) {
+				if (lantern.shown <= 0) continue;
 				float flicker = 0.8f + 0.2f * (float) Math.sin(time * 9 + lantern.phase) * (float) Math.sin(time * 5.3 + lantern.phase * 2);
-				FxRender.glow(event, light, new Vec3(lantern.x, lantern.y, lantern.z), 1.8f * s, FxRender.fade(palette.at(lantern.tint), 0.6f * flicker * fadeOut(lantern, cam)));
+				FxRender.glow(event, light, new Vec3(lantern.x, lantern.y, lantern.z), 1.8f * s, FxRender.fade(palette.at(lantern.tint), 0.6f * flicker * fadeOut(lantern, cam) * lantern.shown));
 			}
 		}
 		VertexConsumer bodies = FxRender.textured(event, LANTERN, false, false);
 		for (Lantern lantern : lanterns) {
+			if (lantern.shown <= 0) continue;
 			Vec3 pos = new Vec3(lantern.x, lantern.y, lantern.z);
 			float sway = (float) Math.sin(time * 1.3 + lantern.phase) * 0.12f;
 			FxRender.billboard(event, bodies, (float) (pos.x - cam.x), (float) (pos.y - cam.y), (float) (pos.z - cam.z), 0.6f * s, sway,
-				FxRender.fade(FxRender.lighten(palette.at(lantern.tint), 0.45f), fadeOut(lantern, cam)));
+				FxRender.fade(FxRender.lighten(palette.at(lantern.tint), 0.45f), fadeOut(lantern, cam) * lantern.shown));
 		}
+	}
+
+	/** The top of whatever's built or growing under a lantern of size {@code s} at {@code x, z}, its corners included. */
+	private double topAt(double x, double z, float s) {
+		if (mc.level == null) return Double.NEGATIVE_INFINITY;
+		double r = 0.7 * s, top = Double.NEGATIVE_INFINITY;
+		for (int i = 0; i < 5; i++) {
+			double px = x + (i == 1 ? r : i == 2 ? -r : 0), pz = z + (i == 3 ? r : i == 4 ? -r : 0);
+			top = Math.max(top, mc.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, (int) Math.floor(px), (int) Math.floor(pz)));
+		}
+		return top;
 	}
 
 	/** Lanterns fade as they climb out of sight. */
