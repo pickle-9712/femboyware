@@ -313,8 +313,20 @@ public class StarGuiScreen extends Screen {
 		return (bold ? LyricFont.INTER_BOLD : LyricFont.INTER).text(s, scale, false);
 	}
 
+	private record Width(String text, float scale, boolean bold, int density) {
+	}
+
+	/** Text widths, kept: measuring builds a styled component each time, which adds up over a whole page every frame. */
+	private final Map<Width, Float> widths = new HashMap<>();
+
 	private float tw(String s, float scale, boolean bold) {
-		return font.width(inter(s, scale, bold)) * scale;
+		Width key = new Width(s, scale, bold, UiScale.density());
+		Float width = widths.get(key);
+		if (width != null) return width;
+		if (widths.size() > 8000) widths.clear();
+		width = font.width(inter(s, scale, bold)) * scale;
+		widths.put(key, width);
+		return width;
 	}
 
 	private void text(GuiGraphics context, String s, float x, float y, float scale, int color, boolean bold) {
@@ -352,9 +364,14 @@ public class StarGuiScreen extends Screen {
 
 	private String ellipsizeNow(String s, float max, float scale, boolean bold) {
 		if (tw(s, scale, bold) <= max) return s;
-		String cut = s;
-		while (!cut.isEmpty() && tw(cut + "...", scale, bold) > max) cut = cut.substring(0, cut.length() - 1);
-		return cut.trim() + "...";
+		// The longest start that fits with the dots, found by halving rather than a letter at a time
+		int lo = 0, hi = s.length() - 1;
+		while (lo < hi) {
+			int mid = (lo + hi + 1) >>> 1;
+			if (tw(s.substring(0, mid) + "...", scale, bold) <= max) lo = mid;
+			else hi = mid - 1;
+		}
+		return s.substring(0, lo).trim() + "...";
 	}
 
 	private List<String> wrap(String s, float max, float scale) {
