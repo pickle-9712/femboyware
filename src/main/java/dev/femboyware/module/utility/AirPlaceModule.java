@@ -50,7 +50,7 @@ public class AirPlaceModule extends Module {
 		target = null;
 		if (!placeable(mc.player.getMainHandItem()) && !placeable(mc.player.getOffhandItem())) return;
 		if (mc.hitResult != null && mc.hitResult.getType() != HitResult.Type.MISS) return;
-		double reach = customRange.get() ? range.get() : mc.player.blockInteractionRange();
+		double reach = customRange.get() ? dev.femboyware.module.utility.ReachModule.block(range.get()) : mc.player.blockInteractionRange();
 		HitResult hit = mc.getCameraEntity().pick(reach, 0, false);
 		if (hit instanceof BlockHitResult blockHit) target = blockHit.getBlockPos();
 	}

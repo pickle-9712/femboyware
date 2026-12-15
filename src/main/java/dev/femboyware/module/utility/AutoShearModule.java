@@ -30,7 +30,7 @@ public class AutoShearModule extends Module {
 		int slot = InventoryUtil.findHotbar(stack -> stack.is(Items.SHEARS));
 		if (slot < 0) return;
 		for (Entity entity : mc.level.entitiesForRendering()) {
-			if (!(entity instanceof Sheep sheep) || !sheep.readyForShearing() || mc.player.distanceTo(sheep) > range.get()) continue;
+			if (!(entity instanceof Sheep sheep) || !sheep.readyForShearing() || mc.player.distanceTo(sheep) > dev.femboyware.module.utility.ReachModule.entity(range.get())) continue;
 			InventoryUtil.withSlot(slot, switchMode.get(), () -> {
 				//? if >=26.1 {
 				/*mc.gameMode.interact(mc.player, sheep, new net.minecraft.world.phys.EntityHitResult(sheep), InteractionHand.MAIN_HAND);

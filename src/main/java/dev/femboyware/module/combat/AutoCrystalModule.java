@@ -413,8 +413,8 @@ public class AutoCrystalModule extends Module {
 		if (interact.is(Interact.STRICT) && !BlockUtil.isFaceExposed(ground, Direction.UP, eyes)) return null;
 		Vec3 click = Vec3.atBottomCenterOf(base);
 		double distance = eyes.distanceTo(click);
-		if (distance > placeRange.get()) return null;
-		if ((rayTrace.get() || distance > placeWallRange.get()) && !isVisible(eyes, click, ground)) return null;
+		if (distance > dev.femboyware.module.utility.ReachModule.block(placeRange.get())) return null;
+		if ((rayTrace.get() || distance > dev.femboyware.module.utility.ReachModule.block(placeWallRange.get())) && !isVisible(eyes, click, ground)) return null;
 		return new BlockHitResult(click, Direction.UP, ground, false);
 	}
 
@@ -511,7 +511,7 @@ public class AutoCrystalModule extends Module {
 		if (time == null || System.currentTimeMillis() - time > 1000) return false;
 		Vec3 eyes = cachedEyes;
 		AABB box = crystalBox(pos);
-		if (eyes.distanceTo(BlockUtil.closestPoint(box, eyes)) > breakRange.get()) return false;
+		if (eyes.distanceTo(BlockUtil.closestPoint(box, eyes)) > dev.femboyware.module.utility.ReachModule.entity(breakRange.get())) return false;
 
 		Rotation look = null;
 		if (rotate.is(RotateMode.PACKET)) {
@@ -615,9 +615,9 @@ public class AutoCrystalModule extends Module {
 	/** Within Break Range, or Break Wall Range when the crystal is behind a wall. */
 	private boolean inBreakRange(Vec3 eyes, AABB box) {
 		double distance = eyes.distanceTo(BlockUtil.closestPoint(box, eyes));
-		if (distance > breakRange.get()) return false;
+		if (distance > dev.femboyware.module.utility.ReachModule.entity(breakRange.get())) return false;
 		// Only pay for the raycast when it can change the answer
-		if (!rayTrace.get() && distance <= breakWallRange.get()) return true;
+		if (!rayTrace.get() && distance <= dev.femboyware.module.utility.ReachModule.entity(breakWallRange.get())) return true;
 		return BlockUtil.canSee(eyes, box.getCenter());
 	}
 
@@ -695,7 +695,7 @@ public class AutoCrystalModule extends Module {
 
 	private PlacePlan findPlace(List<Player> targets, BreakPlan breaking) {
 		BlockPos origin = BlockPos.containing(mc.player.getEyePosition());
-		int radius = Mth.ceil(placeRange.get());
+		int radius = Mth.ceil(dev.femboyware.module.utility.ReachModule.block(placeRange.get()));
 		PlacePlan best = null;
 
 		for (int x = -radius; x <= radius; x++) {
@@ -718,8 +718,8 @@ public class AutoCrystalModule extends Module {
 		BlockHitResult hit = getPlaceHit(base);
 		if (hit == null) return null;
 		double distance = eyes.distanceTo(hit.getLocation());
-		if (distance > placeRange.get()) return null;
-		if (distance > placeWallRange.get() && !isVisible(eyes, hit.getLocation(), base)) return null;
+		if (distance > dev.femboyware.module.utility.ReachModule.block(placeRange.get())) return null;
+		if (distance > dev.femboyware.module.utility.ReachModule.block(placeWallRange.get()) && !isVisible(eyes, hit.getLocation(), base)) return null;
 
 		Evaluation evaluation = evaluate(targets, Vec3.atBottomCenterOf(base.above()));
 		if (evaluation == null) return null;

@@ -82,7 +82,7 @@ public class SpearMaceBotModule extends Module {
 		Vec3 eyes = me.getEyePosition();
 		AABB box = target.getBoundingBox();
 		double distance = eyes.distanceTo(closest(box, eyes));
-		boolean inReach = distance <= reach.get();
+		boolean inReach = distance <= dev.femboyware.module.utility.ReachModule.entity(reach.get());
 		boolean air = !me.onGround() && !me.isInWater() && !me.onClimbable();
 
 		// In the air: mace out, and smash once we've fallen far enough

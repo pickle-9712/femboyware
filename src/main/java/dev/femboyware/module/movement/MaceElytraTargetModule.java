@@ -72,7 +72,7 @@ public class MaceElytraTargetModule extends Module {
 	@Override
 	public void onTick() {
 		if (!dropping || target == null || mc.player.isFallFlying() || mc.player.fallDistance < 1.5) return;
-		if (mc.player.getEyePosition().distanceTo(target.getBoundingBox().getCenter()) > hitRange.get()) return;
+		if (mc.player.getEyePosition().distanceTo(target.getBoundingBox().getCenter()) > dev.femboyware.module.utility.ReachModule.entity(hitRange.get())) return;
 		int slot = InventoryUtil.findHotbar(stack -> stack.is(Items.MACE));
 		if (slot < 0) return;
 		Player victim = target;

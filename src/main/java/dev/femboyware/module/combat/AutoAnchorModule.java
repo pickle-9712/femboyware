@@ -295,8 +295,8 @@ public class AutoAnchorModule extends Module {
 		Vec3 eyes = mc.player.getEyePosition();
 		Vec3 center = Vec3.atCenterOf(pos);
 		double distance = eyes.distanceTo(center);
-		if (distance > placeRange.get()) return null;
-		if ((rayTrace.get() || distance > wallRange.get()) && !isVisible(eyes, center, pos)) return null;
+		if (distance > dev.femboyware.module.utility.ReachModule.block(placeRange.get())) return null;
+		if ((rayTrace.get() || distance > dev.femboyware.module.utility.ReachModule.block(wallRange.get())) && !isVisible(eyes, center, pos)) return null;
 
 		BlockHitResult placeHit = null;
 		if (!existing) {
@@ -305,7 +305,7 @@ public class AutoAnchorModule extends Module {
 				if (predictedBoxes.getOrDefault(player, player.getBoundingBox()).intersects(new AABB(pos))) return null;
 			}
 			placeHit = BlockUtil.getPlacement(pos, interact.is(Interact.STRICT));
-			if (placeHit == null || eyes.distanceTo(placeHit.getLocation()) > placeRange.get()) return null;
+			if (placeHit == null || eyes.distanceTo(placeHit.getLocation()) > dev.femboyware.module.utility.ReachModule.block(placeRange.get())) return null;
 		}
 		BlockHitResult useHit = useHit(pos, eyes);
 		if (useHit == null) return null;

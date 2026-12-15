@@ -320,7 +320,7 @@ public class AutoMineModule extends Module {
 	}
 
 	private boolean inRange(BlockPos pos) {
-		return mc.player.getEyePosition().distanceToSqr(Vec3.atCenterOf(pos)) <= range.get() * range.get();
+		return mc.player.getEyePosition().distanceToSqr(Vec3.atCenterOf(pos)) <= dev.femboyware.module.utility.ReachModule.block(range.get()) * dev.femboyware.module.utility.ReachModule.block(range.get());
 	}
 
 	private Direction closestFace(BlockPos pos) {

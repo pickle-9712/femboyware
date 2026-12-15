@@ -120,7 +120,7 @@ public class NoClipAuraModule extends Module {
 			// With Anti Suffocate, hit from somewhere your head's in the open (and the server knows you're there)
 			Vec3 spot = antiSuffocate.get() ? hitSpot(player) : null;
 			boolean placed = spot == null || dev.femboyware.module.movement.AntiSuffocate.serverClear() && player.position().distanceTo(spot) < 0.75;
-			if (eyes.distanceTo(closest(box, eyes)) <= hitRange.get() && placed) {
+			if (eyes.distanceTo(closest(box, eyes)) <= dev.femboyware.module.utility.ReachModule.entity(hitRange.get()) && placed) {
 				attack(player);
 				phase = Phase.OUT;
 				fly(player, hideSpot());
@@ -133,7 +133,7 @@ public class NoClipAuraModule extends Module {
 			// Straight at them, stopping just inside reach
 			Vec3 centre = box.getCenter();
 			Vec3 away = flat(player.position().subtract(centre));
-			fly(player, centre.add(away.scale(Math.max(0.5, hitRange.get() - 1))).subtract(0, player.getEyeHeight() - target.getBbHeight() / 2, 0));
+			fly(player, centre.add(away.scale(Math.max(0.5, dev.femboyware.module.utility.ReachModule.entity(hitRange.get()) - 1))).subtract(0, player.getEyeHeight() - target.getBbHeight() / 2, 0));
 			return;
 		}
 		// OUT: back out of their reach, and in again once the next hit is ready
@@ -183,7 +183,7 @@ public class NoClipAuraModule extends Module {
 		AABB box = target.getBoundingBox();
 		Vec3 best = null;
 		double bestDistance = Double.MAX_VALUE;
-		double reach = hitRange.get() - 0.25;
+		double reach = dev.femboyware.module.utility.ReachModule.entity(hitRange.get()) - 0.25;
 		for (int ring = 0; ring <= 3; ring++) {
 			double radius = ring == 0 ? 0 : Math.min(reach, ring);
 			int around = ring == 0 ? 1 : 8;

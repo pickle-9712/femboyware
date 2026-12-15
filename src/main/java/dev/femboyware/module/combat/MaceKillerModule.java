@@ -39,7 +39,7 @@ public class MaceKillerModule extends Module {
 		}
 		if (hitThisFall || mc.player.fallDistance < minFall.get()) return;
 
-		Player target = TargetUtil.closestPlayer(range.get(), teamCheck.get());
+		Player target = TargetUtil.closestPlayer(dev.femboyware.module.utility.ReachModule.entity(range.get()), teamCheck.get());
 		if (target == null) return;
 		int slot = InventoryUtil.findHotbar(stack -> stack.is(Items.MACE));
 		if (slot < 0) return;

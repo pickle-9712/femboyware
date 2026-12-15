@@ -227,7 +227,7 @@ public class SpawnerProtectModule extends Module {
 			return;
 		}
 		waitTicks = 0;
-		if (mc.player.getEyePosition().distanceTo(Vec3.atCenterOf(targetBlock)) > breakRange.get()) {
+		if (mc.player.getEyePosition().distanceTo(Vec3.atCenterOf(targetBlock)) > dev.femboyware.module.utility.ReachModule.block(breakRange.get())) {
 			stopBreaking();
 			mc.options.keyUp.setDown(true);
 			return;

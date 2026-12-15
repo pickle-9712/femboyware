@@ -296,7 +296,7 @@ public class AuraModule extends Module {
 
 		float yawDelta = Mth.wrapDegrees(desired.yaw() - current.yaw());
 		float pitchDelta = desired.pitch() - current.pitch();
-		boolean inSmoothBox = rayHits(current, scaledBox(target.getBoundingBox(), smoothHbScale.get()), range.get() + aimRange.get());
+		boolean inSmoothBox = rayHits(current, scaledBox(target.getBoundingBox(), smoothHbScale.get()), dev.femboyware.module.utility.ReachModule.entity(range.get()) + aimRange.get());
 
 		yawVelocity = smoothAxis(yawDelta, yawVelocity, sample(minYawSpeed.get(), maxYawSpeed.get(), speedDistribution.get()),
 			180f, yawSmoother.get(), yawAccelerationMin.get(), yawAcceleration.get(), inSmoothBox ? yawDeceleration.get() : 0);
@@ -312,7 +312,7 @@ public class AuraModule extends Module {
 			spinRemaining -= step;
 		}
 
-		boolean onTarget = rayHits(new Rotation(yaw, pitch), target.getBoundingBox(), range.get());
+		boolean onTarget = rayHits(new Rotation(yaw, pitch), target.getBoundingBox(), dev.femboyware.module.utility.ReachModule.entity(range.get()));
 		float lower = onTarget ? pitchITMin.getFloat() : pitchMin.getFloat();
 		float upper = onTarget ? pitchITMax.getFloat() : pitchMax.getFloat();
 		pitch = Mth.clamp(pitch, Math.min(lower, upper), Math.max(lower, upper));
@@ -364,20 +364,20 @@ public class AuraModule extends Module {
 		if (!throughWalls.get() && !isVisible(target, mc.player.getEyePosition())) return;
 
 		AABB box = target.getBoundingBox();
-		if (!rayHits(FemboyWare.getRotations().getServerRotation(), box, dev.femboyware.util.Grim.reach(range.get()))) {
+		if (!rayHits(FemboyWare.getRotations().getServerRotation(), box, dev.femboyware.util.Grim.reach(dev.femboyware.module.utility.ReachModule.entity(range.get())))) {
 			if (!packetRotate.get() || dev.femboyware.util.Grim.on()) {
 				failSwing();
 				return;
 			}
 			Vec3 eyes = mc.player.getEyePosition();
-			if (eyes.distanceTo(BlockUtil.closestPoint(box, eyes)) > range.get()) {
+			if (eyes.distanceTo(BlockUtil.closestPoint(box, eyes)) > dev.femboyware.module.utility.ReachModule.entity(range.get())) {
 				failSwing();
 				return;
 			}
 			FemboyWare.getRotations().sendPacketRotation(Rotation.between(eyes, BlockUtil.closestPoint(box.deflate(0.05), eyes)));
 			// Carry on smoothing from where the server now thinks we look
 			current = FemboyWare.getRotations().getServerRotation();
-			if (!rayHits(FemboyWare.getRotations().getServerRotation(), box, dev.femboyware.util.Grim.reach(range.get()))) return;
+			if (!rayHits(FemboyWare.getRotations().getServerRotation(), box, dev.femboyware.util.Grim.reach(dev.femboyware.module.utility.ReachModule.entity(range.get())))) return;
 		}
 
 		boolean crit = mc.player.fallDistance > 0 && !mc.player.onGround();
@@ -398,7 +398,7 @@ public class AuraModule extends Module {
 	private void failSwing() {
 		if (!failSwing.get() || target == null) return;
 		Vec3 eyes = mc.player.getEyePosition();
-		if (eyes.distanceTo(BlockUtil.closestPoint(target.getBoundingBox(), eyes)) > range.get() + failRange) return;
+		if (eyes.distanceTo(BlockUtil.closestPoint(target.getBoundingBox(), eyes)) > dev.femboyware.module.utility.ReachModule.entity(range.get()) + failRange) return;
 		if (mc.hitResult != null && mc.hitResult.getType() == net.minecraft.world.phys.HitResult.Type.ENTITY) return;
 		if (clickMode.is(ClickMode.CLICKER)) clicker.take();
 		// What vanilla does on a miss: the swing resets the charge too
@@ -415,7 +415,7 @@ public class AuraModule extends Module {
 
 	private boolean inDanger() {
 		if (target == null) return false;
-		double reach = range.get();
+		double reach = dev.femboyware.module.utility.ReachModule.entity(range.get());
 		Vec3 eyes = target.getEyePosition();
 		Vec3 end = eyes.add(target.getLookAngle().scale(reach));
 		return mc.player.getBoundingBox().inflate(0.3).clip(eyes, end).isPresent();
@@ -436,7 +436,7 @@ public class AuraModule extends Module {
 		if (ticksSinceAttack < reblockTicks.getInt()) return;
 		// A hit is going out this tick anyway: blocking now would only be lowered again straight away
 		Vec3 eyes = mc.player.getEyePosition();
-		if (mc.player.getAttackStrengthScale(0.5f) >= cooldown.get() && eyes.distanceTo(BlockUtil.closestPoint(target.getBoundingBox(), eyes)) <= range.get()) return;
+		if (mc.player.getAttackStrengthScale(0.5f) >= cooldown.get() && eyes.distanceTo(BlockUtil.closestPoint(target.getBoundingBox(), eyes)) <= dev.femboyware.module.utility.ReachModule.entity(range.get())) return;
 		if (onlyInDanger.get() && !inDanger()) return;
 		if (random.nextInt(100) >= blockChance.getInt()) return;
 		if (mc.gameMode.useItem(mc.player, hand).consumesAction()) blocking = true;
@@ -454,7 +454,7 @@ public class AuraModule extends Module {
 	}
 
 	private LivingEntity findTarget() {
-		double maxRange = range.get() + aimRange.get();
+		double maxRange = dev.femboyware.module.utility.ReachModule.entity(range.get()) + aimRange.get();
 		Vec3 eyes = mc.player.getEyePosition();
 		LivingEntity best = null;
 		java.util.Comparator<LivingEntity> order = comparator(eyes);

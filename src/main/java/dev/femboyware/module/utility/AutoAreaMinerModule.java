@@ -104,7 +104,7 @@ public class AutoAreaMinerModule extends Module {
 	public void onTick() {
 		var p = mc.player;
 		Vec3 eyes = p.getEyePosition();
-		double reachSq = reach.get() * reach.get();
+		double reachSq = dev.femboyware.module.utility.ReachModule.block(reach.get()) * dev.femboyware.module.utility.ReachModule.block(reach.get());
 		// The highest layer with anything left, then the nearest block on it
 		BlockPos inReach = null, anywhere = null;
 		double nearReach = Double.MAX_VALUE, nearAny = Double.MAX_VALUE;

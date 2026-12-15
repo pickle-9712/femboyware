@@ -40,7 +40,7 @@ public class AutoDrainModule extends Module {
 			if (!fluid.isSource() || !fluid.is(FluidTags.WATER)) continue;
 			Vec3 at = Vec3.atCenterOf(pos);
 			double d = eyes.distanceToSqr(at);
-			if (d > range.get() * range.get() || d >= bestDist) continue;
+			if (d > dev.femboyware.module.utility.ReachModule.block(range.get()) * dev.femboyware.module.utility.ReachModule.block(range.get()) || d >= bestDist) continue;
 			// The bucket picks up the first water its line meets, so it has to be this one
 			BlockHitResult line = mc.level.clip(new ClipContext(eyes, at, ClipContext.Block.OUTLINE, ClipContext.Fluid.SOURCE_ONLY, mc.player));
 			if (line.getType() == HitResult.Type.BLOCK && !line.getBlockPos().equals(pos)) continue;

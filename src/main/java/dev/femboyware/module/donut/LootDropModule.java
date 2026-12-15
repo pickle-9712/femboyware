@@ -897,15 +897,15 @@ public class LootDropModule extends Module {
 	}
 
 	private double entityReach() {
-		return Math.min(range.get(), mc.player.entityInteractionRange());
+		return Math.min(dev.femboyware.module.utility.ReachModule.entity(range.get()), mc.player.entityInteractionRange());
 	}
 
 	private double mineReach() {
-		return Math.min(mineRange.get(), mc.player.blockInteractionRange());
+		return Math.min(dev.femboyware.module.utility.ReachModule.block(mineRange.get()), mc.player.blockInteractionRange());
 	}
 
 	private double chestReach() {
-		return Math.min(chestRange.get(), mc.player.blockInteractionRange());
+		return Math.min(dev.femboyware.module.utility.ReachModule.block(chestRange.get()), mc.player.blockInteractionRange());
 	}
 
 	// ---------------------------------------------------------------- inventory

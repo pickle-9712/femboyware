@@ -54,7 +54,7 @@ public class NukerModule extends Module {
 		Vec3 eyes = mc.player.getEyePosition();
 		for (BlockPos pos : BlockPos.betweenClosed(feet.offset(-r, mode.is(Mode.FLATTEN) ? 0 : -r, -r), feet.offset(r, r, r))) {
 			double distance = eyes.distanceToSqr(Vec3.atCenterOf(pos));
-			if (distance > range.get() * range.get() || !isMineable(pos)) continue;
+			if (distance > dev.femboyware.module.utility.ReachModule.block(range.get()) * dev.femboyware.module.utility.ReachModule.block(range.get()) || !isMineable(pos)) continue;
 			BlockState state = mc.level.getBlockState(pos);
 			// Blocks that break in one hit can be cleared several per tick
 			if (state.getDestroyProgress(mc.player, mc.level, pos) >= 1f && instant < instantPerTick.getInt()) {

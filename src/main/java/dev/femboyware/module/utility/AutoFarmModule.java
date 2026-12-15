@@ -45,7 +45,7 @@ public class AutoFarmModule extends Module {
 		int r = (int) Math.ceil(range.get());
 		BlockPos feet = mc.player.blockPosition();
 		for (BlockPos pos : BlockPos.betweenClosed(feet.offset(-r, -2, -r), feet.offset(r, 2, r))) {
-			if (eyes.distanceToSqr(Vec3.atCenterOf(pos)) > range.get() * range.get()) continue;
+			if (eyes.distanceToSqr(Vec3.atCenterOf(pos)) > dev.femboyware.module.utility.ReachModule.block(range.get()) * dev.femboyware.module.utility.ReachModule.block(range.get())) continue;
 			BlockState state = mc.level.getBlockState(pos);
 			if (ripe(state)) {
 				PlaceUtil.lookAt(Vec3.atCenterOf(pos));

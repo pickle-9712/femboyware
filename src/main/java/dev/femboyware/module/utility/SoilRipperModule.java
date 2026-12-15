@@ -43,7 +43,7 @@ public class SoilRipperModule extends Module {
 		BlockPos feet = mc.player.blockPosition();
 		Vec3 eyes = mc.player.getEyePosition();
 		for (BlockPos pos : BlockPos.betweenClosed(feet.offset(-r, -2, -r), feet.offset(r, 1, r))) {
-			if (eyes.distanceToSqr(Vec3.atCenterOf(pos)) > range.get() * range.get()) continue;
+			if (eyes.distanceToSqr(Vec3.atCenterOf(pos)) > dev.femboyware.module.utility.ReachModule.block(range.get()) * dev.femboyware.module.utility.ReachModule.block(range.get())) continue;
 			if (!mc.level.getBlockState(pos.above()).isAir()) continue;
 			BlockState state = mc.level.getBlockState(pos);
 			Predicate<ItemStack> tool;
