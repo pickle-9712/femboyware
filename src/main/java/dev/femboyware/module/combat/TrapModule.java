@@ -73,6 +73,7 @@ public class TrapModule extends Module {
 	private final BoolSetting anyBlock = add(new BoolSetting("Any Block", "Use any solid block when out of obsidian (the toughest one you have)", true));
 	private final BoolSetting feet = add(new BoolSetting("Feet", "Place the ring around the target's feet", true));
 	private final BoolSetting roof = add(new BoolSetting("Roof", "Place a block above the target's head", true));
+	private final BoolSetting crawlTrap = add(new BoolSetting("Crawl Trap", "When they're crawling or swimming (only 0.6 blocks tall), the block goes right on top of them instead of a roof two up, so they can't stand back up and stay stuck crawling", true));
 	private final BoolSetting backFirst = add(new BoolSetting("Back First", "Wall them in from behind before anything else", true));
 	private final BoolSetting knockback = add(new BoolSetting("Knockback Hit", "After the back wall, a sprint hit with your best knockback weapon pins them against it", true));
 	private final BoolSetting webFirst = add(new BoolSetting("Web First", "Web them before anything else: a cobweb at their feet, then on the side they're nearest to getting out of, then the walls go up round them", true));
@@ -512,7 +513,15 @@ public class TrapModule extends Module {
 				hitAt = null;
 			}
 		}
-		positions = withRoofSupport(trapPositions(box, box.minY, feet.get(), roof.get()));
+		if (crawling()) {
+			// They're 0.6 tall: the feet and head rings, then a lid right over them on top of the head ring
+			Set<BlockPos> crawl = trapPositions(box, box.minY, feet.get(), false);
+			int y = Mth.floor(box.minY + 0.2);
+			for (int x = Mth.floor(box.minX); x <= Mth.floor(box.maxX - 1e-4); x++) {
+				for (int z = Mth.floor(box.minZ); z <= Mth.floor(box.maxZ - 1e-4); z++) crawl.add(new BlockPos(x, y + 1, z));
+			}
+			positions = crawl;
+		} else positions = withRoofSupport(trapPositions(box, box.minY, feet.get(), roof.get()));
 		boolean fighting = fighting();
 		positions = withCrystalGap(positions);
 		if (crystalBase == null && fighting && hitGap.get()) positions = withHitGap(positions);
@@ -779,6 +788,11 @@ public class TrapModule extends Module {
 		if (legitFighting()) return legitTarget() != null && mc.player.distanceTo(target) < 3.6;
 		// Aura's own target goes quiet while Trap has the turn, so go by Trap's
 		return mc.player.distanceTo(target) < 3.6;
+	}
+
+	/** Crawl Trap: they're crawling, or swimming, low enough that a block one up keeps them there. */
+	private boolean crawling() {
+		return crawlTrap.get() && target.getBbHeight() < 1 && (target.onGround() || target.isInWater() || target.isVisuallyCrawling());
 	}
 
 	/**
