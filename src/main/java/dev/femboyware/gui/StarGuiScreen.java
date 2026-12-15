@@ -1264,6 +1264,12 @@ public class StarGuiScreen extends Screen {
 			float px = cx + (float) Math.cos(a) * 54, py = cy + (float) Math.sin(a) * 12 + 4;
 			if (Math.sin(a) < 0) StarDraw.circle(context, px, py, 0.5f, 0x40FFFFFF);
 		}
+		// The moon: on the far side of its orbit it goes behind the avatar, smaller and dimmer
+		double moon = t * 0.6;
+		float moonX = cx + (float) Math.cos(moon) * 54, moonY = cy + (float) Math.sin(moon) * 12 + 4;
+		float near = 0.5f + 0.5f * (float) Math.sin(moon);
+		float moonR = 1.5f + near, moonA = 0.55f + 0.45f * near;
+		if (Math.sin(moon) < 0) StarDraw.circle(context, moonX, moonY, moonR, fade(0xFFFFFFFF, moonA));
 		StarDraw.gradient(context, cx - 40, cy - 40, cx + 40, cy + 40, 40, accentLeft(), accentRight());
 		String letter = name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(Locale.ROOT);
 		textCenter(context, letter, cx, cy - 15, 4f, onAccent(), true);
@@ -1272,8 +1278,7 @@ public class StarGuiScreen extends Screen {
 			float px = cx + (float) Math.cos(a) * 54, py = cy + (float) Math.sin(a) * 12 + 4;
 			if (Math.sin(a) >= 0) StarDraw.circle(context, px, py, 0.5f, 0x60FFFFFF);
 		}
-		double moon = t * 0.6;
-		StarDraw.circle(context, cx + (float) Math.cos(moon) * 54, cy + (float) Math.sin(moon) * 12 + 4, 2, 0xFFFFFFFF);
+		if (Math.sin(moon) >= 0) StarDraw.circle(context, moonX, moonY, moonR, fade(0xFFFFFFFF, moonA));
 		textCenter(context, name, cx, y + 136, 1.15f, TEXT, true);
 		String userTag = dev.femboyware.module.theme.BrandingModule.name() + " user";
 		float tagW = tw(userTag, 0.66f, false) + 10;
