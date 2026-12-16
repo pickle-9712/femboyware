@@ -35,5 +35,6 @@ public class ClientConnectionMixin {
 	private void femboyware$onSend(Packet<?> packet, ChannelFutureListener listener, boolean flush, CallbackInfo ci) {
 		if (FemboyWare.getModules() == null) return;
 		if (FemboyWare.getModules().onPacketSend(new PacketEvent(packet))) ci.cancel();
+		else dev.femboyware.util.TickSplit.beforeSend((Connection) (Object) this, packet);
 	}
 }

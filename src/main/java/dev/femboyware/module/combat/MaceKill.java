@@ -259,6 +259,8 @@ public class MaceKill {
 		pending = null;
 		stopFollowUps();
 		bounceTicks = bounces = flagTicks = 0;
+		// ticks only counts while on, so a fake fall from before turning off would block the first hit after
+		lastFakeTick = ticks - 100;
 		previousSlot = -1;
 		flyState = FlyState.IDLE;
 		flyWait = 0;
