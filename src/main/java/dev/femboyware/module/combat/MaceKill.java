@@ -60,7 +60,6 @@ public class MaceKill {
 	public enum Timing { SAME_TICK, NEXT_TICKS }
 	private final EnumSetting<Timing> totemTiming;
 	private final BoolSetting autoHeight;
-	private final NumberSetting maxHeight;
 	private final NumberSetting heightIncrease;
 	/** A follow-up has to get this much past their defences: the totem leaves 1 health and 8 absorption, plus 1 to spare. */
 	private static final double TOTEM_HEALTH = 10;
@@ -130,18 +129,17 @@ public class MaceKill {
 		startRange = standalone ? null : num(add, "Start Range", "Take off when the target is this close (flat distance)", 3.5, 1, 8, 0.1, flyOn);
 		flyDelay = standalone ? null : num(add, "Fly Delay", "Ticks on the ground after landing before flying up again", 2, 0, 40, 1, flyOn);
 		maceSwitch = bool(add, "Mace Switch", "Hit with the mace in your hotbar every time (swapped to for the hit and back after), even when no fall can be faked", true, () -> page.getAsBoolean() && enabled.getAsBoolean());
-		fallHeight = num(add, "Fall Height", "Fakes a fall from this many blocks (vanilla: up to 19 with 3 Spam Packets, 22 with 4; Paper allows far more)", 19, 1, standalone ? 30 : 169, 1, on);
+		fallHeight = num(add, "Fall Height", "Fakes a fall from this many blocks: set it to the most your server takes without rubberbanding (vanilla: up to 19 with 3 Spam Packets, 22 with 4; Paper allows far more). Bypass Totems follow-ups never go higher", 19, 1, standalone ? 30 : 169, 1, on);
 		spamPackets = num(add, "Spam Packets", "Rotation packets sent first. The server allows 5 move packets a tick and anything more makes it reject the fall, so 3 leaves room for your normal one", 3, 1, 17, 1, on);
 		ceilingCheck = bool(add, "Ceiling Check", "Lower the fall height to the free space above you so the server doesn't rubberband you", true, ours);
 		noClipRoof = bool(add, "NoClip Roof", "While NoClip (or NoClip Aura) is on, a roof doesn't cut the fall short: the fake fall goes straight up through it to the full Fall Height. Works where the server lets NoClip through blocks", true, () -> ours.getAsBoolean() && ceilingCheck.get());
 		disableWhenBlocked = bool(add, "Skip Blocking", "Don't fake the fall if the target is blocking or can't be hurt (a blocked smash leaves you with the fall damage)", true, on);
 		noBounce = bool(add, "No Bounce", "Ignore the server stopping your fall after a smash, so you don't hang in the air", true, on);
-		bypassTotems = bool(add, "Bypass Totems", "Kill them before their Auto Totem can put a new totem in: the first hit pops the totem, follow-up hits from higher up (each beating the last hit's damage cooldown) finish them right after. Needs Paper/Spigot for the high falls", false, on);
+		bypassTotems = bool(add, "Bypass Totems", "Kill them before their Auto Totem can put a new totem in: the first hit pops the totem, follow-up hits from higher up (each beating the last hit's damage cooldown) finish them right after. How much it can get through depends on Fall Height: with ~10 blocks it takes Density or a low target", false, on);
 		BooleanSupplier totems = () -> on.getAsBoolean() && bypassTotems.get();
 		attacks = num(add, "Totem Attacks", "Hits per swing with Bypass Totems (the first plus the follow-ups)", 3, 1, 3, 1, totems);
 		totemTiming = (EnumSetting<Timing>) add.apply(new EnumSetting<>("Totem Timing", "Same Tick: every follow-up goes out right after the first hit, so the server takes them before their Auto Totem's swap (vanilla rules allow only ~10 blocks past the 5th move packet in a tick, so this needs Paper/Spigot). Next Ticks: one follow-up a tick (fits vanilla's move limits, but a fast Auto Totem swaps in time)", Timing.SAME_TICK).visibleWhen(() -> totems.getAsBoolean() && !trouser()));
-		autoHeight = bool(add, "Auto Height", "Work the falls out from their health, armor and Protection: the first hit falls just far enough to pop the totem (never more than Fall Height), each follow-up just far enough to beat the last hit by the totem's 1 health and 8 absorption. Off: Fall Height, then Height Increase more each follow-up (the first hit crits and follow-ups can't, so small increases do nothing)", true, totems);
-		maxHeight = num(add, "Max Height", "Highest fall Auto Height uses for a follow-up (vanilla rules rubberband past ~22 blocks; Paper allows far more)", 120, 2, 169, 1, () -> totems.getAsBoolean() && autoHeight.get());
+		autoHeight = bool(add, "Auto Height", "Work the falls out from their health, armor and Protection, with Fall Height as the most the server takes: when a follow-up can kill through the popped totem, the first hit falls just far enough to pop it and each follow-up just far enough to beat the last hit by the totem's 1 health and 8 absorption; when none can (they're too healthy or armored for your Fall Height), one full hit. Off: Fall Height, then Height Increase more each follow-up (the first hit crits and follow-ups can't, so small increases do nothing)", true, totems);
 		heightIncrease = num(add, "Height Increase", "Blocks added to the fall for each follow-up hit", 9, 1, 100, 1, () -> totems.getAsBoolean() && !autoHeight.get());
 		swing = bool(add, "Follow-up Swing", "Swing your arm on follow-up hits", true, totems);
 		useOffset = bool(add, "Use Offset", "Nudge your position after the hits so a missed smash doesn't land you with the fall damage", true, on);
@@ -373,43 +371,64 @@ public class MaceKill {
 	}
 
 	/**
-	 * Bypass Totems: the falls for this swing. With Auto Height the first hit is lowered to the least
-	 * that pops them (never above {@code first}), and each follow-up gets the least fall that beats the
-	 * last hit by enough to get through the totem's health after their armor and Protection. The server
-	 * crits the first hit (x1.5) unless you're sprinting; follow-ups never crit and swing at a fifth,
-	 * because the first hit just reset the attack cooldown. Returns the first hit's fall.
+	 * Bypass Totems: the falls for this swing. Inside the target's damage cooldown each hit only deals
+	 * what it beats the last one by, so all the hits together deal the hardest one. The server crits
+	 * the first hit (x1.5) unless you're sprinting; follow-ups never crit and swing at a fifth (the
+	 * first hit just reset the cooldown). So with Auto Height, when a follow-up from at most
+	 * {@code first} (Fall Height, the most the server takes) can get through a popped totem, the first
+	 * hit is lowered to the least that pops it and each follow-up gets the least fall that beats the
+	 * last hit by the totem's health after their armor and Protection. When none can, it's one full
+	 * hit from {@code first}: a lowered hit plus weak follow-ups would deal less. Returns the first fall.
 	 */
 	private int planFalls(LivingEntity target, int first) {
-		int follow = bypassTotems.get() ? attacks.getInt() - 1 : 0;
-		plan = new int[follow];
+		plan = new int[0];
 		planned = 0;
+		int follow = bypassTotems.get() ? attacks.getInt() - 1 : 0;
 		if (follow == 0) return first;
 		if (!autoHeight.get()) {
+			plan = new int[follow];
 			int h = first;
 			for (int i = 0; i < follow; i++) plan[i] = h += heightIncrease.getInt();
+			return first;
+		}
+		if (!MaceDamage.totem(target)) {
+			say("no totem in their hands, so one full hit");
 			return first;
 		}
 		ItemStack mace = mc.player.getMainHandItem();
 		double swingDamage = MaceDamage.swing(mc.player, mace);
 		boolean crit = !mc.player.isSprinting() && !mc.player.isInWater() && !mc.player.onClimbable();
 		double pop = MaceDamage.fallToKill(mc.player, target, mace, crit, first);
-		if (!Double.isNaN(pop)) first = Math.min(first, Math.max(2, (int) Math.ceil(pop) + 1));
-		double last = MaceDamage.raw(swingDamage, mace, first, crit);
-		int h = first, top = Math.max(first + 1, maxHeight.getInt());
-		boolean capped = false;
+		if (Double.isNaN(pop)) {
+			say("a " + first + " block fall can't pop their totem, so one full hit");
+			return first;
+		}
+		int low = Math.min(first, Math.max(2, (int) Math.ceil(pop + 0.25)));
+		double last = MaceDamage.raw(swingDamage, mace, low, crit);
+		double popLast = last;
+		List<Integer> falls = new ArrayList<>();
+		int h = low;
 		for (int i = 0; i < follow; i++) {
 			int next = h + 1;
-			while (next < top && MaceDamage.defended(target, mace, MaceDamage.raw(swingDamage * 0.2, mace, next, false) - last) < TOTEM_HEALTH) next++;
-			if (MaceDamage.defended(target, mace, MaceDamage.raw(swingDamage * 0.2, mace, next, false) - last) < TOTEM_HEALTH) capped = true;
-			h = plan[i] = next;
-			last = Math.max(last, MaceDamage.raw(swingDamage * 0.2, mace, h, false));
+			while (next <= first && MaceDamage.defended(target, mace, MaceDamage.raw(swingDamage * 0.2, mace, next, false) - last) < TOTEM_HEALTH) next++;
+			if (next > first) break;
+			falls.add(h = next);
+			last = MaceDamage.raw(swingDamage * 0.2, mace, h, false);
 		}
+		if (falls.isEmpty()) {
+			double past = MaceDamage.defended(target, mace, MaceDamage.raw(swingDamage * 0.2, mace, first, false) - popLast) - 1;
+			say("can't kill through the totem: a follow-up from Fall Height " + first + " gets only " + String.format("%.1f", Math.max(0, past) / 2)
+				+ " of the totem's 4.5 hearts after the pop (needs a higher fall, Density, or them lower), so one full hit");
+			return first;
+		}
+		plan = new int[falls.size()];
+		for (int i = 0; i < plan.length; i++) plan[i] = falls.get(i);
 		if (debug.get()) {
-			StringBuilder falls = new StringBuilder().append(first);
-			for (int f : plan) falls.append(", ").append(f);
-			say("falls planned: " + falls + (capped ? " (Max Height " + top + " isn't enough to get through their armor)" : ""));
+			StringBuilder text = new StringBuilder().append(low);
+			for (int f : plan) text.append(", ").append(f);
+			say("falls planned: " + text);
 		}
-		return first;
+		return low;
 	}
 
 	private void say(String message) {
