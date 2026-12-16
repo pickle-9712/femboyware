@@ -262,6 +262,7 @@ public class ModuleManager {
 		register(new AutoWebModule());
 		register(new BreachSwapModule());
 		register(new CriticalsModule());
+		register(new dev.femboyware.module.combat.FakeFallMaceModule());
 		register(new HoleFillerModule());
 		register(new MaceKillerModule());
 		register(new MoreKnockbackModule());

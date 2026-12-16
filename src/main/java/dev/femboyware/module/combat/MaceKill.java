@@ -44,7 +44,7 @@ import net.minecraft.world.phys.Vec3;
 public class MaceKill {
 	private static final Minecraft mc = Minecraft.getInstance();
 
-	private final BoolSetting enabled;
+	private final BooleanSupplier enabled;
 	private final BoolSetting maceSwitch;
 	private final NumberSetting fallHeight;
 	private final NumberSetting spamPackets;
@@ -83,18 +83,34 @@ public class MaceKill {
 	private LivingEntity followTarget;
 	private int followUps;
 
+	/** Aura's Mace page: a Mace Kill switch, and Mace Mode to pick Fake Fall or Fly. */
 	public MaceKill(Function<Setting<?>, Setting<?>> add, BooleanSupplier page) {
-		enabled = bool(add, "Mace Kill", "Hit with the mace for smash damage. Mace Mode picks how the fall happens: Fake Fall fakes one with packets before each hit (port of Trouser-Streak's MaceKill by etianl), Fly really flies you up and drops you on the target", false, page);
-		mode = (EnumSetting<Mode>) add.apply(new EnumSetting<>("Mace Mode", "Fake Fall: a packet fall before each hit, you stay on the ground (movement anticheats rubberband it). Fly: really fly up and drop on the target (flying checks flag the climb)", Mode.FAKE_FALL).visibleWhen(() -> page.getAsBoolean() && enabled.get()));
+		this(add, page, false);
+	}
+
+	/**
+	 * {@code standalone}: for a module of its own. No on/off switch (the module is the switch) and
+	 * no Mace Mode: always Fake Fall.
+	 */
+	public MaceKill(Function<Setting<?>, Setting<?>> add, BooleanSupplier page, boolean standalone) {
+		if (standalone) {
+			enabled = () -> true;
+			mode = null;
+		} else {
+			BoolSetting toggle = bool(add, "Mace Kill", "Hit with the mace for smash damage. Mace Mode picks how the fall happens: Fake Fall fakes one with packets before each hit (port of Trouser-Streak's MaceKill by etianl), Fly really flies you up and drops you on the target", false, page);
+			enabled = toggle::get;
+			mode = (EnumSetting<Mode>) add.apply(new EnumSetting<>("Mace Mode", "Fake Fall: a packet fall before each hit, you stay on the ground (movement anticheats rubberband it). Fly: really fly up and drop on the target (flying checks flag the climb)", Mode.FAKE_FALL).visibleWhen(() -> page.getAsBoolean() && enabled.getAsBoolean()));
+		}
 		BooleanSupplier on = () -> page.getAsBoolean() && fakeOn();
 		BooleanSupplier flyOn = () -> page.getAsBoolean() && flyOn();
-		flyHeight = num(add, "Fly Height", "Blocks to fly up before dropping (more = harder smash; a ceiling stops it sooner)", 8, 2, 40, 1, flyOn);
-		riseSpeed = num(add, "Rise Speed", "Blocks a tick going up", 1.0, 0.2, 5, 0.1, flyOn);
-		diveSpeed = num(add, "Dive Speed", "Blocks a tick coming down (0 = just fall with gravity)", 0, 0, 5, 0.1, flyOn);
-		followSpeed = num(add, "Follow Speed", "Blocks a tick to drift towards the target while up in the air, so you come down on them", 0.3, 0, 1.5, 0.05, flyOn);
-		startRange = num(add, "Start Range", "Take off when the target is this close (flat distance)", 3.5, 1, 8, 0.1, flyOn);
-		flyDelay = num(add, "Fly Delay", "Ticks on the ground after landing before flying up again", 2, 0, 40, 1, flyOn);
-		maceSwitch = bool(add, "Mace Switch", "Hit with the mace in your hotbar every time (swapped to for the hit and back after), even when no fall can be faked", true, () -> page.getAsBoolean() && enabled.get());
+		// Fly settings only exist where Mace Mode does; flyOn() is never true without them
+		flyHeight = standalone ? null : num(add, "Fly Height", "Blocks to fly up before dropping (more = harder smash; a ceiling stops it sooner)", 8, 2, 40, 1, flyOn);
+		riseSpeed = standalone ? null : num(add, "Rise Speed", "Blocks a tick going up", 1.0, 0.2, 5, 0.1, flyOn);
+		diveSpeed = standalone ? null : num(add, "Dive Speed", "Blocks a tick coming down (0 = just fall with gravity)", 0, 0, 5, 0.1, flyOn);
+		followSpeed = standalone ? null : num(add, "Follow Speed", "Blocks a tick to drift towards the target while up in the air, so you come down on them", 0.3, 0, 1.5, 0.05, flyOn);
+		startRange = standalone ? null : num(add, "Start Range", "Take off when the target is this close (flat distance)", 3.5, 1, 8, 0.1, flyOn);
+		flyDelay = standalone ? null : num(add, "Fly Delay", "Ticks on the ground after landing before flying up again", 2, 0, 40, 1, flyOn);
+		maceSwitch = bool(add, "Mace Switch", "Hit with the mace in your hotbar every time (swapped to for the hit and back after), even when no fall can be faked", true, () -> page.getAsBoolean() && enabled.getAsBoolean());
 		fallHeight = num(add, "Fall Height", "Fakes a fall from this many blocks (vanilla: up to 19 with 3 Spam Packets, 22 with 4; Paper allows far more)", 19, 1, 169, 1, on);
 		spamPackets = num(add, "Spam Packets", "Rotation packets sent first. The server allows 5 move packets a tick and anything more makes it reject the fall, so 3 leaves room for your normal one", 3, 1, 17, 1, on);
 		ceilingCheck = bool(add, "Ceiling Check", "Lower the fall height to the free space above you so the server doesn't rubberband you", true, on);
@@ -109,7 +125,7 @@ public class MaceKill {
 		BooleanSupplier offset = () -> on.getAsBoolean() && useOffset.get();
 		offsetHorizontal = num(add, "Horizontal Offset", "Sideways nudge after the hits", 0.05, 0, 0.99, 0.01, offset);
 		offsetY = num(add, "Y Offset", "Upward nudge after the hits (keep some: it clears the fake fall if the smash missed)", 0.01, 0, 0.99, 0.01, offset);
-		debug = bool(add, "Mace Debug", "Say in chat what each hit did: the fall it faked, why it skipped one, or that the server rubberbanded it", false, () -> page.getAsBoolean() && enabled.get());
+		debug = bool(add, "Mace Debug", "Say in chat what each hit did: the fall it faked, why it skipped one, or that the server rubberbanded it", false, () -> page.getAsBoolean() && enabled.getAsBoolean());
 	}
 
 	private static NumberSetting num(Function<Setting<?>, Setting<?>> add, String name, String desc, double def, double min, double max, double step, BooleanSupplier visible) {
@@ -122,15 +138,16 @@ public class MaceKill {
 
 	/** Aura hits with the mace (either Mace Mode). */
 	public boolean isOn() {
-		return enabled.get();
+		return enabled.getAsBoolean();
 	}
 
-	private boolean fakeOn() {
-		return enabled.get() && mode.is(Mode.FAKE_FALL);
+	/** Mace Kill is on and fakes falls (not Fly). */
+	public boolean fakeOn() {
+		return enabled.getAsBoolean() && (mode == null || mode.is(Mode.FAKE_FALL));
 	}
 
 	private boolean flyOn() {
-		return enabled.get() && mode.is(Mode.FLY);
+		return mode != null && enabled.getAsBoolean() && mode.is(Mode.FLY);
 	}
 
 	/**

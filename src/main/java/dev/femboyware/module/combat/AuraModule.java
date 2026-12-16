@@ -204,6 +204,11 @@ public class AuraModule extends Module {
 		return target == null ? null : target.getName().getString();
 	}
 
+	/** The Mace page's Mace Kill is on in Fake Fall mode; Fake Fall Mace steps aside for it. */
+	public boolean fakesMaceFalls() {
+		return maceKill.fakeOn();
+	}
+
 	/** Who Aura is fighting, or null; for the Target HUD. */
 	public LivingEntity getTarget() {
 		return isEnabled() ? target : null;
