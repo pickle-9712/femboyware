@@ -49,6 +49,7 @@ public class MaceKill {
 	private final NumberSetting fallHeight;
 	private final NumberSetting spamPackets;
 	private final BoolSetting ceilingCheck;
+	private final BoolSetting noClipRoof;
 	private final BoolSetting disableWhenBlocked;
 	private final BoolSetting noBounce;
 	private final BoolSetting bypassTotems;
@@ -114,6 +115,7 @@ public class MaceKill {
 		fallHeight = num(add, "Fall Height", "Fakes a fall from this many blocks (vanilla: up to 19 with 3 Spam Packets, 22 with 4; Paper allows far more)", 19, 1, 169, 1, on);
 		spamPackets = num(add, "Spam Packets", "Rotation packets sent first. The server allows 5 move packets a tick and anything more makes it reject the fall, so 3 leaves room for your normal one", 3, 1, 17, 1, on);
 		ceilingCheck = bool(add, "Ceiling Check", "Lower the fall height to the free space above you so the server doesn't rubberband you", true, on);
+		noClipRoof = bool(add, "NoClip Roof", "While NoClip (or NoClip Aura) is on, a roof doesn't cut the fall short: the fake fall goes straight up through it to the full Fall Height. Works where the server lets NoClip through blocks", true, () -> on.getAsBoolean() && ceilingCheck.get());
 		disableWhenBlocked = bool(add, "Skip Blocking", "Don't fake the fall if the target is blocking or can't be hurt (a blocked smash leaves you with the fall damage)", true, on);
 		noBounce = bool(add, "No Bounce", "Ignore the server stopping your fall after a smash, so you don't hang in the air", true, on);
 		bypassTotems = bool(add, "Bypass Totems", "Hit again on each of the next ticks from higher up, so each hit beats the last one's damage cooldown and gets past a totem. Every tick has its own move limit: on vanilla rules keep the highest fall at 20 or less (e.g. Fall Height 2, Increase 9); Paper allows far more (e.g. 49 height, 8 spam packets, 9 increase)", false, on);
@@ -289,7 +291,7 @@ public class MaceKill {
 			return;
 		}
 		int next = height + heightIncrease.getInt();
-		if (ceilingCheck.get() && freeSpaceAbove(next) < next) {
+		if (limitedByRoof() && freeSpaceAbove(next) < next) {
 			say("follow-up skipped: no room for a " + next + " block fall above you");
 			stopFollowUps();
 			return;
@@ -380,7 +382,9 @@ public class MaceKill {
 		}
 
 		height = fallHeight.getInt();
-		if (ceilingCheck.get()) height = Math.min(height, freeSpaceAbove(height + (bypassTotems.get() ? (attacks.getInt() - 1) * heightIncrease.getInt() : 0)));
+		int roofRoom = freeSpaceAbove(height + (bypassTotems.get() ? (attacks.getInt() - 1) * heightIncrease.getInt() : 0));
+		if (limitedByRoof()) height = Math.min(height, roofRoom);
+		else if (roofRoom < height && ceilingCheck.get()) say("NoClip is on, so going through the roof " + (roofRoom + 1) + " blocks up");
 		if (height < 2) {
 			say("skipped: only " + height + " blocks of open space above you (needs 2+, the more the better). Fight under open sky");
 			return;
@@ -457,6 +461,11 @@ public class MaceKill {
 		*///?} else {
 		mc.getConnection().send(ServerboundInteractPacket.createAttackPacket(target, mc.player.isShiftKeyDown()));
 		//?}
+	}
+
+	/** Ceiling Check caps the fall at the roof, unless NoClip Roof sends it through (NoClip or NoClip Aura is clipping you). */
+	private boolean limitedByRoof() {
+		return ceilingCheck.get() && !(noClipRoof.get() && dev.femboyware.module.movement.NoClipModule.clips(mc.player));
 	}
 
 	/** Whole blocks your hitbox can rise straight up before hitting something, up to {@code max}. */
