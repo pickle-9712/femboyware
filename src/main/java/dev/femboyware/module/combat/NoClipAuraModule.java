@@ -34,6 +34,7 @@ public class NoClipAuraModule extends Module {
 	private final BoolSetting teamCheck = add(new BoolSetting("Team Check", "Leave players on your team alone", false));
 	private final BoolSetting antiSuffocate = add(new BoolSetting("Anti Suffocate", "No suffocation damage: holds your movement back from the server while your head's in a wall, and hits from a spot where your head's in the open (like the target's own hole)", true));
 	private final BoolSetting bestWeapon = add(new BoolSetting("Best Weapon", "Switches to an axe when they're holding up a shield towards you, and to a mace when you're coming down on them from above; otherwise leaves your slot alone", true));
+	private final BoolSetting preferMace = add(new BoolSetting("Prefer Mace", "Hit with a mace from your hotbar every time there's one (an axe still goes first against a raised shield), and don't wait out the attack cooldown for mace hits", true));
 	private final BreachSwap breach = new BreachSwap(s -> add(s), () -> true, true);
 
 	private Phase phase = Phase.IN;
@@ -138,7 +139,8 @@ public class NoClipAuraModule extends Module {
 		}
 		// OUT: back out of their reach, and in again once the next hit is ready
 		boolean there = fly(player, hideSpot());
-		boolean ready = !waitCooldown.get() || player.getAttackStrengthScale(0.5f) >= 0.95f;
+		// Mace hits don't wait for the cooldown
+		boolean ready = !waitCooldown.get() || macing() || player.getAttackStrengthScale(0.5f) >= 0.95f;
 		if (there && ready) phase = Phase.IN;
 	}
 
@@ -221,9 +223,15 @@ public class NoClipAuraModule extends Module {
 	 * (the smash). Only in those two cases; true when it switched to an axe, so Breach Swap doesn't
 	 * swap that hit to a mace.
 	 */
+	/** The next hit will be with a mace: you're holding one, or Prefer Mace will swap to one from the hotbar. */
+	private boolean macing() {
+		if (mc.player.getMainHandItem().is(net.minecraft.world.item.Items.MACE)) return true;
+		return preferMace.get() && dev.femboyware.util.InventoryUtil.findHotbar(stack -> stack.is(net.minecraft.world.item.Items.MACE)) >= 0;
+	}
+
 	private boolean pickWeapon(Entity target) {
-		if (!bestWeapon.get() || !flying() || mc.player == null || !(target instanceof Player player)) return false;
-		if (player.isBlocking() && TargetUtil.isFacing(player, mc.player.getEyePosition())) {
+		if (!(bestWeapon.get() || preferMace.get()) || !flying() || mc.player == null || !(target instanceof Player player)) return false;
+		if (bestWeapon.get() && player.isBlocking() && TargetUtil.isFacing(player, mc.player.getEyePosition())) {
 			if (mc.player.getMainHandItem().is(net.minecraft.tags.ItemTags.AXES)) return true;
 			int axe = dev.femboyware.util.InventoryUtil.findHotbar(stack -> stack.is(net.minecraft.tags.ItemTags.AXES));
 			if (axe >= 0) {
@@ -232,7 +240,7 @@ public class NoClipAuraModule extends Module {
 			}
 			return false;
 		}
-		if (mc.player.getY() >= player.getBoundingBox().maxY - 0.2 && !mc.player.getMainHandItem().is(net.minecraft.world.item.Items.MACE)) {
+		if ((preferMace.get() || bestWeapon.get() && mc.player.getY() >= player.getBoundingBox().maxY - 0.2) &&!mc.player.getMainHandItem().is(net.minecraft.world.item.Items.MACE)) {
 			int mace = dev.femboyware.util.InventoryUtil.findHotbar(stack -> stack.is(net.minecraft.world.item.Items.MACE));
 			if (mace >= 0) dev.femboyware.util.InventoryUtil.select(mace);
 		}
