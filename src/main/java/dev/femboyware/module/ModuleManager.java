@@ -335,6 +335,7 @@ public class ModuleManager {
 		register(new WindBurstModule());
 		register(new NoClipModule());
 		register(new NoClipAuraModule());
+		register(new dev.femboyware.module.combat.NoClipMaceModule());
 		register(new NoSlowModule());
 		register(new PhaseModule());
 		register(new ReverseStepModule());

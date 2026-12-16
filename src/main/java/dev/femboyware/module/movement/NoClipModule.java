@@ -37,11 +37,12 @@ public class NoClipModule extends Module {
 		}
 	}
 
-	/** Whether movement packets should be held while your head's in a wall right now: NoClip's or NoClip Aura's Anti Suffocate. */
+	/** Whether movement packets should be held while your head's in a wall right now: NoClip's, NoClip Aura's or NoClip Mace's Anti Suffocate. */
 	public static boolean antiSuffocating() {
 		if (FemboyWare.getModules() == null) return false;
 		NoClipModule module = FemboyWare.getModules().get(NoClipModule.class);
-		return module.isEnabled() && module.antiSuffocate.get() || FemboyWare.getModules().get(dev.femboyware.module.combat.NoClipAuraModule.class).antiSuffocating();
+		return module.isEnabled() && module.antiSuffocate.get() || FemboyWare.getModules().get(dev.femboyware.module.combat.NoClipAuraModule.class).antiSuffocating()
+			|| FemboyWare.getModules().get(dev.femboyware.module.combat.NoClipMaceModule.class).antiSuffocating();
 	}
 
 	@Override
@@ -53,13 +54,16 @@ public class NoClipModule extends Module {
 	public static boolean clips(Player player) {
 		if (FemboyWare.getModules() == null || player != mc.player) return false;
 		NoClipModule module = FemboyWare.getModules().get(NoClipModule.class);
-		return module != null && module.isEnabled() || FemboyWare.getModules().get(dev.femboyware.module.combat.NoClipAuraModule.class).flying();
+		return module != null && module.isEnabled() || FemboyWare.getModules().get(dev.femboyware.module.combat.NoClipAuraModule.class).flying()
+			|| FemboyWare.getModules().get(dev.femboyware.module.combat.NoClipMaceModule.class).flying();
 	}
 
-	/** This tick's flight: NoClip Aura's while it's flying you about, else NoClip's own keys. */
+	/** This tick's flight: NoClip Aura's or NoClip Mace's while one is flying you about, else NoClip's own keys. */
 	public static void steerFor(Player player) {
 		dev.femboyware.module.combat.NoClipAuraModule aura = FemboyWare.getModules().get(dev.femboyware.module.combat.NoClipAuraModule.class);
+		dev.femboyware.module.combat.NoClipMaceModule mace = FemboyWare.getModules().get(dev.femboyware.module.combat.NoClipMaceModule.class);
 		if (aura.flying()) aura.steer(player);
+		else if (mace.flying()) mace.steer(player);
 		else FemboyWare.getModules().get(NoClipModule.class).steer(player);
 	}
 

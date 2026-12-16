@@ -43,7 +43,8 @@ public class FakeFallMaceModule extends Module {
 
 	@Override
 	public void onPreAttack(Entity target) {
-		active = !auraHasIt();
+		// NoClip Mace's falls are real: a fake one on top would only get rubberbanded
+		active = !auraHasIt() && !FemboyWare.getModules().get(NoClipMaceModule.class).flying();
 		if (active) maceKill.onPreAttack(target);
 	}
 
