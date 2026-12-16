@@ -3,8 +3,8 @@
  * Credit to etianl for the technique: before a mace hit, spam rotation packets to raise the
  * server's move allowance, report a position high above you, report your real position again so
  * the server counts the drop as a fall, then let the attack through as a smash. Follow-up hits
- * from higher up get past totems. Rewritten as Aura's Mace page; follow-up hits are spread one per
- * tick so each stays inside the server's 5 move packets a tick. Mace Mode Fly (a real climb and drop)
+ * from higher up get past totems. Rewritten as Aura's Mace page; Bypass Totems follow-ups go out in the
+ * first hit's tick (or one per tick), with falls worked out to beat the totem. Mace Mode Fly (a real climb and drop)
  * is femboyware's own.
  * Mace Mode Trouser Streak runs the MaceKill as it is: every follow-up in the same tick, no ceiling check.
  */
@@ -17,6 +17,7 @@ import dev.femboyware.setting.NumberSetting;
 import dev.femboyware.setting.Setting;
 import dev.femboyware.util.ChatUtil;
 import dev.femboyware.util.InventoryUtil;
+import dev.femboyware.util.MaceDamage;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -31,6 +32,7 @@ import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -55,7 +57,13 @@ public class MaceKill {
 	private final BoolSetting noBounce;
 	private final BoolSetting bypassTotems;
 	private final NumberSetting attacks;
+	public enum Timing { SAME_TICK, NEXT_TICKS }
+	private final EnumSetting<Timing> totemTiming;
+	private final BoolSetting autoHeight;
+	private final NumberSetting maxHeight;
 	private final NumberSetting heightIncrease;
+	/** A follow-up has to get this much past their defences: the totem leaves 1 health and 8 absorption, plus 1 to spare. */
+	private static final double TOTEM_HEALTH = 10;
 	private final BoolSetting swing;
 	private final BoolSetting useOffset;
 	private final NumberSetting offsetHorizontal;
@@ -87,6 +95,9 @@ public class MaceKill {
 	// Bypass Totems follow-ups still to send, one per tick
 	private LivingEntity followTarget;
 	private int followUps;
+	// Bypass Totems follow-up falls for the current swing, and how many have gone out
+	private int[] plan = new int[0];
+	private int planned;
 
 	/** Aura's Mace page: a Mace Kill switch, and Mace Mode to pick Fake Fall or Fly. */
 	public MaceKill(Function<Setting<?>, Setting<?>> add, BooleanSupplier page) {
@@ -125,10 +136,13 @@ public class MaceKill {
 		noClipRoof = bool(add, "NoClip Roof", "While NoClip (or NoClip Aura) is on, a roof doesn't cut the fall short: the fake fall goes straight up through it to the full Fall Height. Works where the server lets NoClip through blocks", true, () -> ours.getAsBoolean() && ceilingCheck.get());
 		disableWhenBlocked = bool(add, "Skip Blocking", "Don't fake the fall if the target is blocking or can't be hurt (a blocked smash leaves you with the fall damage)", true, on);
 		noBounce = bool(add, "No Bounce", "Ignore the server stopping your fall after a smash, so you don't hang in the air", true, on);
-		bypassTotems = bool(add, "Bypass Totems", "Hit again on each of the next ticks from higher up, so each hit beats the last one's damage cooldown and gets past a totem. Every tick has its own move limit: on vanilla rules keep the highest fall at 20 or less (e.g. Fall Height 2, Increase 9); Paper allows far more (e.g. 49 height, 8 spam packets, 9 increase)", false, on);
+		bypassTotems = bool(add, "Bypass Totems", "Kill them before their Auto Totem can put a new totem in: the first hit pops the totem, follow-up hits from higher up (each beating the last hit's damage cooldown) finish them right after. Needs Paper/Spigot for the high falls", false, on);
 		BooleanSupplier totems = () -> on.getAsBoolean() && bypassTotems.get();
-		attacks = num(add, "Totem Attacks", "Hits per swing with Bypass Totems (the first plus one per following tick)", 3, 1, 3, 1, totems);
-		heightIncrease = num(add, "Height Increase", "Blocks added to the fall for each follow-up hit", 9, 1, 100, 1, totems);
+		attacks = num(add, "Totem Attacks", "Hits per swing with Bypass Totems (the first plus the follow-ups)", 3, 1, 3, 1, totems);
+		totemTiming = (EnumSetting<Timing>) add.apply(new EnumSetting<>("Totem Timing", "Same Tick: every follow-up goes out right after the first hit, so the server takes them before their Auto Totem's swap (vanilla rules allow only ~10 blocks past the 5th move packet in a tick, so this needs Paper/Spigot). Next Ticks: one follow-up a tick (fits vanilla's move limits, but a fast Auto Totem swaps in time)", Timing.SAME_TICK).visibleWhen(() -> totems.getAsBoolean() && !trouser()));
+		autoHeight = bool(add, "Auto Height", "Work the falls out from their health, armor and Protection: the first hit falls just far enough to pop the totem (never more than Fall Height), each follow-up just far enough to beat the last hit by the totem's 1 health and 8 absorption. Off: Fall Height, then Height Increase more each follow-up (the first hit crits and follow-ups can't, so small increases do nothing)", true, totems);
+		maxHeight = num(add, "Max Height", "Highest fall Auto Height uses for a follow-up (vanilla rules rubberband past ~22 blocks; Paper allows far more)", 120, 2, 169, 1, () -> totems.getAsBoolean() && autoHeight.get());
+		heightIncrease = num(add, "Height Increase", "Blocks added to the fall for each follow-up hit", 9, 1, 100, 1, () -> totems.getAsBoolean() && !autoHeight.get());
 		swing = bool(add, "Follow-up Swing", "Swing your arm on follow-up hits", true, totems);
 		useOffset = bool(add, "Use Offset", "Nudge your position after the hits so a missed smash doesn't land you with the fall damage", true, on);
 		BooleanSupplier offset = () -> on.getAsBoolean() && useOffset.get();
@@ -304,7 +318,11 @@ public class MaceKill {
 			stopFollowUps();
 			return;
 		}
-		int next = height + heightIncrease.getInt();
+		if (planned >= plan.length) {
+			stopFollowUps();
+			return;
+		}
+		int next = plan[planned++];
 		if (limitedByRoof() && freeSpaceAbove(next) < next) {
 			say("follow-up skipped: no room for a " + next + " block fall above you");
 			stopFollowUps();
@@ -333,6 +351,65 @@ public class MaceKill {
 		if (useOffset.get()) nudge();
 		if (slot >= 0) InventoryUtil.select(slot);
 		say("follow-up hit from a " + height + " block fall");
+	}
+
+	/**
+	 * A follow-up in the first hit's own tick, so the server takes it before their Auto Totem's swap.
+	 * No spam packets of its own: the first hit's already set this tick's move allowance.
+	 */
+	private boolean hitAgainNow(LivingEntity target) {
+		int next = plan[planned++];
+		if (!trouser() && limitedByRoof() && freeSpaceAbove(next) < next) {
+			say("follow-up skipped: no room for a " + next + " block fall above you");
+			return false;
+		}
+		height = next;
+		fakeFall(height);
+		watch(height);
+		if (swing.get()) mc.player.swing(InteractionHand.MAIN_HAND);
+		sendAttack(target);
+		say("follow-up hit from a " + height + " block fall (same tick)");
+		return true;
+	}
+
+	/**
+	 * Bypass Totems: the falls for this swing. With Auto Height the first hit is lowered to the least
+	 * that pops them (never above {@code first}), and each follow-up gets the least fall that beats the
+	 * last hit by enough to get through the totem's health after their armor and Protection. The server
+	 * crits the first hit (x1.5) unless you're sprinting; follow-ups never crit and swing at a fifth,
+	 * because the first hit just reset the attack cooldown. Returns the first hit's fall.
+	 */
+	private int planFalls(LivingEntity target, int first) {
+		int follow = bypassTotems.get() ? attacks.getInt() - 1 : 0;
+		plan = new int[follow];
+		planned = 0;
+		if (follow == 0) return first;
+		if (!autoHeight.get()) {
+			int h = first;
+			for (int i = 0; i < follow; i++) plan[i] = h += heightIncrease.getInt();
+			return first;
+		}
+		ItemStack mace = mc.player.getMainHandItem();
+		double swingDamage = MaceDamage.swing(mc.player, mace);
+		boolean crit = !mc.player.isSprinting() && !mc.player.isInWater() && !mc.player.onClimbable();
+		double pop = MaceDamage.fallToKill(mc.player, target, mace, crit, first);
+		if (!Double.isNaN(pop)) first = Math.min(first, Math.max(2, (int) Math.ceil(pop) + 1));
+		double last = MaceDamage.raw(swingDamage, mace, first, crit);
+		int h = first, top = Math.max(first + 1, maxHeight.getInt());
+		boolean capped = false;
+		for (int i = 0; i < follow; i++) {
+			int next = h + 1;
+			while (next < top && MaceDamage.defended(target, mace, MaceDamage.raw(swingDamage * 0.2, mace, next, false) - last) < TOTEM_HEALTH) next++;
+			if (MaceDamage.defended(target, mace, MaceDamage.raw(swingDamage * 0.2, mace, next, false) - last) < TOTEM_HEALTH) capped = true;
+			h = plan[i] = next;
+			last = Math.max(last, MaceDamage.raw(swingDamage * 0.2, mace, h, false));
+		}
+		if (debug.get()) {
+			StringBuilder falls = new StringBuilder().append(first);
+			for (int f : plan) falls.append(", ").append(f);
+			say("falls planned: " + falls + (capped ? " (Max Height " + top + " isn't enough to get through their armor)" : ""));
+		}
+		return first;
 	}
 
 	private void say(String message) {
@@ -397,7 +474,7 @@ public class MaceKill {
 		if (trouser()) {
 			// Trouser-Streak's MaceKill: spam, up, back down, then the hit (the game's own attack, right after this)
 			stopFollowUps();
-			height = fallHeight.getInt();
+			height = planFalls(living, fallHeight.getInt());
 			home = mc.player.position();
 			spam();
 			fakeFall(height);
@@ -407,16 +484,17 @@ public class MaceKill {
 			return;
 		}
 
-		height = fallHeight.getInt();
-		int roofRoom = freeSpaceAbove(height + (bypassTotems.get() ? (attacks.getInt() - 1) * heightIncrease.getInt() : 0));
+		if (followUps > 0) {
+			say("skipped: Bypass Totems follow-ups are still going");
+			return;
+		}
+		height = planFalls(living, fallHeight.getInt());
+		int wanted = height;
+		int roofRoom = freeSpaceAbove(plan.length > 0 ? Math.max(height, plan[plan.length - 1]) : height);
 		if (limitedByRoof()) height = Math.min(height, roofRoom);
 		else if (roofRoom < height && ceilingCheck.get()) say("NoClip is on, so going through the roof " + (roofRoom + 1) + " blocks up");
 		if (height < 2) {
 			say("skipped: only " + height + " blocks of open space above you (needs 2+, the more the better). Fight under open sky");
-			return;
-		}
-		if (followUps > 0) {
-			say("skipped: Bypass Totems follow-ups are still going");
 			return;
 		}
 		// A second fake fall in the same server tick goes over its 5 move packets limit and gets rubberbanded
@@ -432,29 +510,21 @@ public class MaceKill {
 		fakeFall(height);
 		pending = living;
 		watch(height);
-		say("faked a " + height + " block fall" + (height < fallHeight.getInt() ? " (ceiling limited it from " + fallHeight.getInt() + ")" : ""));
+		say("faked a " + height + " block fall" + (height < wanted ? " (ceiling limited it from " + wanted + ")" : ""));
 	}
 
 	public void onPostAttack(Entity target) {
 		LivingEntity living = pending;
 		pending = null;
-		if (living != null && living == target && trouser()) {
-			// Trouser-Streak's MaceKill: every Bypass Totems follow-up in this same tick, each from higher up
-			int attackCount = bypassTotems.get() ? attacks.getInt() : 1;
-			for (int i = 1; i < attackCount; i++) {
-				height += heightIncrease.getInt();
-				fakeFall(height);
-				watch(height);
-				if (swing.get()) mc.player.swing(InteractionHand.MAIN_HAND);
-				sendAttack(living);
-				say("follow-up hit from a " + height + " block fall (Trouser Streak)");
-			}
-			if (useOffset.get()) nudge();
-		} else if (living != null && living == target) {
-			// Follow-ups go out on the next ticks, while the target's damage cooldown (10 ticks) still lasts
-			if (bypassTotems.get() && attacks.getInt() > 1) {
+		if (living != null && living == target) {
+			if (trouser() || totemTiming.is(Timing.SAME_TICK)) {
+				// Every follow-up right now, before their Auto Totem's swap reaches the server
+				while (planned < plan.length && hitAgainNow(living)) {
+				}
+			} else if (plan.length > 0) {
+				// Follow-ups go out on the next ticks, while the target's damage cooldown (10 ticks) still lasts
 				followTarget = living;
-				followUps = attacks.getInt() - 1;
+				followUps = plan.length;
 			}
 			if (useOffset.get()) nudge();
 		}

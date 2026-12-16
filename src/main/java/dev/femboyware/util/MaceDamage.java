@@ -49,13 +49,23 @@ public final class MaceDamage {
 
 	/** The hit before the target's defences. */
 	public static double raw(Player attacker, ItemStack mace, double fall, boolean crit) {
-		double damage = swing(attacker, mace) + smashBonus(fall, InventoryUtil.getEnchantmentLevel(mace, Enchantments.DENSITY));
+		return raw(swing(attacker, mace), mace, fall, crit);
+	}
+
+	/** The hit before the target's defences, from a swing of {@code swing} (already scaled for attack cooldown). */
+	public static double raw(double swing, ItemStack mace, double fall, boolean crit) {
+		double damage = swing + smashBonus(fall, InventoryUtil.getEnchantmentLevel(mace, Enchantments.DENSITY));
 		return crit ? damage * 1.5 : damage;
 	}
 
 	/** What reaches the target's health (and absorption). */
 	public static double dealt(Player attacker, LivingEntity target, ItemStack mace, double fall, boolean crit) {
-		double damage = raw(attacker, mace, fall, crit);
+		return defended(target, mace, raw(attacker, mace, fall, crit));
+	}
+
+	/** What of {@code damage} (before defences) gets past the target's armor, Resistance and Protection. */
+	public static double defended(LivingEntity target, ItemStack mace, double damage) {
+		if (damage <= 0) return 0;
 		// Armor, softened by damage over toughness, cut by Breach
 		double armor = Math.max(target.getArmorValue(), worn(target, Attributes.ARMOR));
 		double toughness = Math.max(target.getAttributeValue(Attributes.ARMOR_TOUGHNESS), worn(target, Attributes.ARMOR_TOUGHNESS));
