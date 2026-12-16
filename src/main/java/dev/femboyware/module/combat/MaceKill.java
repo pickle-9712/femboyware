@@ -6,6 +6,7 @@
  * from higher up get past totems. Rewritten as Aura's Mace page; follow-up hits are spread one per
  * tick so each stays inside the server's 5 move packets a tick. Mace Mode Fly (a real climb and drop)
  * is femboyware's own.
+ * Mace Mode Trouser Streak runs the MaceKill as it is: every follow-up in the same tick, no ceiling check.
  */
 package dev.femboyware.module.combat;
 
@@ -60,8 +61,11 @@ public class MaceKill {
 	private final NumberSetting offsetHorizontal;
 	private final NumberSetting offsetY;
 	private final BoolSetting debug;
-	public enum Mode { FAKE_FALL, FLY }
+	public enum Mode { FAKE_FALL, TROUSER_STREAK, FLY }
+	/** The standalone module's modes: no Fly there. */
+	public enum FakeMode { FAKE_FALL, TROUSER_STREAK }
 	private final EnumSetting<Mode> mode;
+	private final EnumSetting<FakeMode> fakeMode;
 	private final NumberSetting flyHeight;
 	private final NumberSetting riseSpeed;
 	private final NumberSetting diveSpeed;
@@ -97,12 +101,15 @@ public class MaceKill {
 		if (standalone) {
 			enabled = () -> true;
 			mode = null;
+			fakeMode = (EnumSetting<FakeMode>) add.apply(new EnumSetting<>("Mode", "Fake Fall: femboyware's version (ceiling check, Bypass Totems follow-ups spread one per tick). Trouser Streak: Trouser-Streak's MaceKill exactly as it is (every follow-up in the same tick, no ceiling check; high falls and totem bypass are Paper/Spigot only)", FakeMode.FAKE_FALL).visibleWhen(page));
 		} else {
-			BoolSetting toggle = bool(add, "Mace Kill", "Hit with the mace for smash damage. Mace Mode picks how the fall happens: Fake Fall fakes one with packets before each hit (port of Trouser-Streak's MaceKill by etianl), Fly really flies you up and drops you on the target", false, page);
+			BoolSetting toggle = bool(add, "Mace Kill", "Hit with the mace for smash damage. Mace Mode picks how the fall happens: Fake Fall fakes one with packets before each hit (port of Trouser-Streak's MaceKill by etianl), Trouser Streak runs that MaceKill exactly as it is, Fly really flies you up and drops you on the target", false, page);
 			enabled = toggle::get;
-			mode = (EnumSetting<Mode>) add.apply(new EnumSetting<>("Mace Mode", "Fake Fall: a packet fall before each hit, you stay on the ground (movement anticheats rubberband it). Fly: really fly up and drop on the target (flying checks flag the climb)", Mode.FAKE_FALL).visibleWhen(() -> page.getAsBoolean() && enabled.getAsBoolean()));
+			fakeMode = null;
+			mode = (EnumSetting<Mode>) add.apply(new EnumSetting<>("Mace Mode", "Fake Fall: a packet fall before each hit, you stay on the ground (movement anticheats rubberband it). Trouser Streak: Trouser-Streak's MaceKill exactly as it is (every follow-up in the same tick, no ceiling check; high falls and totem bypass are Paper/Spigot only). Fly: really fly up and drop on the target (flying checks flag the climb)", Mode.FAKE_FALL).visibleWhen(() -> page.getAsBoolean() && enabled.getAsBoolean()));
 		}
 		BooleanSupplier on = () -> page.getAsBoolean() && fakeOn();
+		BooleanSupplier ours = () -> on.getAsBoolean() && !trouser();
 		BooleanSupplier flyOn = () -> page.getAsBoolean() && flyOn();
 		// Fly settings only exist where Mace Mode does; flyOn() is never true without them
 		flyHeight = standalone ? null : num(add, "Fly Height", "Blocks to fly up before dropping (more = harder smash; a ceiling stops it sooner)", 8, 2, 40, 1, flyOn);
@@ -114,8 +121,8 @@ public class MaceKill {
 		maceSwitch = bool(add, "Mace Switch", "Hit with the mace in your hotbar every time (swapped to for the hit and back after), even when no fall can be faked", true, () -> page.getAsBoolean() && enabled.getAsBoolean());
 		fallHeight = num(add, "Fall Height", "Fakes a fall from this many blocks (vanilla: up to 19 with 3 Spam Packets, 22 with 4; Paper allows far more)", 19, 1, standalone ? 30 : 169, 1, on);
 		spamPackets = num(add, "Spam Packets", "Rotation packets sent first. The server allows 5 move packets a tick and anything more makes it reject the fall, so 3 leaves room for your normal one", 3, 1, 17, 1, on);
-		ceilingCheck = bool(add, "Ceiling Check", "Lower the fall height to the free space above you so the server doesn't rubberband you", true, on);
-		noClipRoof = bool(add, "NoClip Roof", "While NoClip (or NoClip Aura) is on, a roof doesn't cut the fall short: the fake fall goes straight up through it to the full Fall Height. Works where the server lets NoClip through blocks", true, () -> on.getAsBoolean() && ceilingCheck.get());
+		ceilingCheck = bool(add, "Ceiling Check", "Lower the fall height to the free space above you so the server doesn't rubberband you", true, ours);
+		noClipRoof = bool(add, "NoClip Roof", "While NoClip (or NoClip Aura) is on, a roof doesn't cut the fall short: the fake fall goes straight up through it to the full Fall Height. Works where the server lets NoClip through blocks", true, () -> ours.getAsBoolean() && ceilingCheck.get());
 		disableWhenBlocked = bool(add, "Skip Blocking", "Don't fake the fall if the target is blocking or can't be hurt (a blocked smash leaves you with the fall damage)", true, on);
 		noBounce = bool(add, "No Bounce", "Ignore the server stopping your fall after a smash, so you don't hang in the air", true, on);
 		bypassTotems = bool(add, "Bypass Totems", "Hit again on each of the next ticks from higher up, so each hit beats the last one's damage cooldown and gets past a totem. Every tick has its own move limit: on vanilla rules keep the highest fall at 20 or less (e.g. Fall Height 2, Increase 9); Paper allows far more (e.g. 49 height, 8 spam packets, 9 increase)", false, on);
@@ -143,9 +150,14 @@ public class MaceKill {
 		return enabled.getAsBoolean();
 	}
 
-	/** Mace Kill is on and fakes falls (not Fly). */
+	/** Mace Kill is on and fakes falls (Fake Fall or Trouser Streak, not Fly). */
 	public boolean fakeOn() {
-		return enabled.getAsBoolean() && (mode == null || mode.is(Mode.FAKE_FALL));
+		return enabled.getAsBoolean() && (mode == null || !mode.is(Mode.FLY));
+	}
+
+	/** Trouser Streak mode: Trouser-Streak's MaceKill as it is, every hit of a swing in one tick. */
+	private boolean trouser() {
+		return mode != null ? mode.is(Mode.TROUSER_STREAK) : fakeMode.is(FakeMode.TROUSER_STREAK);
 	}
 
 	private boolean flyOn() {
@@ -380,6 +392,18 @@ public class MaceKill {
 			say("skipped: target is blocking or can't be hurt");
 			return;
 		}
+		if (trouser()) {
+			// Trouser-Streak's MaceKill: spam, up, back down, then the hit (the game's own attack, right after this)
+			stopFollowUps();
+			height = fallHeight.getInt();
+			home = mc.player.position();
+			spam();
+			fakeFall(height);
+			pending = living;
+			watch(height);
+			say("faked a " + height + " block fall (Trouser Streak)");
+			return;
+		}
 
 		height = fallHeight.getInt();
 		int roofRoom = freeSpaceAbove(height + (bypassTotems.get() ? (attacks.getInt() - 1) * heightIncrease.getInt() : 0));
@@ -412,7 +436,19 @@ public class MaceKill {
 	public void onPostAttack(Entity target) {
 		LivingEntity living = pending;
 		pending = null;
-		if (living != null && living == target) {
+		if (living != null && living == target && trouser()) {
+			// Trouser-Streak's MaceKill: every Bypass Totems follow-up in this same tick, each from higher up
+			int attackCount = bypassTotems.get() ? attacks.getInt() : 1;
+			for (int i = 1; i < attackCount; i++) {
+				height += heightIncrease.getInt();
+				fakeFall(height);
+				watch(height);
+				if (swing.get()) mc.player.swing(InteractionHand.MAIN_HAND);
+				sendAttack(living);
+				say("follow-up hit from a " + height + " block fall (Trouser Streak)");
+			}
+			if (useOffset.get()) nudge();
+		} else if (living != null && living == target) {
 			// Follow-ups go out on the next ticks, while the target's damage cooldown (10 ticks) still lasts
 			if (bypassTotems.get() && attacks.getInt() > 1) {
 				followTarget = living;
