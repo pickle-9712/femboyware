@@ -33,7 +33,7 @@ public final class LaptopProp {
 	private static Level level;
 	/** How much bigger than a real laptop it's drawn, from the Phone module's Laptop Size. */
 	private static float scale = 3;
-	/** Put down on the Support Desk's desk ({@code .ledger place}) rather than on a block. */
+	/** Put down on the Support Desk's desk ({@code .laptop place}) rather than on a block. */
 	private static boolean onDesk;
 	/** The desk's middle on the floor, and its height. */
 	private static Vec3 deskAt;
@@ -73,7 +73,7 @@ public final class LaptopProp {
 	private static final float SCREEN_X = HALF_W - 0.012f, SCREEN_LOW = 0.012f, SCREEN_HIGH = LID - 0.014f;
 
 	/**
-	 * {@code .ledger place}: the Support Desk emote's desk, on the floor in front of you and square to
+	 * {@code .laptop place}: the Support Desk emote's desk, on the floor in front of you and square to
 	 * the world, with the laptop open on it facing you.
 	 */
 	static String placeDesk() {

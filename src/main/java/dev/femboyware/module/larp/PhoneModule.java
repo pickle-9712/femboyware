@@ -130,7 +130,7 @@ public class PhoneModule extends Module {
 
 	private final KeySetting openKey = add(new KeySetting("Open Key", "Opens the phone. Or use " + CommandManager.PREFIX + "phone", GLFW.GLFW_KEY_M));
 	private final NumberSetting laptopSize = add(new NumberSetting("Laptop Size", "How big the laptop you put down with " + CommandManager.PREFIX + "laptop place is: 1 is a real laptop, 3 is about a block wide", 3, 1, 6, 0.25));
-	private final dev.femboyware.setting.BoolSetting tradingMonitors = add(new dev.femboyware.setting.BoolSetting("Trading Monitors", "Monitors over the laptop on the desk from " + CommandManager.PREFIX + "ledger place, showing live crypto charts", true));
+	private final dev.femboyware.setting.BoolSetting tradingMonitors = add(new dev.femboyware.setting.BoolSetting("Trading Monitors", "Monitors over the laptop on the desk from " + CommandManager.PREFIX + "laptop place, showing live crypto charts", true));
 	private final dev.femboyware.setting.StringSetting monitorCoins = add(new dev.femboyware.setting.StringSetting("Monitor Coins", "The coins on those monitors, one screen each (up to 5), by ticker", "BTC,ETH,SOL")).visibleWhen(tradingMonitors::get);
 	private final KeySetting laptopKey = add(new KeySetting("Laptop Key", "Opens the laptop: the PC versions of the phone's apps, all but Roblox. Or use " + CommandManager.PREFIX + "laptop", GLFW.GLFW_KEY_K));
 	private final dev.femboyware.setting.BoolSetting realDiscord = add(new dev.femboyware.setting.BoolSetting("Real Discord", "The laptop's Discord is your real Discord, through Brave (sign in once in the Brave it opens), instead of the pretend one", true));
@@ -1765,9 +1765,11 @@ public class PhoneModule extends Module {
 				if (!isEnabled()) setEnabled(true);
 				String what = args.length > 2 ? args[2].toLowerCase(Locale.ROOT) : "open";
 				switch (what) {
-					// .laptop place: put it down, level on top of the block in front of you
-					case "place", "put", "down", "set" -> mc.schedule(() -> ChatUtil.info(LaptopProp.place()));
-					case "remove", "pickup", "take", "clear" -> mc.schedule(() -> ChatUtil.info(LaptopProp.remove() ? "Picked the laptop up" : "Your laptop isn't out"));
+					// .laptop place: the Support Desk emote's desk in front of you, with your laptop on it, working
+					case "place", "desk", "setup" -> mc.schedule(() -> ChatUtil.info(LaptopProp.placeDesk()));
+					// .laptop put: just the laptop, level on top of the block in front of you
+					case "put", "down", "set" -> mc.schedule(() -> ChatUtil.info(LaptopProp.place()));
+					case "remove", "pickup", "take", "clear", "unplace" -> mc.schedule(() -> ChatUtil.info(LaptopProp.remove() ? "Packed the laptop up" : "Your laptop isn't out"));
 					default -> mc.schedule(this::openLaptop);
 				}
 			}

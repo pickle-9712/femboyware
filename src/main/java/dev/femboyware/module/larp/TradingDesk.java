@@ -12,7 +12,7 @@ import org.joml.Vector3f;
 import java.util.Locale;
 
 /**
- * The placed desk's trading setup ({@code .ledger place}): a row of monitors on an arm at the back
+ * The placed desk's trading setup ({@code .laptop place}): a row of monitors on an arm at the back
  * of the desk, over the laptop, the outer two turned in toward you. Each one is a dark trading
  * screen for a coin: its name, the live price and its 24 hour move, and the day's chart, green when
  * it's up and red when it's down. Real prices from Coinbase, ticking as they change; made up ones
