@@ -13,6 +13,7 @@ import net.minecraft.world.entity.Entity;
  */
 public class FakeFallMaceModule extends Module {
 	private final MaceKill maceKill = new MaceKill(s -> add(s), () -> true, true);
+	private final PopSnipe popSnipe = new PopSnipe(s -> add(s), () -> true);
 	private boolean active;
 
 	public FakeFallMaceModule() {
@@ -34,6 +35,12 @@ public class FakeFallMaceModule extends Module {
 	@Override
 	public void onTick() {
 		maceKill.onTick();
+		if (mc.player != null && !auraHasIt()) popSnipe.tick(mc.player.entityInteractionRange(), false);
+	}
+
+	/** The fake fall in front of each hit. */
+	public int fallHeight() {
+		return maceKill.fakeFallHeight();
 	}
 
 	@Override

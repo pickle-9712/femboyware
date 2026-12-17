@@ -36,6 +36,7 @@ public class NoClipAuraModule extends Module {
 	private final BoolSetting bestWeapon = add(new BoolSetting("Best Weapon", "Switches to an axe when they're holding up a shield towards you, and to a mace when you're coming down on them from above; otherwise leaves your slot alone", true));
 	private final BoolSetting preferMace = add(new BoolSetting("Prefer Mace", "Hit with a mace from your hotbar every time there's one (an axe still goes first against a raised shield), and don't wait out the attack cooldown for mace hits", true));
 	private final BreachSwap breach = new BreachSwap(s -> add(s), () -> true, true);
+	private final PopSnipe popSnipe = new PopSnipe(s -> add(s), () -> true);
 
 	private Phase phase = Phase.IN;
 	private Player target;
@@ -74,7 +75,9 @@ public class NoClipAuraModule extends Module {
 	@Override
 	public void onTick() {
 		if (nullCheck()) return;
-		Player found = TargetUtil.closestPlayer(range.get(), teamCheck.get());
+		// Pop Snipe: someone who just popped and has no totem in hand goes first
+		Player snipe = popSnipe.find(range.get(), teamCheck.get());
+		Player found = snipe != null ? snipe : TargetUtil.closestPlayer(range.get(), teamCheck.get());
 		if (found != target) {
 			target = found;
 			if (found != null) phase = Phase.IN;

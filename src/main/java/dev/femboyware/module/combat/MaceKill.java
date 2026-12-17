@@ -68,7 +68,7 @@ public class MaceKill {
 	private final NumberSetting offsetHorizontal;
 	private final NumberSetting offsetY;
 	private final BoolSetting debug;
-	public enum Mode { FAKE_FALL, TROUSER_STREAK, FLY }
+	public enum Mode { FAKE_FALL, TROUSER_STREAK, FLY, WIND_CHARGE }
 	/** The standalone module's modes: no Fly there. */
 	public enum FakeMode { FAKE_FALL, TROUSER_STREAK }
 	private final EnumSetting<Mode> mode;
@@ -79,6 +79,9 @@ public class MaceKill {
 	private final NumberSetting followSpeed;
 	private final NumberSetting startRange;
 	private final NumberSetting flyDelay;
+	private final NumberSetting windRange;
+	private final NumberSetting windDelay;
+	private final BoolSetting windLowest;
 
 	private enum FlyState { IDLE, RISING, FALLING }
 	private FlyState flyState = FlyState.IDLE;
@@ -116,7 +119,7 @@ public class MaceKill {
 			BoolSetting toggle = bool(add, "Mace Kill", "Hit with the mace for smash damage. Mace Mode picks how the fall happens: Fake Fall fakes one with packets before each hit (port of Trouser-Streak's MaceKill by etianl), Trouser Streak runs that MaceKill exactly as it is, Fly really flies you up and drops you on the target", false, page);
 			enabled = toggle::get;
 			fakeMode = null;
-			mode = (EnumSetting<Mode>) add.apply(new EnumSetting<>("Mace Mode", "Fake Fall: a packet fall before each hit, you stay on the ground (movement anticheats rubberband it). Trouser Streak: Trouser-Streak's MaceKill exactly as it is (every follow-up in the same tick, no ceiling check; high falls and totem bypass are Paper/Spigot only). Fly: really fly up and drop on the target (flying checks flag the climb)", Mode.FAKE_FALL).visibleWhen(() -> page.getAsBoolean() && enabled.getAsBoolean()));
+			mode = (EnumSetting<Mode>) add.apply(new EnumSetting<>("Mace Mode", "Fake Fall: a packet fall before each hit, you stay on the ground (movement anticheats rubberband it). Trouser Streak: Trouser-Streak's MaceKill exactly as it is (every follow-up in the same tick, no ceiling check; high falls and totem bypass are Paper/Spigot only). Fly: really fly up and drop on the target (flying checks flag the climb). Wind Charge: throws a wind charge at your feet when they're close and smashes them on the way down, a real fall any server takes (wind charges in your hotbar)", Mode.FAKE_FALL).visibleWhen(() -> page.getAsBoolean() && enabled.getAsBoolean()));
 		}
 		BooleanSupplier on = () -> page.getAsBoolean() && fakeOn();
 		BooleanSupplier ours = () -> on.getAsBoolean() && !trouser();
@@ -128,6 +131,10 @@ public class MaceKill {
 		followSpeed = standalone ? null : num(add, "Follow Speed", "Blocks a tick to drift towards the target while up in the air, so you come down on them", 0.3, 0, 1.5, 0.05, flyOn);
 		startRange = standalone ? null : num(add, "Start Range", "Take off when the target is this close (flat distance)", 3.5, 1, 8, 0.1, flyOn);
 		flyDelay = standalone ? null : num(add, "Fly Delay", "Ticks on the ground after landing before flying up again", 2, 0, 40, 1, flyOn);
+		BooleanSupplier windOn = () -> page.getAsBoolean() && windOn();
+		windRange = standalone ? null : num(add, "Wind Range", "Throw the wind charge when they're this close (flat distance)", 2.5, 0.5, 5, 0.1, windOn);
+		windDelay = standalone ? null : num(add, "Wind Delay", "Ticks on the ground after landing before the next wind charge", 2, 0, 40, 1, windOn);
+		windLowest = standalone ? null : bool(add, "Hit Lowest", "Hold the hit until the last tick they're still in reach on the way down, so every block of the fall counts (off: hit as soon as the fall is a smash)", true, windOn);
 		maceSwitch = bool(add, "Mace Switch", "Hit with the mace in your hotbar every time (swapped to for the hit and back after), even when no fall can be faked", true, () -> page.getAsBoolean() && enabled.getAsBoolean());
 		fallHeight = num(add, "Fall Height", "Fakes a fall from this many blocks: set it to the most your server takes without rubberbanding (vanilla: up to 19 with 3 Spam Packets, 22 with 4; Paper allows far more). Bypass Totems follow-ups never go higher", 19, 1, standalone ? 30 : 169, 1, on);
 		spamPackets = num(add, "Spam Packets", "Rotation packets sent first. The server allows 5 move packets a tick and anything more makes it reject the fall, so 3 leaves room for your normal one", 3, 1, 17, 1, on);
@@ -157,6 +164,11 @@ public class MaceKill {
 		return (BoolSetting) add.apply(new BoolSetting(name, desc, def).visibleWhen(visible));
 	}
 
+	/** The fake fall in front of each hit (Fake Fall or Trouser Streak), or 0. */
+	public int fakeFallHeight() {
+		return fakeOn() ? fallHeight.getInt() : 0;
+	}
+
 	/** Aura hits with the mace (either Mace Mode). */
 	public boolean isOn() {
 		return enabled.getAsBoolean();
@@ -164,12 +176,16 @@ public class MaceKill {
 
 	/** Mace Kill is on and fakes falls (Fake Fall or Trouser Streak, not Fly). */
 	public boolean fakeOn() {
-		return enabled.getAsBoolean() && (mode == null || !mode.is(Mode.FLY));
+		return enabled.getAsBoolean() && (mode == null || mode.is(Mode.FAKE_FALL) || mode.is(Mode.TROUSER_STREAK));
 	}
 
 	/** Trouser Streak mode: Trouser-Streak's MaceKill as it is, every hit of a swing in one tick. */
 	private boolean trouser() {
 		return mode != null ? mode.is(Mode.TROUSER_STREAK) : fakeMode.is(FakeMode.TROUSER_STREAK);
+	}
+
+	private boolean windOn() {
+		return mode != null && enabled.getAsBoolean() && mode.is(Mode.WIND_CHARGE);
 	}
 
 	private boolean flyOn() {
@@ -181,6 +197,10 @@ public class MaceKill {
 	 * drop on it. Steering is done by setting your motion, so the server sees you really move.
 	 */
 	public void flyTick(LivingEntity target) {
+		if (windOn() && mc.player != null) {
+			windTick(target);
+			return;
+		}
 		if (!flyOn() || mc.player == null) {
 			flyState = FlyState.IDLE;
 			return;
@@ -235,10 +255,93 @@ public class MaceKill {
 		}
 	}
 
+	/**
+	 * Mace Wind Charge, once a tick before you move: on the ground with them close, throws a wind
+	 * charge at your feet (looking straight down for the throw only, swapped to and back in the same
+	 * tick), then waits out the climb and the fall. Aura's hit comes on the way down.
+	 */
+	private void windTick(LivingEntity target) {
+		if (mc.player.isPassenger() || mc.player.isInWater() || mc.player.isInLava() || mc.player.isFallFlying() || mc.player.getAbilities().flying) {
+			flyState = FlyState.IDLE;
+			return;
+		}
+		switch (flyState) {
+			case IDLE -> {
+				if (flyWait > 0) {
+					flyWait--;
+					return;
+				}
+				if (target == null || !target.isAlive() || !mc.player.onGround() || !hasMace() || dev.femboyware.util.Mc.screen() != null) return;
+				if (flatDistance(target) > windRange.get()) return;
+				int charge = InventoryUtil.findHotbar(stack -> stack.is(Items.WIND_CHARGE));
+				if (charge < 0) {
+					say("wind charge skipped: none in your hotbar");
+					flyWait = 20;
+					return;
+				}
+				if (mc.player.getCooldowns().isOnCooldown(mc.player.getInventory().getItem(charge))) return;
+				// The swing has to be charged by the time we come down, or the smash loses its crit
+				if (mc.player.getAttackStrengthScale(12f) < 0.95f) return;
+				if (freeSpaceAbove(3) < 3) {
+					say("wind charge skipped: no open space above you");
+					flyWait = 10;
+					return;
+				}
+				float pitch = mc.player.getXRot();
+				InventoryUtil.withSlot(charge, InventoryUtil.SwitchMode.SILENT, () -> {
+					mc.player.setXRot(90f);
+					mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND);
+					mc.player.swing(InteractionHand.MAIN_HAND);
+					mc.player.setXRot(pitch);
+				});
+				flyAirTicks = 0;
+				flyState = FlyState.RISING;
+				say("wind charge thrown");
+			}
+			case RISING -> {
+				flyAirTicks++;
+				if (!mc.player.onGround() && mc.player.getDeltaMovement().y <= 0) flyState = FlyState.FALLING;
+				else if (flyAirTicks > 10 && mc.player.onGround()) {
+					// The charge didn't throw us (it missed, or the server ate it)
+					flyState = FlyState.IDLE;
+					flyWait = windDelay.getInt();
+				}
+			}
+			case FALLING -> {
+				if (mc.player.onGround()) {
+					flyState = FlyState.IDLE;
+					flyWait = windDelay.getInt();
+				}
+			}
+		}
+	}
+
 	/** Aura waits with its hit while Mace Fly climbs, and until the fall is big enough to smash. */
-	public boolean holdsHit() {
+	public boolean holdsHit(LivingEntity target) {
+		if (windOn() && mc.player != null) {
+			if (flyState == FlyState.RISING) return true;
+			if (flyState != FlyState.FALLING) return false;
+			if (mc.player.fallDistance <= 1.5) return true;
+			return windLowest.get() && target != null && moreFallInReach(target);
+		}
 		if (!flyOn() || mc.player == null) return false;
 		return flyState == FlyState.RISING || (flyState == FlyState.FALLING && mc.player.fallDistance <= 1.5);
+	}
+
+	/**
+	 * Still falling next tick with them still in reach and no ground in the way: waiting a tick adds a
+	 * block or so to the smash.
+	 */
+	private boolean moreFallInReach(LivingEntity target) {
+		Vec3 v = mc.player.getDeltaMovement();
+		double dy = (v.y - 0.08) * 0.98;
+		if (dy >= 0) return false;
+		if (!mc.level.noCollision(mc.player, mc.player.getBoundingBox().move(v.x, dy - 0.1, v.z))) return false;
+		Vec3 eye = mc.player.getEyePosition().add(v.x, dy, v.z);
+		AABB box = target.getBoundingBox().move(target.getDeltaMovement());
+		Vec3 near = new Vec3(Math.clamp(eye.x, box.minX, box.maxX), Math.clamp(eye.y, box.minY, box.maxY), Math.clamp(eye.z, box.minZ, box.maxZ));
+		double reach = mc.player.entityInteractionRange() - 0.3;
+		return eye.distanceToSqr(near) < reach * reach;
 	}
 
 	private void rise() {
@@ -469,6 +572,8 @@ public class MaceKill {
 		pending = null;
 		previousSlot = -1;
 		if (!isOn()) return;
+		// An axe is going at their raised shield: no mace, no fake fall
+		if (ShieldBreakerModule.axeHit(target)) return;
 		// Every hit is made with the mace, even one that can't get a fake fall
 		if (!mc.player.getMainHandItem().is(Items.MACE)) {
 			int slot = maceSwitch.get() ? InventoryUtil.findHotbar(stack -> stack.is(Items.MACE)) : -1;

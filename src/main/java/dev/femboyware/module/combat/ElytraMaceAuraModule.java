@@ -71,6 +71,7 @@ public class ElytraMaceAuraModule extends Module {
 	private final BoolSetting hitAssist = add(new BoolSetting("Hit Assist", "While falling: snappier aim that leads them when they move, and a hit counts with the crosshair just off their hitbox", true));
 	private final BoolSetting freeLook = add(new BoolSetting("Free Look", "While it flies, your mouse turns the camera instead of you, so moving it can't throw off the aim", true));
 	private final BoolSetting thirdPerson = add(new BoolSetting("Third Person", "Switch to third person while Free Look is on", true)).visibleWhen(freeLook::get);
+	private final PopSnipe popSnipe = new PopSnipe(s -> add(s), () -> true);
 
 	private final MouseTurner mouse = new MouseTurner();
 	private final Random random = new Random();
@@ -198,6 +199,7 @@ public class ElytraMaceAuraModule extends Module {
 	@Override
 	public void onTick() {
 		if (mc.player == null || mc.level == null) return;
+		popSnipe.tick(mc.player.entityInteractionRange(), false);
 		step();
 		// Flying a run: the head is the aura's, the mouse moves a camera of your own
 		if (freeLook.get() && stage != Stage.IDLE) FreeLook.hold(thirdPerson.get(), true);

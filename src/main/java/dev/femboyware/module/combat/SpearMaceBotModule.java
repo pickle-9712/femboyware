@@ -47,6 +47,7 @@ public class SpearMaceBotModule extends Module {
 	private final BoolSetting clientLook = add(new BoolSetting("Client Look", "Turn your own camera to them (off: silent, only the server sees it)", false));
 	private final NumberSetting turnSpeed = add(new NumberSetting("Turn Speed", "Degrees a tick it turns at most", 60, 5, 180, 5));
 	private final BoolSetting teamCheck = add(new BoolSetting("Team Check", "Leave players on your team alone", false));
+	private final PopSnipe popSnipe = new PopSnipe(s -> add(s), () -> true);
 
 	private Player target;
 	/** Ticks since we last lunged or launched, so it doesn't fire again mid-air. */
@@ -73,6 +74,7 @@ public class SpearMaceBotModule extends Module {
 	public void onTick() {
 		if (nullCheck() || Mc.screen() != null) return;
 		sinceMove++;
+		if (popSnipe.tick(mc.player.entityInteractionRange(), teamCheck.get())) return;
 		target = TargetUtil.closestPlayer(range.get(), teamCheck.get());
 		if (target == null || !target.isAlive()) {
 			windThrown = false;

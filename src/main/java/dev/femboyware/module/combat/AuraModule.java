@@ -136,6 +136,7 @@ public class AuraModule extends Module {
 	// Target (LiquidBounce's target tracker)
 	private final EnumSetting<Priority> priority = add(new EnumSetting<>("Priority", "Who to fight first (players always before mobs)", Priority.DISTANCE)).visibleWhen(() -> page.is(Page.TARGET));
 	private final BoolSetting ignoreShield = add(new BoolSetting("Ignore Shield", "Also go for players holding up a shield (off: skip them unless you hold an axe)", true)).visibleWhen(() -> page.is(Page.TARGET));
+	private final BoolSetting shieldBreaker = add(new BoolSetting("Shield Breaker", "When their shield is up and facing you, hit it with the best axe in your hotbar (any charge does it: the shield goes down for 5 seconds), then straight back to your weapon. The mace hits go on after it", true)).visibleWhen(() -> page.is(Page.TARGET));
 
 	// Clicking (LiquidBounce's clicker and fail swing)
 	private final EnumSetting<ClickMode> clickMode = add(new EnumSetting<>("Click Mode", "Cooldown hits when the swing is charged; Clicker clicks at a CPS like LiquidBounce (still waits for Cooldown)", ClickMode.COOLDOWN)).visibleWhen(() -> page.is(Page.CLICKING));
@@ -160,6 +161,7 @@ public class AuraModule extends Module {
 	// Mace (Trouser-Streak's MaceKill by etianl)
 	private final MaceKill maceKill = new MaceKill(s -> add(s), () -> page.is(Page.MACE));
 	private final BreachSwap breach = new BreachSwap(s -> add(s), () -> page.is(Page.MACE), true);
+	private final PopSnipe popSnipe = new PopSnipe(s -> add(s), () -> page.is(Page.MACE));
 
 	private final Random random = new Random();
 
@@ -193,6 +195,9 @@ public class AuraModule extends Module {
 	private double failRange = 2.75;
 
 	private int lastSlot = -1;
+	/** An axe hit on their shield is going out (Shield Breaker), and when the last one did. */
+	private boolean breakingShield;
+	private long lastAxeTick = -100;
 	private int ticksSinceSwitch;
 
 	public AuraModule() {
@@ -207,6 +212,11 @@ public class AuraModule extends Module {
 	/** The Mace page's Mace Kill is on in Fake Fall mode; Fake Fall Mace steps aside for it. */
 	public boolean fakesMaceFalls() {
 		return maceKill.fakeOn();
+	}
+
+	/** The Mace page's fake fall height, or 0 when it doesn't fake falls. */
+	public int maceFallHeight() {
+		return maceKill.fakeFallHeight();
 	}
 
 	/** Who Aura is fighting, or null; for the Target HUD. */
@@ -240,12 +250,14 @@ public class AuraModule extends Module {
 
 	@Override
 	public void onPreAttack(Entity target) {
+		if (breakingShield) return;
 		maceKill.onPreAttack(target);
 		breach.onPreAttack(target);
 	}
 
 	@Override
 	public void onPostAttack(Entity target) {
+		if (breakingShield) return;
 		breach.onPostAttack(target);
 		maceKill.onPostAttack(target);
 	}
@@ -345,9 +357,16 @@ public class AuraModule extends Module {
 			return;
 		}
 		tickAutoBlock();
+		// A player who just popped a totem and has none in hand: kill them now, before the swap
+		if (!(blocking && mc.player.isUsingItem()) && popSnipe.tick(dev.femboyware.util.Grim.reach(dev.femboyware.module.utility.ReachModule.entity(range.get())), teamCheck.get())) {
+			ticksSinceAttack = 0;
+			return;
+		}
 		if (target == null || !target.isAlive()) return;
 		if (clickMode.is(ClickMode.CLICKER) && clicker.clicksLeft() == 0) return;
-		if (mc.player.getAttackStrengthScale(0.5f) < cooldown.get()) return;
+		// Shield Breaker: an axe takes a raised shield down at any charge
+		boolean axe = shieldBreaker.get() && ticks - lastAxeTick > 5 && ShieldBreakerModule.raisedAtUs(target) && ShieldBreakerModule.bestAxe() >= 0;
+		if (!axe && mc.player.getAttackStrengthScale(0.5f) < cooldown.get()) return;
 		if (blocking && mc.player.isUsingItem()) {
 			// LiquidBounce unblocks to hit
 			mc.gameMode.releaseUsingItem(mc.player);
@@ -362,7 +381,7 @@ public class AuraModule extends Module {
 		if (weaponOnly.get() && !(mc.player.getMainHandItem().is(ItemTags.SWORDS) || mc.player.getMainHandItem().is(ItemTags.AXES)
 			|| (maceKill.isOn() && maceKill.hasMace()))) return;
 
-		if (maceKill.holdsHit()) return;
+		if (!axe && maceKill.holdsHit(target)) return;
 
 		if ((noMultiActions.get() || dev.femboyware.util.Grim.on()) && (mc.player.isUsingItem() || Mc.screen() instanceof AbstractContainerScreen<?>)) return;
 		if (ticksSinceSwitch < switchDelay.getInt()) return;
@@ -387,11 +406,34 @@ public class AuraModule extends Module {
 
 		boolean crit = mc.player.fallDistance > 0 && !mc.player.onGround();
 		if (clickMode.is(ClickMode.CLICKER)) clicker.take();
+		if (axe) {
+			breakShield();
+			return;
+		}
 		mc.gameMode.attack(mc.player, target);
 		mc.player.swing(InteractionHand.MAIN_HAND);
 		onAttack(crit);
 		ticksSinceAttack = 0;
 		failRange = randomRange(failRangeMin.get(), failRangeMax.get());
+	}
+
+	/** The axe hit on their shield, then straight back to the slot you had. */
+	private void breakShield() {
+		int previous = mc.player.getInventory().getSelectedSlot();
+		int axe = ShieldBreakerModule.bestAxe();
+		breakingShield = true;
+		ShieldBreakerModule.setAuraBreaking(true);
+		try {
+			if (axe != previous) dev.femboyware.util.InventoryUtil.select(axe);
+			mc.gameMode.attack(mc.player, target);
+			mc.player.swing(InteractionHand.MAIN_HAND);
+			if (axe != previous) dev.femboyware.util.InventoryUtil.select(previous);
+		} finally {
+			breakingShield = false;
+			ShieldBreakerModule.setAuraBreaking(false);
+		}
+		lastAxeTick = ticks;
+		ticksSinceAttack = 0;
 	}
 
 	private double randomRange(double a, double b) {

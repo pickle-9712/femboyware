@@ -830,6 +830,8 @@ public class ModuleManager {
 			event.cancel();
 			return true;
 		}
+		// Pop Snipe tracks every player's totem pops, whichever mace module is on
+		dev.femboyware.module.combat.PopSnipe.ingest(event.getPacket());
 		dispatch(module -> module.onPacketReceive(event));
 		return event.isCancelled();
 	}

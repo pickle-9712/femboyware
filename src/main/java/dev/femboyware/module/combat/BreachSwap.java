@@ -41,7 +41,7 @@ public class BreachSwap {
 
 	public void onPreAttack(Entity target) {
 		previousSlot = -1;
-		if (!on.getAsBoolean() || mc.player == null) return;
+		if (!on.getAsBoolean() || mc.player == null || ShieldBreakerModule.axeHit(target)) return;
 		if (!(target instanceof LivingEntity living) || living.getArmorValue() < minArmor.getInt()) return;
 		if (isBreachMace(mc.player.getMainHandItem())) return;
 		int slot = InventoryUtil.findHotbar(BreachSwap::isBreachMace);

@@ -35,6 +35,8 @@ public class NoClipMaceModule extends Module {
 	private final BoolSetting teamCheck = add(new BoolSetting("Team Check", "Leave players on your team alone", false));
 	private final BoolSetting antiSuffocate = add(new BoolSetting("Anti Suffocate", "No suffocation damage: holds your movement back from the server while your head's in a wall (a roof over them, or the top spot underground)", true));
 
+	private final PopSnipe popSnipe = new PopSnipe(s -> add(s), () -> true);
+
 	private Phase phase = Phase.UP;
 	private Player target;
 	/** Where you were when it started, flown back to when there's nobody left. */
@@ -75,7 +77,9 @@ public class NoClipMaceModule extends Module {
 	public void onTick() {
 		if (nullCheck()) return;
 		sinceHit++;
-		Player found = TargetUtil.closestPlayer(range.get(), teamCheck.get());
+		// Pop Snipe: someone who just popped and has no totem in hand goes first
+		Player snipe = popSnipe.find(range.get(), teamCheck.get());
+		Player found = snipe != null ? snipe : TargetUtil.closestPlayer(range.get(), teamCheck.get());
 		if (found != target) {
 			target = found;
 			if (found != null) phase = Phase.UP;
@@ -131,7 +135,8 @@ public class NoClipMaceModule extends Module {
 			return;
 		}
 		// UP: to the top, and drop as soon as the next hit is due
-		if (fly(player, top) && sinceHit >= hitDelay.get()) phase = Phase.DOWN;
+		// A Pop Snipe gap doesn't wait out Hit Delay
+		if (fly(player, top) && (sinceHit >= hitDelay.get() || popSnipe.open(target))) phase = Phase.DOWN;
 	}
 
 	/** Flies towards {@code goal} at up to Speed; true once there. */
