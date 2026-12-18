@@ -23,14 +23,22 @@ public class PlayerModelModule extends Module {
 	/** Whether the shared model was last left with its parts hidden for Tung Sahur. */
 	private boolean replaced;
 
-	public enum Shape { CHIBI, BOBBLEHEAD, TINY_HEAD, BULKY, SKINNY, LONG_LEGS, TUNG_SAHUR }
+	public enum Shape {
+		CHIBI, BOBBLEHEAD, TINY_HEAD, BULKY, SKINNY, LONG_LEGS, TUNG_SAHUR,
+		TRALALERO_TRALALA, BOMBARDIRO_CROCODILO, BALLERINA_CAPPUCCINA, CHIMPANZINI_BANANINI;
+
+		/** Whether this is a whole character drawn in place of the player, not a reshaped player. */
+		public boolean character() {
+			return ordinal() >= TUNG_SAHUR.ordinal();
+		}
+	}
 
 	private final EnumSetting<Shape> shape = add(new EnumSetting<>("Shape", "Your proportions", Shape.CHIBI));
 	private final NumberSetting amount = add(new NumberSetting("Amount", "How far to take it", 1, 0.2, 2, 0.05));
 	private final BoolSetting others = add(new BoolSetting("Others Too", "Everyone gets the shape (on your screen)", false));
 
 	public PlayerModelModule() {
-		super("Player Model", "Chibi, bobblehead, Tung Tung Tung Sahur and other shapes", Category.COSMETIC);
+		super("Player Model", "Chibi, bobblehead, Tung Tung Tung Sahur, Tralalero Tralala, Bombardiro Crocodilo, Ballerina Cappuccina, Chimpanzini Bananini and other shapes", Category.COSMETIC);
 	}
 
 	@Override
@@ -53,8 +61,8 @@ public class PlayerModelModule extends Module {
 			replaced = false;
 		}
 		if (!applies(state.id)) return;
-		if (shape.is(Shape.TUNG_SAHUR)) {
-			// He's drawn in onRender3D instead
+		if (shape.get().character()) {
+			// Characters are drawn in onRender3D instead
 			for (ModelPart part : new ModelPart[]{model.head, model.body, model.rightArm, model.leftArm, model.rightLeg, model.leftLeg}) part.visible = false;
 			replaced = true;
 			return;
@@ -113,22 +121,22 @@ public class PlayerModelModule extends Module {
 	 */
 	public boolean hidesLayer(Object layer, AvatarRenderState state) {
 		if (!applies(state.id)) return false;
-		return shape.is(Shape.TUNG_SAHUR) || layer.getClass().getName().startsWith("com.wildfire.");
+		return shape.get().character() || layer.getClass().getName().startsWith("com.wildfire.");
 	}
 
 	/** As Tung Sahur your own skin's arm isn't drawn in first person. */
 	public boolean hidesOwnArm() {
-		return isEnabled() && shape.is(Shape.TUNG_SAHUR);
+		return isEnabled() && shape.get().character();
 	}
 
 	/** Whether this player is drawn as Tung Tung Tung Sahur, so their armour is hidden. */
 	public boolean replaces(AvatarRenderState state) {
-		return shape.is(Shape.TUNG_SAHUR) && applies(state.id);
+		return shape.get().character() && applies(state.id);
 	}
 
 	@Override
 	public void onRender3D(Render3DEvent event) {
-		if (!shape.is(Shape.TUNG_SAHUR)) return;
+		if (!shape.get().character()) return;
 		float tickDelta = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 		Vec3 camera = event.camera().pos;
 		CosmeticsModule cosmetics = dev.femboyware.FemboyWare.getModules().get(CosmeticsModule.class);
@@ -138,6 +146,10 @@ public class PlayerModelModule extends Module {
 			Vec3 feet = player.getPosition(tickDelta);
 			// The model faces +Z at yaw 0, Minecraft's body yaw turns the other way round
 			float yaw = (float) Math.toRadians(-Mth.rotLerp(tickDelta, player.yBodyRotO, player.yBodyRot));
+			if (!shape.is(Shape.TUNG_SAHUR)) {
+				BrainrotModels.draw(shape.get(), event, player, feet.subtract(camera), yaw, tickDelta);
+				continue;
+			}
 			// Swing the bat when they hit, sway it while they walk
 			float swing = player.getAttackAnim(tickDelta);
 			float walk = player.walkAnimation.speed(tickDelta);
