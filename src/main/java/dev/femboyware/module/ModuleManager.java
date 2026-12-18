@@ -20,6 +20,7 @@ import dev.femboyware.module.combat.AutoNetheriteScrapModule;
 import dev.femboyware.module.combat.AutoSweetBerriesModule;
 import dev.femboyware.module.combat.AutoTotemModule;
 import dev.femboyware.module.combat.AutoWebModule;
+import dev.femboyware.module.combat.CreeperAuraModule;
 import dev.femboyware.module.combat.BlockerModule;
 import dev.femboyware.module.combat.BreachSwapModule;
 import dev.femboyware.module.combat.BurrowModule;
@@ -260,6 +261,7 @@ public class ModuleManager {
 		register(new AutoNetheriteScrapModule());
 		register(new AutoSweetBerriesModule());
 		register(new AutoWebModule());
+		register(new CreeperAuraModule());
 		register(new BreachSwapModule());
 		register(new CriticalsModule());
 		register(new dev.femboyware.module.combat.FakeFallMaceModule());
