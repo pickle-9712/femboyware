@@ -76,6 +76,29 @@ public final class DamageCalculator {
 		return applyReductions(target, damage, assumeBestArmor);
 	}
 
+	/**
+	 * The most {@link #explosionDamage} can give here: the same sum with nothing in the blast's way.
+	 * No raycasts, so it's cheap; damage only goes down as exposure does, so it's never below the real
+	 * value. Used to skip spots that can't win before raycasting them.
+	 */
+	public static float maxExplosionDamage(LivingEntity target, AABB box, Vec3 center, float power, boolean assumeBestArmor) {
+		double radius = power * 2.0;
+		Vec3 feet = new Vec3((box.minX + box.maxX) / 2.0, box.minY, (box.minZ + box.maxZ) / 2.0);
+		double distance = Math.sqrt(feet.distanceToSqr(center)) / radius;
+		if (distance > 1.0) return 0f;
+		double impact = 1.0 - distance;
+		float damage = (float) ((impact * impact + impact) / 2.0 * 7.0 * radius + 1.0);
+		if (target instanceof Player) {
+			damage = switch (target.level().getDifficulty()) {
+				case PEACEFUL -> 0f;
+				case EASY -> Math.min(damage / 2f + 1f, damage);
+				case NORMAL -> damage;
+				case HARD -> damage * 1.5f;
+			};
+		}
+		return applyReductions(target, damage, assumeBestArmor);
+	}
+
 	private static float applyReductions(LivingEntity target, float damage, boolean assumeBestArmor) {
 		damage = CombatRules.getDamageAfterAbsorb(target, damage, Minecraft.getInstance().level.damageSources().generic(),
 			target.getArmorValue(), (float) target.getAttributeValue(Attributes.ARMOR_TOUGHNESS));

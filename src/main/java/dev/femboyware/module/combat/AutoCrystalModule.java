@@ -186,6 +186,8 @@ public class AutoCrystalModule extends Module {
 
 	/** Where each target is expected to be after Extrapolation ticks, refreshed with the target list. */
 	private final Map<Player, AABB> predictedBoxes = new HashMap<>();
+	/** Per target, this tick: whether face placing them is allowed (worked out once, not per spot). */
+	private final Map<Player, Boolean> facePlaceable = new HashMap<>();
 	/** When each recent place went out, for the crystals per second readout. */
 	private final ArrayDeque<Long> placeTimes = new ArrayDeque<>();
 
@@ -212,6 +214,9 @@ public class AutoCrystalModule extends Module {
 	private record BreakPlan(EndCrystal crystal, Rotation rotation, float damage, float self) {}
 
 	private record Evaluation(float damage, float self, boolean facePlace) {}
+
+	/** A spot to look at, with the most it could do (see {@link #bound}). */
+	private record Candidate(BlockPos base, float bound) {}
 
 	public AutoCrystalModule() {
 		super("Auto Crystal", "Automatically places and breaks end crystals", Category.ATTACK);
@@ -367,6 +372,7 @@ public class AutoCrystalModule extends Module {
 		BasePlan best = null;
 		float bestSelf = Float.MAX_VALUE;
 		Set<BlockPos> checked = new HashSet<>();
+		List<Candidate> candidates = new ArrayList<>();
 		int radius = baseRadius.getInt();
 		for (Player player : targets) {
 			// Search around where they're heading, not just where they stand
@@ -375,15 +381,23 @@ public class AutoCrystalModule extends Module {
 			for (BlockPos pos : BlockPos.betweenClosed(feet.offset(-radius, -2, -radius), feet.offset(radius, 0, radius))) {
 				BlockPos base = pos.immutable();
 				if (!checked.add(base)) continue;
-				BlockHitResult hit = baseHit(base, targets);
-				if (hit == null) continue;
-				Evaluation evaluation = evaluate(targets, Vec3.atBottomCenterOf(base.above()), base);
-				// A base has to beat face placing to be worth the obsidian
-				if (evaluation == null || evaluation.facePlace) continue;
-				if (best == null || evaluation.damage > best.damage || (evaluation.damage == best.damage && evaluation.self < bestSelf)) {
-					best = new BasePlan(base, hit, Rotation.between(mc.player.getEyePosition(), hit.getLocation()), evaluation.damage);
-					bestSelf = evaluation.self;
-				}
+				float bound = bound(targets, Vec3.atBottomCenterOf(base.above()));
+				if (bound >= 0) candidates.add(new Candidate(base, bound));
+			}
+		}
+		// Best spots first, stopping once nothing left could beat the best found
+		candidates.sort(Comparator.comparingDouble(c -> -c.bound));
+		for (Candidate candidate : candidates) {
+			if (best != null && candidate.bound < best.damage) break;
+			BlockPos base = candidate.base;
+			BlockHitResult hit = baseHit(base, targets);
+			if (hit == null) continue;
+			Evaluation evaluation = evaluate(targets, Vec3.atBottomCenterOf(base.above()), base);
+			// A base has to beat face placing to be worth the obsidian
+			if (evaluation == null || evaluation.facePlace) continue;
+			if (best == null || evaluation.damage > best.damage || (evaluation.damage == best.damage && evaluation.self < bestSelf)) {
+				best = new BasePlan(base, hit, Rotation.between(mc.player.getEyePosition(), hit.getLocation()), evaluation.damage);
+				bestSelf = evaluation.self;
 			}
 		}
 		return best;
@@ -670,7 +684,11 @@ public class AutoCrystalModule extends Module {
 		// Only DAMAGE sort weighs every target; the others commit to the first one
 		if (!targetSort.is(TargetSort.DAMAGE) && targets.size() > 1) targets = targets.subList(0, 1);
 		predictedBoxes.clear();
-		for (Player player : targets) predictedBoxes.put(player, predictBox(player));
+		facePlaceable.clear();
+		for (Player player : targets) {
+			predictedBoxes.put(player, predictBox(player));
+			facePlaceable.put(player, shouldFacePlace(player));
+		}
 		return targets;
 	}
 
@@ -683,6 +701,8 @@ public class AutoCrystalModule extends Module {
 			if (crystal.tickCount < crystalAge.getInt()) continue;
 			AABB box = crystal.getBoundingBox();
 			if (!inBreakRange(eyes, box)) continue;
+			float bound = bound(targets, crystal.position());
+			if (bound < 0 || best != null && bound < best.damage) continue;
 			Evaluation evaluation = evaluate(targets, crystal.position());
 			if (evaluation == null) continue;
 			if (best == null || evaluation.damage > best.damage) {
@@ -698,14 +718,25 @@ public class AutoCrystalModule extends Module {
 		int radius = Mth.ceil(dev.femboyware.module.utility.ReachModule.block(placeRange.get()));
 		PlacePlan best = null;
 
+		// Cheap pass first: every spot a crystal fits on, with the most it could do. Then the raycasts,
+		// best spots first, stopping once nothing left could beat the best found (same pick, far fewer rays)
+		List<Candidate> candidates = new ArrayList<>();
 		for (int x = -radius; x <= radius; x++) {
 			for (int y = -radius; y <= radius; y++) {
 				for (int z = -radius; z <= radius; z++) {
-					PlacePlan plan = planAt(origin.offset(x, y, z), targets, breaking);
-					if (plan == null) continue;
-					if (best == null || plan.damage > best.damage || (plan.damage == best.damage && plan.self < best.self)) best = plan;
+					BlockPos base = origin.offset(x, y, z);
+					if (!canPlaceCrystal(base, breaking)) continue;
+					float bound = bound(targets, Vec3.atBottomCenterOf(base.above()));
+					if (bound >= 0) candidates.add(new Candidate(base, bound));
 				}
 			}
+		}
+		candidates.sort(Comparator.comparingDouble(c -> -c.bound));
+		for (Candidate candidate : candidates) {
+			if (best != null && candidate.bound < best.damage) break;
+			PlacePlan plan = planAt(candidate.base, targets, breaking);
+			if (plan == null) continue;
+			if (best == null || plan.damage > best.damage || (plan.damage == best.damage && plan.self < best.self)) best = plan;
 		}
 		if (best != null) target = bestTarget(targets, Vec3.atBottomCenterOf(best.base.above()));
 		return best;
@@ -756,6 +787,23 @@ public class AutoCrystalModule extends Module {
 				facePlace = true;
 			}
 			if (best == null || damage > best.damage) best = new Evaluation(damage, self, facePlace);
+		}
+		return best;
+	}
+
+	/**
+	 * The most a crystal at {@code crystal} could do to any target that could pass the damage rules
+	 * (Min Damage, a kill, or a face place), with nothing blocking the blast; -1 if none could. Never
+	 * below what {@link #evaluate} finds, so a spot whose bound is under the best so far can be skipped.
+	 */
+	private float bound(List<Player> targets, Vec3 crystal) {
+		float best = -1;
+		for (Player player : targets) {
+			AABB box = predictedBoxes.getOrDefault(player, player.getBoundingBox());
+			float max = DamageCalculator.maxExplosionDamage(player, box, crystal, DamageCalculator.CRYSTAL_POWER, assumeBestArmor.get());
+			boolean couldKill = max >= player.getHealth() + player.getAbsorptionAmount();
+			if (max < minDamage.get() && !couldKill && (max < FACE_PLACE_DAMAGE || !facePlaceable.getOrDefault(player, Boolean.TRUE))) continue;
+			best = Math.max(best, max);
 		}
 		return best;
 	}

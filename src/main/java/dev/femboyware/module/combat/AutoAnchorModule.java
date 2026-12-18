@@ -268,6 +268,10 @@ public class AutoAnchorModule extends Module {
 		AnchorPlan best = null;
 		Player bestTarget = null;
 		Set<BlockPos> checked = new HashSet<>();
+		List<BlockPos> spots = new ArrayList<>();
+		Map<BlockPos, Float> bounds = new HashMap<>();
+		Map<Player, Boolean> facePlaceable = new HashMap<>();
+		for (Player player : targets) facePlaceable.put(player, shouldFacePlace(player));
 		int r = radius.getInt();
 		for (Player player : targets) {
 			AABB box = predictedBoxes.getOrDefault(player, player.getBoundingBox());
@@ -276,14 +280,21 @@ public class AutoAnchorModule extends Module {
 			for (BlockPos candidate : BlockPos.betweenClosed(feet.offset(-r, -1, -r), feet.offset(r, 2, r))) {
 				BlockPos pos = candidate.immutable();
 				if (!checked.add(pos)) continue;
-				AnchorPlan plan = planAt(pos, targets);
-				if (plan == null) continue;
-				if (best == null || plan.damage > best.damage || (plan.damage == best.damage && plan.self < best.self)) {
-					best = plan;
-					bestTarget = bestTarget(targets, Vec3.atCenterOf(pos));
-				}
+				float bound = bound(targets, Vec3.atCenterOf(pos), facePlaceable);
+				if (bound < 0) continue;
+				spots.add(pos);
+				bounds.put(pos, bound);
 			}
 		}
+		// Raycasts only for spots that could still win, best first (same pick, far fewer rays)
+		spots.sort(Comparator.comparingDouble(pos -> -bounds.get(pos)));
+		for (BlockPos pos : spots) {
+			if (best != null && bounds.get(pos) < best.damage) break;
+			AnchorPlan plan = planAt(pos, targets);
+			if (plan == null) continue;
+			if (best == null || plan.damage > best.damage || (plan.damage == best.damage && plan.self < best.self)) best = plan;
+		}
+		if (best != null) bestTarget = bestTarget(targets, Vec3.atCenterOf(best.pos()));
 		target = bestTarget;
 		return best;
 	}
@@ -353,6 +364,22 @@ public class AutoAnchorModule extends Module {
 				facePlace = true;
 			}
 			if (best == null || damage > best.damage) best = new Evaluation(damage, self, facePlace);
+		}
+		return best;
+	}
+
+	/**
+	 * The most an anchor at {@code center} could do to any target that could pass the damage rules,
+	 * with nothing blocking the blast; -1 if none could. Never below what {@link #evaluate} finds.
+	 */
+	private float bound(List<Player> targets, Vec3 center, Map<Player, Boolean> facePlaceable) {
+		float best = -1;
+		for (Player player : targets) {
+			AABB box = predictedBoxes.getOrDefault(player, player.getBoundingBox());
+			float max = DamageCalculator.maxExplosionDamage(player, box, center, ANCHOR_POWER, assumeBestArmor.get());
+			boolean couldKill = max >= player.getHealth() + player.getAbsorptionAmount();
+			if (max < minDamage.get() && !couldKill && (max < FACE_PLACE_DAMAGE || !facePlaceable.get(player))) continue;
+			best = Math.max(best, max);
 		}
 		return best;
 	}
