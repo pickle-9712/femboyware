@@ -27,6 +27,8 @@ public class SahurPetModule extends Module {
 	private float walk, prevWalk;
 	private float moving;
 	private long swingStart;
+	/** On someone else's (from Client Sync): whether they were swinging last tick, so he swings with them. */
+	private boolean ownerSwinging;
 
 	public SahurPetModule() {
 		super("Sahur Pet", "A little Tung Tung Tung Sahur follows you and swings with you", Category.COSMETIC);
@@ -39,12 +41,13 @@ public class SahurPetModule extends Module {
 
 	@Override
 	public void onTick() {
-		if (mc.player == null) return;
+		var owner = wearer();
+		if (owner == null) return;
 		// Stand a step behind you and off to the right
-		double rad = Math.toRadians(mc.player.getYRot());
+		double rad = Math.toRadians(owner.getYRot());
 		Vec3 forward = new Vec3(-Math.sin(rad), 0, Math.cos(rad));
 		Vec3 right = new Vec3(-forward.z, 0, forward.x);
-		Vec3 spot = mc.player.position().subtract(forward.scale(0.9)).subtract(right.scale(0.9));
+		Vec3 spot = owner.position().subtract(forward.scale(0.9)).subtract(right.scale(0.9));
 		if (pos == null || pos.distanceTo(spot) > 16) {
 			pos = prevPos = spot;
 			yaw = prevYaw = facing(forward);
@@ -65,6 +68,16 @@ public class SahurPetModule extends Module {
 		// Face where he walks, or where you face once he's caught up
 		float want = step > 0.02 ? facing(flat) : facing(forward);
 		yaw += Mth.wrapDegrees(want - yaw) * 0.35f;
+
+		// Someone else's swings when they do (yours goes on your hits, in onPostAttack)
+		if (isCopy()) {
+			if (owner.swinging && !ownerSwinging) {
+				swingStart = System.currentTimeMillis();
+				yaw = facing(forward);
+				if (bonk.get()) mc.level.playLocalSound(pos.x, pos.y + 1, pos.z, SoundEvents.ZOMBIE_ATTACK_WOODEN_DOOR, SoundSource.PLAYERS, 0.35f, 1.6f, false);
+			}
+			ownerSwinging = owner.swinging;
+		}
 	}
 
 	@Override

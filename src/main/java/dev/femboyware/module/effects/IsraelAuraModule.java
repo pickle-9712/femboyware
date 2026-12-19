@@ -95,13 +95,22 @@ public class IsraelAuraModule extends PlayerFxModule {
 		}
 	}
 
+	/** With Others Only you aren't wearing it, so it isn't shared. */
+	@Override
+	public boolean sharesWorn() {
+		return super.sharesWorn() && !othersOnly.get();
+	}
+
 	/** Who gets the aura: the usual Show On players, or with Others Only everyone but you. */
 	private List<Player> who(boolean inFirstPerson) {
-		if (!othersOnly.get()) return wearers(inFirstPerson);
+		if (!othersOnly.get() || isCopy()) return wearers(inFirstPerson);
+		var sync = FemboyWare.getModules().get(dev.femboyware.module.client.ClientSyncModule.class);
 		List<Player> others = new ArrayList<>();
 		for (Player player : mc.level.players()) {
 			if (player == mc.player || player.isSpectator() || player.isInvisible() || player.isRemoved()) continue;
 			if (showOn.is(ShowOn.FRIENDS) && !FemboyWare.getFriends().isFriend(player)) continue;
+			// Someone wearing their own has theirs drawn on them
+			if (sync.wornCopy(getClass(), player.getId()) != null) continue;
 			others.add(player);
 		}
 		return others;

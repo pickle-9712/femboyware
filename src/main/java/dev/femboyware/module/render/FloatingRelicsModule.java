@@ -105,7 +105,7 @@ public final class FloatingRelicsModule extends Module {
 
 	@Override
 	public void onTick() {
-		LocalPlayer player = mc.player;
+		net.minecraft.world.entity.player.Player player = wearer();
 		ClientLevel level = mc.level;
 		if (player != null && level != null) {
 			this.syncLevel(level);
@@ -315,7 +315,7 @@ public final class FloatingRelicsModule extends Module {
 	@Override
 	public void onRender3D(Render3DEvent event) {
 		if (this.live != 0) {
-			if (mc.level != null && mc.player != null) {
+			if (mc.level != null && wearer() != null) {
 				this.canvas.begin(event);
 				float pt = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 				float time = (float)(System.nanoTime() - EPOCH) / 1.0E9F;

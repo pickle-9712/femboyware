@@ -10,7 +10,7 @@ import java.util.List;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 
-/** Base for cosmetics players wear: you, you and your friends, or everyone. Only you see them. */
+/** Base for cosmetics players wear: you, you and your friends, or everyone. Other femboyware users see yours through Client Sync. */
 public abstract class PlayerFxModule extends FxModule {
 	public enum ShowOn { YOU, FRIENDS, EVERYONE }
 
@@ -32,11 +32,21 @@ public abstract class PlayerFxModule extends FxModule {
 	 */
 	protected List<Player> wearers(boolean inFirstPerson) {
 		List<Player> wearers = new ArrayList<>();
+		if (isCopy()) {
+			// Someone else's, from Client Sync: on them only
+			Player owner = wornBy();
+			if (owner != null && owner.level() == mc.level && !owner.isSpectator() && !owner.isInvisible() && !owner.isRemoved()) wearers.add(owner);
+			return wearers;
+		}
+		var sync = FemboyWare.getModules().get(dev.femboyware.module.client.ClientSyncModule.class);
 		for (Player player : mc.level.players()) {
 			if (player.isSpectator() || player.isInvisible() || player.isRemoved()) continue;
 			if (player == mc.player) {
 				if (!inFirstPerson && mc.options.getCameraType().isFirstPerson()) continue;
 			} else if (showOn.is(ShowOn.YOU) || showOn.is(ShowOn.FRIENDS) && !FemboyWare.getFriends().isFriend(player)) {
+				continue;
+			} else if (sync.wornCopy(getClass(), player.getId()) != null) {
+				// They wear their own, which is drawn on them as they have it
 				continue;
 			}
 			wearers.add(player);

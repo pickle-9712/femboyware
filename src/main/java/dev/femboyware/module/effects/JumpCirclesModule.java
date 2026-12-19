@@ -181,6 +181,12 @@ public class JumpCirclesModule extends PlayerFxModule {
 		FxRender.textured(consumer, pose, r, 0, -r, 1, 0, corners[3]);
 	}
 
+	/** Someone else's own picture isn't on this computer: theirs shows as a heart. */
+	@Override
+	public void copyReady() {
+		if (picture.is(Picture.FILE)) picture.set(Picture.HEART);
+	}
+
 	private Identifier texture() {
 		Picture which = picture.get();
 		if (which != Picture.FILE) return which.texture;

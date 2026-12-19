@@ -50,6 +50,10 @@ public class PetsModule extends Module {
 		"cold wallet, warm heart", "the jet's fuelled up", "that's a lot of zeros", "we don't do economy",
 		"another day another million", "keep it on the Ledger", "the AP or the Rolex today?"};
 
+	/** Its entity id: yours has the first, other people's (from Client Sync) the ones after. */
+	private static int nextId = PET_ID;
+	private final int petId = nextId--;
+
 	private Entity entity;
 	private Pet spawned;
 	private String spawnedName;
@@ -59,7 +63,7 @@ public class PetsModule extends Module {
 	private int nextLine = 200, lineLeft;
 
 	public PetsModule() {
-		super("Pets", "A pet that follows you round (only on your screen)", Category.COSMETIC);
+		super("Pets", "A pet that follows you round (femboyware users see it too)", Category.COSMETIC);
 	}
 
 	@Override
@@ -80,18 +84,19 @@ public class PetsModule extends Module {
 
 	@Override
 	public void onTick() {
-		if (mc.player == null || mc.level == null) {
-			entity = null;
+		var owner = wearer();
+		if (owner == null || mc.level == null) {
+			if (mc.level == null) entity = null;
 			return;
 		}
 		// A new world, or the settings changed: a new pet
 		if (entity != null && (entity.level() != mc.level || entity.isRemoved() || spawned != pet.get()
 			|| !name.get().equals(spawnedName) || baby.get() != spawnedBaby)) remove();
-		if (entity == null) spawn();
+		if (entity == null) spawn(owner);
 		if (entity == null) return;
 
-		Vec3 you = mc.player.position();
-		float yaw = mc.player.yBodyRot;
+		Vec3 you = owner.position();
+		float yaw = owner.yBodyRot;
 		double rad = Math.toRadians(yaw);
 		// At heel: a little behind you and to your left
 		Vec3 heel = you.add(-Math.sin(rad) * -1.3 + Math.cos(rad) * 0.9, 0, Math.cos(rad) * -1.3 + Math.sin(rad) * 0.9);
@@ -102,7 +107,7 @@ public class PetsModule extends Module {
 		}
 		Vec3 flat = new Vec3(heel.x - at.x, 0, heel.z - at.z);
 		double gap = flat.length();
-		boolean moving = mc.player.getDeltaMovement().horizontalDistanceSqr() > 0.0004;
+		boolean moving = net.minecraft.util.Mth.lengthSquared(owner.getX() - owner.xo, owner.getZ() - owner.zo) > 0.0004;
 		still = moving ? 0 : still + 1;
 		Vec3 next = at;
 		float face = entity.getYRot();
@@ -115,7 +120,7 @@ public class PetsModule extends Module {
 			// Settled: turn to look the way you are
 			face = rotateToward(face, yaw, 6);
 		}
-		double y = spawned.flies ? you.y + 1.6 + Math.sin(mc.player.tickCount * 0.15) * 0.12 : ground(next, you.y);
+		double y = spawned.flies ? you.y + 1.6 + Math.sin(owner.tickCount * 0.15) * 0.12 : ground(next, you.y);
 		next = new Vec3(next.x, y, next.z);
 		entity.moveOrInterpolateTo(next, face, 0);
 		entity.setYHeadRot(face);
@@ -124,13 +129,13 @@ public class PetsModule extends Module {
 		speak();
 	}
 
-	private void spawn() {
+	private void spawn(net.minecraft.world.entity.player.Player owner) {
 		Pet kind = pet.get();
 		Entity made = kind.type.create(mc.level, EntitySpawnReason.LOAD);
 		if (made == null) return;
-		made.setId(PET_ID);
-		Vec3 you = mc.player.position();
-		made.snapTo(you.x, you.y, you.z, mc.player.getYRot(), 0);
+		made.setId(petId);
+		Vec3 you = owner.position();
+		made.snapTo(you.x, you.y, you.z, owner.getYRot(), 0);
 		if (!name.get().isBlank()) {
 			made.setCustomName(Component.literal(name.get()));
 			made.setCustomNameVisible(true);

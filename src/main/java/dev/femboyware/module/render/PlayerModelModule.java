@@ -21,7 +21,7 @@ import net.minecraft.world.phys.Vec3;
  */
 public class PlayerModelModule extends Module {
 	/** Whether the shared model was last left with its parts hidden for Tung Sahur. */
-	private boolean replaced;
+	private static boolean replaced;
 
 	public enum Shape { CHIBI, BOBBLEHEAD, TINY_HEAD, BULKY, SKINNY, LONG_LEGS, TUNG_SAHUR }
 
@@ -52,7 +52,21 @@ public class PlayerModelModule extends Module {
 			if (!FemboyWare.getModules().get(CosmeticsModule.class).replacesRightLeg(state)) model.rightLeg.visible = true;
 			replaced = false;
 		}
-		if (!applies(state.id)) return;
+		PlayerModelModule look = lookFor(state.id);
+		if (look != null) look.shape(model, state);
+	}
+
+	/** Their own shape for someone sharing theirs through Client Sync, else yours if it's on them, else null. */
+	private PlayerModelModule lookFor(int entityId) {
+		if (wornBy() == null && !isCopy()) {
+			var theirs = FemboyWare.getModules().get(dev.femboyware.module.client.ClientSyncModule.class).wornCopy(PlayerModelModule.class, entityId);
+			if (theirs != null) return (PlayerModelModule) theirs;
+		}
+		return applies(entityId) ? this : null;
+	}
+
+	/** This one's shape on the model. */
+	private void shape(PlayerModel model, AvatarRenderState state) {
 		if (shape.is(Shape.TUNG_SAHUR)) {
 			// He's drawn in onRender3D instead
 			for (ModelPart part : new ModelPart[]{model.head, model.body, model.rightArm, model.leftArm, model.rightLeg, model.leftLeg}) part.visible = false;
@@ -104,7 +118,12 @@ public class PlayerModelModule extends Module {
 	}
 
 	private boolean applies(int entityId) {
-		return isEnabled() && mc.player != null && (others.get() || entityId == mc.player.getId());
+		// Someone else's, from Client Sync: on them only
+		if (isCopy()) return wornBy() != null && entityId == wornBy().getId();
+		if (!isEnabled() || mc.player == null) return false;
+		if (entityId == mc.player.getId()) return true;
+		// Others Too, except people wearing their own
+		return others.get() && FemboyWare.getModules().get(dev.femboyware.module.client.ClientSyncModule.class).wornCopy(PlayerModelModule.class, entityId) == null;
 	}
 
 	/**
@@ -112,18 +131,24 @@ public class PlayerModelModule extends Module {
 	 * reshaped, and every layer as Tung Sahur, who has nothing to hold armour, items or a cape.
 	 */
 	public boolean hidesLayer(Object layer, AvatarRenderState state) {
-		if (!applies(state.id)) return false;
-		return shape.is(Shape.TUNG_SAHUR) || layer.getClass().getName().startsWith("com.wildfire.");
+		PlayerModelModule look = lookFor(state.id);
+		if (look == null) return false;
+		return look.shape.is(Shape.TUNG_SAHUR) || layer.getClass().getName().startsWith("com.wildfire.");
 	}
 
 	/** As Tung Sahur your own skin's arm isn't drawn in first person. */
 	public boolean hidesOwnArm() {
-		return isEnabled() && shape.is(Shape.TUNG_SAHUR);
+		return enabledHere() && shape.is(Shape.TUNG_SAHUR);
+	}
+
+	private boolean enabledHere() {
+		return isEnabled() && !isCopy();
 	}
 
 	/** Whether this player is drawn as Tung Tung Tung Sahur, so their armour is hidden. */
 	public boolean replaces(AvatarRenderState state) {
-		return shape.is(Shape.TUNG_SAHUR) && applies(state.id);
+		PlayerModelModule look = lookFor(state.id);
+		return look != null && look.shape.is(Shape.TUNG_SAHUR);
 	}
 
 	@Override

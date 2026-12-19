@@ -33,7 +33,12 @@ public class SkinChangerModule extends Module {
 
 	/** From AbstractClientPlayerEntityMixin: your skin swapped for the one you picked, once it's loaded. */
 	public PlayerSkin skinFor(AbstractClientPlayer player, PlayerSkin textures) {
-		if (!isEnabled() || player != mc.player || skin.get().isBlank()) return textures;
+		if (!isCopy()) {
+			// Someone sharing theirs through Client Sync wears the skin they picked
+			var theirs = FemboyWare.getModules().get(dev.femboyware.module.client.ClientSyncModule.class).wornCopy(SkinChangerModule.class, player.getId());
+			if (theirs != null) return ((SkinChangerModule) theirs).skinFor(player, textures);
+		}
+		if (!isEnabled() || player != wearer() || skin.get().isBlank()) return textures;
 		PlayerSkin theirs = AccountSkins.get(skin.get().trim());
 		if (theirs == null) return textures;
 		PlayerModelType model = switch (arms.get()) {
@@ -42,6 +47,11 @@ public class SkinChangerModule extends Module {
 			case SLIM -> PlayerModelType.SLIM;
 		};
 		return new PlayerSkin(theirs.body(), textures.cape(), textures.elytra(), model, theirs.secure());
+	}
+
+	@Override
+	public boolean sharesWorn() {
+		return super.sharesWorn() && !skin.get().isBlank();
 	}
 
 	/** Handles {@code .skin <name> [wide|slim]} and {@code .skin off}. */

@@ -8,6 +8,7 @@ import dev.femboyware.setting.NumberSetting;
 import java.util.Random;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.util.Mth;
 
 /** A trail of particles around you. */
 public class ParticlesModule extends Module {
@@ -25,7 +26,8 @@ public class ParticlesModule extends Module {
 
 	@Override
 	public void onTick() {
-		if (onlyMoving.get() && mc.player.getDeltaMovement().horizontalDistanceSqr() < 1e-4) return;
+		var wearer = wearer();
+		if (wearer == null || onlyMoving.get() && Mth.lengthSquared(wearer.getX() - wearer.xo, wearer.getZ() - wearer.zo) < 1e-4) return;
 		ParticleOptions effect = switch (type.get()) {
 			case HEART -> ParticleTypes.HEART;
 			case FLAME -> ParticleTypes.FLAME;
@@ -37,9 +39,9 @@ public class ParticlesModule extends Module {
 			case CLOUD -> ParticleTypes.CLOUD;
 		};
 		for (int i = 0; i < amount.getInt(); i++) {
-			double x = mc.player.getX() + (random.nextDouble() - 0.5) * 0.8;
-			double y = mc.player.getY() + random.nextDouble() * mc.player.getBbHeight();
-			double z = mc.player.getZ() + (random.nextDouble() - 0.5) * 0.8;
+			double x = wearer.getX() + (random.nextDouble() - 0.5) * 0.8;
+			double y = wearer.getY() + random.nextDouble() * wearer.getBbHeight();
+			double z = wearer.getZ() + (random.nextDouble() - 0.5) * 0.8;
 			mc.level.addParticle(effect, x, y, z, 0, 0.02, 0);
 		}
 	}

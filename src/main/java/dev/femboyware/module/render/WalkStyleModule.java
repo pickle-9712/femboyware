@@ -31,8 +31,19 @@ public class WalkStyleModule extends Module {
 
 	/** From PlayerModelMixin, after the vanilla pose and before emotes. */
 	public void pose(PlayerModel model, AvatarRenderState state) {
-		if (!isEnabled() || mc.player == null) return;
+		if (mc.player == null) return;
+		// Someone sharing theirs through Client Sync walks their own way
+		var theirs = (WalkStyleModule) dev.femboyware.FemboyWare.getModules().get(dev.femboyware.module.client.ClientSyncModule.class).wornCopy(WalkStyleModule.class, state.id);
+		if (theirs != null) {
+			theirs.walk(model, state);
+			return;
+		}
+		if (!isEnabled()) return;
 		if (!others.get() && state.id != mc.player.getId()) return;
+		walk(model, state);
+	}
+
+	private void walk(PlayerModel model, AvatarRenderState state) {
 		if (state.isPassenger || state.isFallFlying || state.isVisuallySwimming) return;
 		float pos = state.walkAnimationPos, speed = Math.min(1, state.walkAnimationSpeed);
 		float k = amount.getFloat();

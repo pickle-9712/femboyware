@@ -21,13 +21,18 @@ public class CapeModule extends Module {
 	private final BoolSetting replace = add(new BoolSetting("Replace Capes", "Show it even over a real Minecraft or OptiFine cape you have", true));
 
 	public CapeModule() {
-		super("Cape", "A femboyware cape only you can see", Category.COSMETIC);
+		super("Cape", "A femboyware cape (other femboyware users see it too)", Category.COSMETIC);
 		setEnabled(true);
 	}
 
 	/** Called with the skin of the player called {@code name}: gives it the femboyware cape if it should have one. */
 	public PlayerSkin apply(PlayerSkin textures, String name) {
-		if (!isEnabled() || mc.player == null) return textures;
+		if (mc.player == null) return textures;
+		// Another femboyware user wearing theirs, from Client Sync
+		if (FemboyWare.getModules().get(dev.femboyware.module.client.ClientSyncModule.class).wearsNamed(this, name)) {
+			return textures.cape() != null && !replace.get() ? textures : new PlayerSkin(textures.body(), CAPE, textures.elytra(), textures.model(), textures.secure());
+		}
+		if (!isEnabled()) return textures;
 		boolean you = name.equalsIgnoreCase(mc.getUser().getName()) || name.equalsIgnoreCase(mc.player.getGameProfile().name());
 		if (!you && !(friends.get() && FemboyWare.getFriends().isFriend(name))) return textures;
 		if (textures.cape() != null && !replace.get()) return textures;

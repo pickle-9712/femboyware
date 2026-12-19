@@ -81,7 +81,11 @@ public class SwordModelsModule extends Module {
 		HeldBlades.Hand hand = HeldBlades.takeHand();
 		if (hand == null) return false;
 		SwordModelsModule self = FemboyWare.getModules().get(SwordModelsModule.class);
-		if (self == null || !self.isEnabled() || !self.applies(hand)) return false;
+		if (self == null) return false;
+		// Someone sharing theirs through Client Sync holds the model they picked
+		var theirs = FemboyWare.getModules().get(dev.femboyware.module.client.ClientSyncModule.class).wornCopy(SwordModelsModule.class, hand.playerId());
+		if (theirs != null) self = (SwordModelsModule) theirs;
+		if (!self.isEnabled() || !self.applies(hand)) return false;
 		matrices.pushPose();
 		HeldBlades.handheld(matrices, hand.firstPerson(), hand.left());
 		// Item space: the sprite's hilt to its tip runs corner to corner; the model's blade runs up +y from the hilt
@@ -110,6 +114,7 @@ public class SwordModelsModule extends Module {
 	private boolean applies(HeldBlades.Hand hand) {
 		ItemStack stack = hand.stack();
 		if (!(stack.is(ItemTags.SWORDS) || axes.get() && stack.is(ItemTags.AXES))) return false;
+		if (isCopy()) return wornBy() != null && hand.playerId() == wornBy().getId();
 		return others.get() || mc.player != null && hand.playerId() == mc.player.getId();
 	}
 

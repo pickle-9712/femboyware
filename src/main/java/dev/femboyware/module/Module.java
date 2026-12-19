@@ -193,7 +193,55 @@ public abstract class Module {
 	}
 
 	public boolean isEnabled() {
+		return enabled || copy;
+	}
+
+	// ---------------------------------------------------------------- other people's, from Client Sync
+
+	/** Whether this is a copy Client Sync made to show someone else wearing it, and whose it is. */
+	private boolean copy;
+	private net.minecraft.world.entity.player.Player wornBy;
+
+	/** Makes this a copy that shows someone else wearing it (with their settings), on them only. */
+	public final void makeCopy() {
+		copy = true;
+	}
+
+	public final boolean isCopy() {
+		return copy;
+	}
+
+	/** On a copy: whose it is, who it's drawn on; null on the real module, or while they're out of sight. */
+	public final net.minecraft.world.entity.player.Player wornBy() {
+		return wornBy;
+	}
+
+	public final void wearOn(net.minecraft.world.entity.player.Player player) {
+		wornBy = player;
+	}
+
+	/** Who wears it: you, or on a copy, its owner (null while they're out of sight). */
+	protected final net.minecraft.world.entity.player.Player wearer() {
+		return copy ? wornBy : mc.player;
+	}
+
+	/** Whether Client Sync tells the others you're wearing this; on by default whenever it's on. */
+	public boolean sharesWorn() {
 		return enabled;
+	}
+
+	/** On a copy, after their settings are put on it: anything of theirs we can't show here swapped for something we can. */
+	public void copyReady() {
+	}
+
+	/** On a copy that's going (they took it off or left): what it put in the world goes too. */
+	public final void dropCopy() {
+		try {
+			onDisable();
+		} catch (RuntimeException e) {
+			FemboyWare.LOGGER.debug("Couldn't take away someone's {}", name, e);
+		}
+		wornBy = null;
 	}
 
 	/** The main bind, or -1 when unbound. */

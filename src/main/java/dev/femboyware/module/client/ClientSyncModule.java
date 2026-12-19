@@ -88,6 +88,8 @@ public class ClientSyncModule extends Module {
 	private final Set<Integer> overridden = ConcurrentHashMap.newKeySet();
 	private final Map<Integer, List<Packet<?>>> held = new ConcurrentHashMap<>();
 	private final Map<Integer, EmotesModule.Shared> emotes = new HashMap<>();
+	/** Everyone's other cosmetics (Player Model, Wings, Halo, Pets and the rest), with their settings. */
+	private final PeerCosmetics cosmetics = new PeerCosmetics();
 	private long lastFrame;
 
 	/** One update from someone: what they're doing at a moment on their clock, moved onto ours. */
@@ -222,6 +224,7 @@ public class ClientSyncModule extends Module {
 		peers.clear();
 		emotes.clear();
 		incoming.clear();
+		cosmetics.clear();
 	}
 
 	// ---------------------------------------------------------------- what other modules ask
@@ -283,6 +286,7 @@ public class ClientSyncModule extends Module {
 			releaseAll(false);
 			peers.clear();
 			emotes.clear();
+			cosmetics.clear();
 			level = mc.level;
 		}
 		String address = serverAddress();
@@ -332,6 +336,20 @@ public class ClientSyncModule extends Module {
 				int keep = list.equals("sc") ? Math.min(1, array.size() - 1) : array.size() / 2;
 				if (keep <= 0) state.remove(list);
 				else while (array.size() > keep) array.remove(array.size() - 1);
+				message = state.toString();
+			}
+		}
+		if (!link.fits(message) && state.has("w") && state.getAsJsonObject("w").has("fx")) {
+			// Your cosmetics' settings first, then the cosmetics themselves
+			JsonObject fx = state.getAsJsonObject("w").getAsJsonObject("fx");
+			for (String name : List.copyOf(fx.keySet())) {
+				if (link.fits(message)) break;
+				fx.add(name, new JsonObject());
+				message = state.toString();
+			}
+			for (String name : List.copyOf(fx.keySet())) {
+				if (link.fits(message)) break;
+				fx.remove(name);
 				message = state.toString();
 			}
 		}
@@ -541,8 +559,10 @@ public class ClientSyncModule extends Module {
 		var c = cosmetics.shareWorn();
 		var h = hats.shareWorn();
 		var fu = FemboyWare.getModules().get(dev.femboyware.module.render.FurryModule.class).shareWorn();
-		if (c == null && h == null && fu == null) return null;
+		JsonObject fx = PeerCosmetics.share();
+		if (c == null && h == null && fu == null && fx == null) return null;
 		JsonObject worn = new JsonObject();
+		if (fx != null) worn.add("fx", fx);
 		if (fu != null) {
 			JsonObject o = new JsonObject();
 			o.add("c", ints(fu.fur(), fu.belly(), fu.paws()));
@@ -580,7 +600,7 @@ public class ClientSyncModule extends Module {
 	/** What someone's wearing, read from their update; cached per update so it's only read once. */
 	private record Looks(dev.femboyware.module.render.CosmeticsModule.Worn cosmetics, boolean cosmeticsOnFakes,
 						 dev.femboyware.module.render.RobloxHats.Worn hats, boolean hatsOnFakes,
-						 dev.femboyware.module.render.FurryModule.Worn furry) {
+						 dev.femboyware.module.render.FurryModule.Worn furry, JsonObject fx) {
 	}
 
 	private final Map<Integer, dev.femboyware.module.render.FurryModule.Worn> furryById = new HashMap<>();
@@ -596,6 +616,21 @@ public class ClientSyncModule extends Module {
 
 	public dev.femboyware.module.render.CosmeticsModule.Worn cosmeticsOf(int entityId) {
 		return isEnabled() && showOthers.get() ? cosmeticsById.get(entityId) : null;
+	}
+
+	/**
+	 * The copy of a cosmetic (Player Model, Wings, Pets...) someone's wearing, on the player with this
+	 * entity id, set the way they have it; null if they aren't sharing one.
+	 */
+	public dev.femboyware.module.Module wornCopy(Class<?> type, int entityId) {
+		return isEnabled() && showOthers.get() ? cosmetics.copyOn(type, entityId) : null;
+	}
+
+	/** Whether the player called {@code name} is sharing that they wear {@code module} (the cape). */
+	public boolean wearsNamed(dev.femboyware.module.Module module, String name) {
+		if (!isEnabled() || !showOthers.get() || mc.getConnection() == null || name == null) return false;
+		var info = mc.getConnection().getPlayerInfo(name);
+		return info != null && cosmetics.wears(info.getProfile().id(), module.getName());
 	}
 
 	public dev.femboyware.module.render.RobloxHats.Worn hatsOf(int entityId) {
@@ -643,7 +678,8 @@ public class ClientSyncModule extends Module {
 			} catch (RuntimeException ignored) {
 				furry = null;
 			}
-			return new Looks(cosmetics, cFakes, hats, hFakes, furry);
+			JsonObject fx = key.has("fx") && key.get("fx").isJsonObject() ? key.getAsJsonObject("fx") : null;
+			return new Looks(cosmetics, cFakes, hats, hFakes, furry, fx);
 		});
 	}
 
@@ -652,6 +688,7 @@ public class ClientSyncModule extends Module {
 		if (a == null || a.looks == null) return;
 		Looks looks = readLooks(a.looks);
 		if (looks.hats != null) FemboyWare.getModules().get(dev.femboyware.module.render.CosmeticsModule.class).robloxHats().ensureLoaded(looks.hats.ids());
+		if (entity != null && looks.fx != null) this.cosmetics.wear(peer.uuid, entity, looks.fx);
 		if (entity != null) {
 			if (looks.furry != null) furryById.put(entity.getId(), looks.furry);
 			if (looks.cosmetics != null) cosmeticsById.put(entity.getId(), looks.cosmetics);
@@ -901,6 +938,7 @@ public class ClientSyncModule extends Module {
 		cosmeticsById.clear();
 		hatsById.clear();
 		furryById.clear();
+		cosmetics.beginTick();
 		for (Peer peer : peers.values()) {
 			Moment m = at(peer, now);
 			Snap a = m == null ? null : m.a;
@@ -925,6 +963,7 @@ public class ClientSyncModule extends Module {
 		}
 		emotes.clear();
 		emotes.putAll(nextEmotes);
+		cosmetics.endTick();
 		tickRide();
 		tickCarRide();
 		tickSchematics(now);
@@ -2112,6 +2151,8 @@ public class ClientSyncModule extends Module {
 		float dt = lastFrame == 0 ? 0 : Math.min(0.1f, (frame - lastFrame) / 1e9f);
 		lastFrame = frame;
 		if (!showOthers.get()) return;
+		// Their wings, halos, pets, Tung Sahur and the rest, as they have them set
+		cosmetics.render(event);
 		// Other people's emote props and cash, even with your own Emotes off
 		EmotesModule emote = FemboyWare.getModules().get(EmotesModule.class);
 		if (!emote.isEnabled() && !emotes.isEmpty()) emote.drawShowCars(event);
