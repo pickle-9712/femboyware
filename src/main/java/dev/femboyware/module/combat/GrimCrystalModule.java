@@ -262,7 +262,11 @@ public class GrimCrystalModule extends Module {
 	private int dtapTick(Minecraft client) {
 		LocalPlayer player = client.player;
 		if (this.ticks - this.dtapHit <= this.dtapWindow.getInt()) return DTAP_IDLE;
-		if (!Gameplay.canAct(client) || client.gameMode == null || player.isUsingItem() || SlotSelection.isOwned()) return DTAP_IDLE;
+		if (!Gameplay.canAct(client) || client.gameMode == null || player.isUsingItem()) return DTAP_IDLE;
+		// Another module holding the hotbar: leave it be. Our own placer holds it whenever it has a spot
+		// lined up (nearly always with an enemy close), so that one is taken back below for the hit.
+		boolean ours = SlotSelection.owns(this, player.getInventory());
+		if (SlotSelection.isOwned() && !ours) return DTAP_IDLE;
 		List<Player> enemies = this.enemies(client);
 		if (enemies.isEmpty() || InventoryUtils.findHotbar(player.getInventory(), Items.END_CRYSTAL) < 0) return DTAP_IDLE;
 		Player target = enemies.get(0);
@@ -273,6 +277,8 @@ public class GrimCrystalModule extends Module {
 		int sword = InventoryUtils.findHotbar(player.getInventory(), stack -> stack.is(ItemTags.SWORDS));
 		if (sword < 0) return DTAP_IDLE;
 
+		// Stop the placer (it gives the hotbar back), then turn to them with the sword out
+		if (ours) this.interaction.disable();
 		this.interaction.rotations().request(client, RotationUtils.lookAt(eyes, AttackUtils.aimPoint(target, eyes, false, 0.1)), 5);
 		if (player.getInventory().getSelectedSlot() != sword) {
 			player.getInventory().setSelectedSlot(sword);
