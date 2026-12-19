@@ -24,6 +24,9 @@ import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.util.Mth;
 import net.minecraft.network.protocol.game.ServerboundClientTickEndPacket;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
@@ -70,6 +73,9 @@ public class GrimCrystalModule extends Module {
 	private final BoolSetting auto = add(new BoolSetting("Auto", "Turn to the best crystal spot and crystals worth breaking by itself; off works only off your crosshair", true));
 	private final BoolSetting obby = add(new BoolSetting("Auto obby", "Place obsidian where a crystal would hurt an enemy more than you and there's no base, like beside a player above you", true));
 	private final EnumSetting<Raycast> raycast = add(new EnumSetting<>("Raycast", "Normal traces line of sight, Target pins one block", Raycast.NORMAL));
+	private final BoolSetting dtap = add(new BoolSetting("DTap", "When you and your enemy both stand on flat ground (at least 4x4, nothing to crystal off), sword-hit them first, then place obsidian and a crystal by them while the hit knocks them back, and blow it up as their hit cooldown ends", true));
+	private final BoolSetting dtapHold = add(new BoolSetting("DTap cooldown", "Hold the crystal break until their damage cooldown from the sword hit is over (10 ticks), so the blast does its full damage instead of only what it beats the sword hit by", true)).visibleWhen(dtap::get);
+	private final NumberSetting dtapWindow = add(new NumberSetting("DTap window", "Ticks after the sword hit to obsidian and crystal them before hitting again", 20, 10, 60, 1)).visibleWhen(dtap::get);
 	private final BoolSetting render = add(new BoolSetting("Render", "Show where it's crystalling and placing obsidian", true));
 	private final ColorSetting crystalColor = add(new ColorSetting("Crystal color", "Box on the crystal spot", 0xFFFF77C8)).visibleWhen(render::get);
 	private final ColorSetting obbyColor = add(new ColorSetting("Obby color", "Box on the obsidian spot", 0xFF8A5CFF)).visibleWhen(render::get);
@@ -124,6 +130,10 @@ public class GrimCrystalModule extends Module {
 	private boolean shownObby;
 	private float shownDamage, shownSelf;
 	private long shownTime;
+	/** The tick of the last DTap sword hit. */
+	private long dtapHit = -1000L;
+	private static final int DTAP_COOLDOWN = 10;
+	private static final int DTAP_IDLE = 0, DTAP_HIT = 1, DTAP_WAIT = 2;
 
 	public GrimCrystalModule() {
 		super("GrimCrystal", "Places and breaks crystals that hurt enemies more than you (from Arch's AutoCrystal)", Category.ATTACK);
@@ -139,6 +149,7 @@ public class GrimCrystalModule extends Module {
 		this.plannedTick = -1;
 		this.enemiesTick = -1;
 		this.shownPos = null;
+		this.dtapHit = -1000L;
 	}
 
 	@Override
@@ -156,6 +167,9 @@ public class GrimCrystalModule extends Module {
 		this.interaction.setDefaultDelays(this.placeDelay.getInt(), this.switchDelay.getInt());
 		this.interaction.tickSwap(client);
 		++this.ticks;
+		// DTap: the sword hit goes first; while it's lining up nothing else happens
+		int dtapState = this.dtap.get() ? this.dtapTick(client) : DTAP_IDLE;
+		if (dtapState != DTAP_IDLE) return;
 		boolean acted = this.crosshair(client);
 		if (!acted && this.auto.get()) acted = this.autoBreak(client);
 		this.interaction.tick(client);
@@ -202,6 +216,7 @@ public class GrimCrystalModule extends Module {
 	private boolean breakCrystal(Minecraft client, EndCrystal crystal) {
 		LocalPlayer player = client.player;
 		ItemStack stack = player.getMainHandItem();
+		if (this.holdBreak()) return false;
 		if (player.isHandsBusy() || !stack.isItemEnabled(client.level.enabledFeatures()) || player.cannotAttackWithItem(stack, 0)) return false;
 		if (AttackUtils.attack(client, crystal)) {
 			this.nextBreak = this.ticks + (long) this.breakDelay.getInt();
@@ -213,7 +228,7 @@ public class GrimCrystalModule extends Module {
 	/** Auto: turns to the crystal most worth breaking in reach, and hits it once the server's rotation is on it. */
 	private boolean autoBreak(Minecraft client) {
 		LocalPlayer player = client.player;
-		if (!BlockInteractionController.active(client) || !Gameplay.canAct(client)) return false;
+		if (!BlockInteractionController.active(client) || !Gameplay.canAct(client) || this.holdBreak()) return false;
 		double range = player.entityInteractionRange();
 		Vec3 eyes = player.getEyePosition();
 		EndCrystal best = null;
@@ -234,6 +249,69 @@ public class GrimCrystalModule extends Module {
 		EntityHitResult hit = RotationRaycast.entities(this.interaction.rotations().current(client), range, entity -> entity == target);
 		if (hit == null || !AttackUtils.isInRange(player, hit)) return false;
 		return this.breakCrystal(client, target);
+	}
+
+	// ---------------------------------------------------------------- DTap
+
+	/**
+	 * Sword-hits the nearest enemy when you're both on flat ground and the last DTap is over. Turns to
+	 * them and switches to the sword first (WAIT while that's going on), then hits (HIT). IDLE when
+	 * there's nothing to DTap, so the normal crystalling runs; after a hit it's IDLE for DTap window
+	 * ticks, and the normal plan obsidians and crystals them.
+	 */
+	private int dtapTick(Minecraft client) {
+		LocalPlayer player = client.player;
+		if (this.ticks - this.dtapHit <= this.dtapWindow.getInt()) return DTAP_IDLE;
+		if (!Gameplay.canAct(client) || client.gameMode == null || player.isUsingItem() || SlotSelection.isOwned()) return DTAP_IDLE;
+		List<Player> enemies = this.enemies(client);
+		if (enemies.isEmpty() || InventoryUtils.findHotbar(player.getInventory(), Items.END_CRYSTAL) < 0) return DTAP_IDLE;
+		Player target = enemies.get(0);
+		if (Math.abs(player.getY() - target.getY()) > 0.6 || !flatAround(client, player) || !flatAround(client, target)) return DTAP_IDLE;
+		double reach = player.entityInteractionRange();
+		Vec3 eyes = player.getEyePosition();
+		if (eyes.distanceToSqr(RotationUtils.nearestPoint(eyes, target.getBoundingBox())) > reach * reach) return DTAP_IDLE;
+		int sword = InventoryUtils.findHotbar(player.getInventory(), stack -> stack.is(ItemTags.SWORDS));
+		if (sword < 0) return DTAP_IDLE;
+
+		this.interaction.rotations().request(client, RotationUtils.lookAt(eyes, AttackUtils.aimPoint(target, eyes, false, 0.1)), 5);
+		if (player.getInventory().getSelectedSlot() != sword) {
+			player.getInventory().setSelectedSlot(sword);
+			SlotSelection.syncCarriedItem(client);
+			this.selectedSlot = sword;
+			this.switchTick = this.ticks;
+			return DTAP_WAIT;
+		}
+		if (this.ticks - this.switchTick < this.switchDelay.getInt() || player.getAttackStrengthScale(0.5F) < 0.9F) return DTAP_WAIT;
+		EntityHitResult hit = RotationRaycast.entities(this.interaction.rotations().current(client), reach, entity -> entity == target);
+		if (hit == null || !AttackUtils.isInRange(player, hit) || !AttackUtils.attack(client, target)) return DTAP_WAIT;
+		this.dtapHit = this.ticks;
+		return DTAP_HIT;
+	}
+
+	/** While their damage cooldown from the DTap hit runs, a crystal would only do what it beats the hit by. */
+	private boolean holdBreak() {
+		return this.dtap.get() && this.dtapHold.get() && this.ticks - this.dtapHit < DTAP_COOLDOWN;
+	}
+
+	/**
+	 * Whether {@code p} stands on flat ground: the 4x4 round them solid underneath with room to stand
+	 * (obsidian or bedrock at their feet counts as room, so a crystal base doesn't stop the next DTap).
+	 */
+	private static boolean flatAround(Minecraft client, Player p) {
+		if (!p.onGround()) return false;
+		int x0 = Mth.floor(p.getX() + 0.5) - 2, z0 = Mth.floor(p.getZ() + 0.5) - 2, y = p.blockPosition().getY();
+		for (int dx = 0; dx < 4; dx++) {
+			for (int dz = 0; dz < 4; dz++) {
+				BlockPos ground = new BlockPos(x0 + dx, y - 1, z0 + dz);
+				if (!client.level.getBlockState(ground).isFaceSturdy(client.level, ground, Direction.UP)) return false;
+				for (int dy = 0; dy < 2; dy++) {
+					BlockPos at = ground.above(dy + 1);
+					BlockState state = client.level.getBlockState(at);
+					if (!state.getCollisionShape(client.level, at).isEmpty() && !(dy == 0 && isBase(state))) return false;
+				}
+			}
+		}
+		return true;
 	}
 
 	/**
