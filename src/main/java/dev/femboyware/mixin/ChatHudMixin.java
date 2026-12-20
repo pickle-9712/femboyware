@@ -9,6 +9,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** Chat Plus: timestamps, anti spam and mentions on each new message, and a longer history. */
 @Mixin(ChatComponent.class)
@@ -23,6 +25,12 @@ public class ChatHudMixin {
 	private Component femboyware$chatPlus(Component message) {
 		if (FemboyWare.getModules() == null) return message;
 		return FemboyWare.getModules().get(ChatPlusModule.class).process(message, (ChatHudAccessor) this);
+	}
+
+	/** Chat Plus Keep Chat: leaving a server wipes chat and its history (true); F3+D (false) still clears it. */
+	@Inject(method = "clearMessages", at = @At("HEAD"), cancellable = true)
+	private void femboyware$keepChat(boolean history, CallbackInfo ci) {
+		if (history && FemboyWare.getModules() != null && FemboyWare.getModules().get(ChatPlusModule.class).keepsChat()) ci.cancel();
 	}
 
 	@ModifyConstant(method = {"addMessageToQueue(Lnet/minecraft/client/GuiMessage;)V", "addMessageToDisplayQueue"}, constant = @Constant(intValue = 100), require = 0)

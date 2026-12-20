@@ -31,6 +31,7 @@ public class ChatPlusModule extends Module {
 	private final ColorSetting highlightColor = add(new ColorSetting("Highlight Color", "Colour of the mention marker", 0xFFFF77C8)).visibleWhen(highlight::get);
 	private final BoolSetting ding = add(new BoolSetting("Ding", "Play a soft sound when you're mentioned", true)).visibleWhen(highlight::get);
 	private final BoolSetting longHistory = add(new BoolSetting("Long History", "Keep 1000 lines instead of 100", true));
+	private final BoolSetting keepChat = add(new BoolSetting("Keep Chat", "Keep your chat (and what you sent, for the up arrow) when you disconnect or change servers, instead of it being wiped", true));
 
 	/** The last message as it arrived, without our additions, and how many times in a row it came. */
 	private String lastRaw = "";
@@ -39,6 +40,11 @@ public class ChatPlusModule extends Module {
 	public ChatPlusModule() {
 		super("Chat Plus", "Timestamps, anti spam, mentions and longer chat history", Category.MISC);
 		setEnabled(true);
+	}
+
+	/** Whether leaving a server keeps chat; read by ChatHudMixin (F3+D still clears it). */
+	public boolean keepsChat() {
+		return isEnabled() && keepChat.get();
 	}
 
 	/** How many lines chat keeps; read by ChatHudMixin. */

@@ -28,7 +28,7 @@ import net.minecraft.world.entity.player.Player;
  */
 public class ReverseKbDisplaceModule extends Module {
 	private final BoolSetting playersOnly = add(new BoolSetting("Players Only", "Only pull players, not mobs", true));
-	private final BoolSetting sprint = add(new BoolSetting("Sprint Hit", "Send your sprint again before each hit, so every hit of a combo is a sprint hit and pulls (otherwise only the first does)", true));
+	private final BoolSetting sprint = add(new BoolSetting("Force Sprint", "Makes every hit a sprint hit, so it pulls: tells the server you're sprinting right before it, even standing still or after a hit stopped your sprint", true));
 	private final NumberSetting minCharge = add(new NumberSetting("Min Charge", "Only hits at least this charged; under 0.9 a hit isn't a sprint hit, so it only pulls with Knockback", 0.9, 0, 1, 0.05));
 	public enum Mode { FLICK, PACKET }
 
@@ -92,9 +92,9 @@ public class ReverseKbDisplaceModule extends Module {
 		return Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(dz, dx)) - 90f);
 	}
 
-	/** Whether this hit will be a sprint hit: sprinting, or about to be with Sprint Hit while moving. */
+	/** Whether this hit will be a sprint hit: sprinting, or made one by Force Sprint. */
 	private boolean sprintHit() {
-		return mc.player.isSprinting() || sprint.get() && mc.player.input.getMoveVector().lengthSquared() > 0;
+		return mc.player.isSprinting() || sprint.get();
 	}
 
 	/** Before the attack packet: you face the other way on the server, sprinting. */
@@ -103,7 +103,7 @@ public class ReverseKbDisplaceModule extends Module {
 		if (hitting || !mode.is(Mode.PACKET) || !pulls(target)) return;
 		resprint();
 		Rotation real = FemboyWare.getRotations().getServerRotation();
-		if (!sprintHit()) say("not sprinting, so only the normal push (hold W, or turn on Sprint Hit)");
+		if (!sprintHit()) say("not sprinting, so only the normal push (turn on Force Sprint)");
 		mc.getConnection().send(new ServerboundMovePlayerPacket.Rot(awayFrom(target), real.pitch(), mc.player.onGround(), mc.player.horizontalCollision));
 		reversed = true;
 	}
@@ -117,8 +117,9 @@ public class ReverseKbDisplaceModule extends Module {
 		mc.getConnection().send(new ServerboundMovePlayerPacket.Rot(real.yaw(), real.pitch(), mc.player.onGround(), mc.player.horizontalCollision));
 	}
 
+	/** Right before the hit: the server has you sprinting, whatever you're doing (only the sprint push pulls). */
 	private void resprint() {
-		if (!sprint.get() || mc.player.input.getMoveVector().lengthSquared() == 0) return;
+		if (!sprint.get()) return;
 		if (mc.player.isSprinting()) {
 			mc.getConnection().send(new ServerboundPlayerCommandPacket(mc.player, ServerboundPlayerCommandPacket.Action.STOP_SPRINTING));
 		}
@@ -191,7 +192,7 @@ public class ReverseKbDisplaceModule extends Module {
 			return;
 		}
 		if (!away) say("normal hit: something else kept your rotation (another module turning you), so it never faced away");
-		else if (!sprintHit()) say("not sprinting, so only the normal push (hold W, or turn on Sprint Hit)");
+		else if (!sprintHit()) say("not sprinting, so only the normal push (turn on Force Sprint)");
 		else say("pulled " + target.getName().getString());
 		resprint();
 		hitting = true;
