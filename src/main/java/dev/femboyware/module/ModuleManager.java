@@ -268,6 +268,7 @@ public class ModuleManager {
 		register(new HoleFillerModule());
 		register(new MaceKillerModule());
 		register(new MoreKnockbackModule());
+		register(new dev.femboyware.module.combat.ReverseKbDisplaceModule());
 		register(new TrapModule());
 		register(new dev.femboyware.module.combat.TriggerBotModule());
 		register(new dev.femboyware.module.combat.AimAssistModule());

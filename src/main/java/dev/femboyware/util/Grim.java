@@ -45,6 +45,11 @@ public final class Grim {
 		return outer;
 	}
 
+	/** The module the module manager is running right now, or null (your own clicks, the game). */
+	public static Module current() {
+		return current.get();
+	}
+
 	/** Whether the module being run has Grim on. */
 	public static boolean on() {
 		Module module = current.get();

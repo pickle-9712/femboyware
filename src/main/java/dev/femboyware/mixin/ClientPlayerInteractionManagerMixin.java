@@ -32,6 +32,11 @@ public class ClientPlayerInteractionManagerMixin {
 			ci.cancel();
 			return;
 		}
+		// Reverse KB Displace with Grim: your click waits a tick while the server sees you face away
+		if (dev.femboyware.module.combat.ReverseKbDisplaceModule.hold(target)) {
+			ci.cancel();
+			return;
+		}
 		FemboyWare.getModules().onPreAttack(target);
 		if (FemboyWare.getModules().get(ServerLarpModule.class).onAttack(target)
 			|| FemboyWare.getModules().get(FakePlayerModule.class).onAttack(player, target)) {
