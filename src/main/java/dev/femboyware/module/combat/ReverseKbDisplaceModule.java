@@ -34,6 +34,7 @@ public class ReverseKbDisplaceModule extends Module {
 
 	private final dev.femboyware.setting.EnumSetting<Mode> mode = add(new dev.femboyware.setting.EnumSetting<>("Mode",
 		"Flick: your click waits a tick while the server sees you face away, works with anticheats. Packet: instant and on every hit (Aura's too), only on servers without an anticheat", Mode.FLICK));
+	private final BoolSetting debug = add(new BoolSetting("Debug", "Say in chat what happened to each hit: pulled, or why not", false));
 
 	/** A hit sent the other way that still needs your real rotation sent after it. */
 	private boolean reversed;
@@ -68,7 +69,32 @@ public class ReverseKbDisplaceModule extends Module {
 
 	private boolean pulls(Entity target) {
 		if (!(target instanceof LivingEntity) || playersOnly.get() && !(target instanceof Player)) return false;
-		return mc.player.getAttackStrengthScale(0.5f) >= minCharge.getFloat();
+		float charge = mc.player.getAttackStrengthScale(0.5f);
+		if (charge < minCharge.getFloat()) {
+			say("normal hit: charge " + round(charge) + " is under Min Charge");
+			return false;
+		}
+		return true;
+	}
+
+	private void say(String what) {
+		if (debug.get()) dev.femboyware.util.ChatUtil.chat("Reverse KB: " + what);
+	}
+
+	private static String round(double v) {
+		return String.format(java.util.Locale.ROOT, "%.2f", v);
+	}
+
+	/** Facing straight away from {@code target}, so the sprint push sends them right at you. */
+	private static float awayFrom(Entity target) {
+		double dx = mc.player.getX() - target.getX(), dz = mc.player.getZ() - target.getZ();
+		if (dx * dx + dz * dz < 1e-4) return Mth.wrapDegrees(mc.player.getYRot() + 180);
+		return Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(dz, dx)) - 90f);
+	}
+
+	/** Whether this hit will be a sprint hit: sprinting, or about to be with Sprint Hit while moving. */
+	private boolean sprintHit() {
+		return mc.player.isSprinting() || sprint.get() && mc.player.input.getMoveVector().lengthSquared() > 0;
 	}
 
 	/** Before the attack packet: you face the other way on the server, sprinting. */
@@ -77,7 +103,8 @@ public class ReverseKbDisplaceModule extends Module {
 		if (hitting || !mode.is(Mode.PACKET) || !pulls(target)) return;
 		resprint();
 		Rotation real = FemboyWare.getRotations().getServerRotation();
-		mc.getConnection().send(new ServerboundMovePlayerPacket.Rot(Mth.wrapDegrees(real.yaw() + 180), real.pitch(), mc.player.onGround(), mc.player.horizontalCollision));
+		if (!sprintHit()) say("not sprinting, so only the normal push (hold W, or turn on Sprint Hit)");
+		mc.getConnection().send(new ServerboundMovePlayerPacket.Rot(awayFrom(target), real.pitch(), mc.player.onGround(), mc.player.horizontalCollision));
 		reversed = true;
 	}
 
@@ -110,6 +137,8 @@ public class ReverseKbDisplaceModule extends Module {
 		if (modules == null) return false;
 		ReverseKbDisplaceModule self = modules.get(ReverseKbDisplaceModule.class);
 		if (!self.isEnabled() || !self.mode.is(Mode.FLICK) || self.hitting || dev.femboyware.util.Grim.current() != null || mc.player == null) return false;
+		// Clicking again while one's held: it's the same hit, so the wait isn't started over
+		if (self.held != null) return true;
 		if (!self.pulls(target)) return false;
 		self.held = target;
 		self.away = false;
@@ -119,7 +148,7 @@ public class ReverseKbDisplaceModule extends Module {
 	}
 
 	private void faceAway() {
-		awayYaw = Mth.wrapDegrees(mc.player.getYRot() + 180);
+		awayYaw = awayFrom(held);
 		FemboyWare.getRotations().request(new Rotation(awayYaw, mc.player.getXRot()), 250, 180f, false, false);
 	}
 
@@ -152,8 +181,18 @@ public class ReverseKbDisplaceModule extends Module {
 		Entity target = held;
 		held = null;
 		// Still there and in vanilla reach after the tick it waited
-		if (!target.isAlive() || target.isRemoved() || target.level() != mc.level) return;
-		if (target.getBoundingBox().distanceToSqr(mc.player.getEyePosition()) > dev.femboyware.util.Grim.REACH * dev.femboyware.util.Grim.REACH) return;
+		if (!target.isAlive() || target.isRemoved() || target.level() != mc.level) {
+			say("dropped: they're gone");
+			return;
+		}
+		double reach = Math.sqrt(target.getBoundingBox().distanceToSqr(mc.player.getEyePosition()));
+		if (reach > dev.femboyware.util.Grim.REACH) {
+			say("dropped: out of reach after the wait (" + round(reach) + " blocks)");
+			return;
+		}
+		if (!away) say("normal hit: something else kept your rotation (another module turning you), so it never faced away");
+		else if (!sprintHit()) say("not sprinting, so only the normal push (hold W, or turn on Sprint Hit)");
+		else say("pulled " + target.getName().getString());
 		resprint();
 		hitting = true;
 		try {
