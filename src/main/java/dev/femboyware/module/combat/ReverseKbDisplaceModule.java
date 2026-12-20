@@ -19,20 +19,25 @@ import net.minecraft.world.entity.player.Player;
  * the first push. With the server thinking you face the other way at that moment, the second push
  * comes back through you: they end up moving about 0.3 towards you, more with Knockback.
  * <p>
- * Normally a rotation the other way is sent just before the hit and your real one straight after,
- * so it works on any hit, Aura's included. With Grim on it's done like the mouse flick: your click
- * waits a tick, that tick's movement packet faces away, and the hit goes out at the start of the
- * next, before the packet that faces them again.
+ * Flick (the default) does it like the mouse flick: your click waits a tick, that tick's movement
+ * packet faces away, and the hit goes out at the start of the next, before the packet that faces
+ * them again. No packets of its own, so anticheats (Grim and the like) let it through. Packet sends
+ * a rotation the other way just before the hit and your real one straight after, so it's instant
+ * and works on any hit, Aura's included, but those extra rotation packets get dropped by servers
+ * with an anticheat, and then the hit knocks them away as usual.
  */
 public class ReverseKbDisplaceModule extends Module {
 	private final BoolSetting playersOnly = add(new BoolSetting("Players Only", "Only pull players, not mobs", true));
 	private final BoolSetting sprint = add(new BoolSetting("Sprint Hit", "Send your sprint again before each hit, so every hit of a combo is a sprint hit and pulls (otherwise only the first does)", true));
 	private final NumberSetting minCharge = add(new NumberSetting("Min Charge", "Only hits at least this charged; under 0.9 a hit isn't a sprint hit, so it only pulls with Knockback", 0.9, 0, 1, 0.05));
-	private final BoolSetting grim = addGrim();
+	public enum Mode { FLICK, PACKET }
+
+	private final dev.femboyware.setting.EnumSetting<Mode> mode = add(new dev.femboyware.setting.EnumSetting<>("Mode",
+		"Flick: your click waits a tick while the server sees you face away, works with anticheats. Packet: instant and on every hit (Aura's too), only on servers without an anticheat", Mode.FLICK));
 
 	/** A hit sent the other way that still needs your real rotation sent after it. */
 	private boolean reversed;
-	/** Grim: the click being held a tick, and whether the hit is this module's own (not held again). */
+	/** Flick: the click being held a tick, and whether the hit is this module's own (not held again). */
 	private Entity held;
 	private boolean hitting;
 	/** The yaw facing away, whether a movement packet has carried it yet, and ticks waited for one. */
@@ -42,6 +47,17 @@ public class ReverseKbDisplaceModule extends Module {
 
 	public ReverseKbDisplaceModule() {
 		super("Reverse KB Displace", "Your hits knock people towards you instead of away", Category.ATTACK);
+	}
+
+	@Override
+	public String getInfo() {
+		return mode.getDisplayName();
+	}
+
+	/** Flick's held hit goes at the start of the tick, before its movement packet. */
+	@Override
+	public boolean actsBeforeMovement() {
+		return mode.is(Mode.FLICK);
 	}
 
 	@Override
@@ -58,7 +74,7 @@ public class ReverseKbDisplaceModule extends Module {
 	/** Before the attack packet: you face the other way on the server, sprinting. */
 	@Override
 	public void onPreAttack(Entity target) {
-		if (hitting || grim.get() || !pulls(target)) return;
+		if (hitting || !mode.is(Mode.PACKET) || !pulls(target)) return;
 		resprint();
 		Rotation real = FemboyWare.getRotations().getServerRotation();
 		mc.getConnection().send(new ServerboundMovePlayerPacket.Rot(Mth.wrapDegrees(real.yaw() + 180), real.pitch(), mc.player.onGround(), mc.player.horizontalCollision));
@@ -83,17 +99,17 @@ public class ReverseKbDisplaceModule extends Module {
 		mc.player.setSprinting(true);
 	}
 
-	// ---------------------------------------------------------------- Grim: the flick
+	// ---------------------------------------------------------------- Flick
 
 	/**
-	 * From the attack mixin: with Grim on, holds your own click for a tick (not other modules' hits)
+	 * From the attack mixin: in Flick, holds your own click for a tick (not other modules' hits)
 	 * and turns this tick's movement packet the other way. True if it was held.
 	 */
 	public static boolean hold(Entity target) {
 		var modules = FemboyWare.getModules();
 		if (modules == null) return false;
 		ReverseKbDisplaceModule self = modules.get(ReverseKbDisplaceModule.class);
-		if (!self.isEnabled() || !self.grim.get() || self.hitting || dev.femboyware.util.Grim.current() != null || mc.player == null) return false;
+		if (!self.isEnabled() || !self.mode.is(Mode.FLICK) || self.hitting || dev.femboyware.util.Grim.current() != null || mc.player == null) return false;
 		if (!self.pulls(target)) return false;
 		self.held = target;
 		self.away = false;
@@ -127,7 +143,7 @@ public class ReverseKbDisplaceModule extends Module {
 			&& Math.abs(Mth.wrapDegrees(packet.getYRot(0) - awayYaw)) < 1) away = true;
 	}
 
-	/** Grim runs this at the start of the tick after the click, before its movement packet. */
+	/** Run at the start of the tick after the click, before its movement packet. */
 	@Override
 	public void onPostMotion() {
 		if (held == null) return;
