@@ -186,10 +186,20 @@ public class ReverseKbDisplaceModule extends Module {
 		if (Float.isNaN(yaw)) return false;
 		self.held = target;
 		self.awayYaw = yaw;
-		self.away = false;
+		// Already facing that way (sending them straight on): no turn to wait for, the next packet has it
+		self.away = Math.abs(Mth.wrapDegrees(FemboyWare.getRotations().getServerRotation().yaw() - yaw)) < 1;
 		self.waited = 0;
 		self.faceAway();
 		return true;
+	}
+
+	protected boolean playersOnly() {
+		return playersOnly.get();
+	}
+
+	/** Flick: a click is being held for its hit. */
+	protected boolean holding() {
+		return held != null;
 	}
 
 	private void faceAway() {

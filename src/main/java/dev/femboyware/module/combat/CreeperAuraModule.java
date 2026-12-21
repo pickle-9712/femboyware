@@ -284,7 +284,7 @@ public class CreeperAuraModule extends Module {
 	}
 
 	/** Whether a creeper blast at {@code at} would hit you for at most Max Self Damage. */
-	private boolean selfSafe(Vec3 at) {
+	public boolean selfSafe(Vec3 at) {
 		float damage = DamageCalculator.explosionDamage(mc.player, mc.player.getBoundingBox(), at, CREEPER_POWER, false, false);
 		return damage <= maxSelfDamage.get() && damage < mc.player.getHealth() + mc.player.getAbsorptionAmount();
 	}
