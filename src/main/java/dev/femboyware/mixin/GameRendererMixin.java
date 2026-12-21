@@ -30,7 +30,7 @@ public class GameRendererMixin {
 	/** FBI Raid: no hand in front of the camera while it films you being walked out. */
 	@Inject(method = "renderItemInHand", at = @At("HEAD"), cancellable = true, require = 0)
 	private void femboyware$raidHand(CallbackInfo ci) {
-		if (FemboyWare.getModules() != null && FemboyWare.getModules().get(dev.femboyware.module.larp.FbiRaidModule.class).hidesHand()) ci.cancel();
+		if (FemboyWare.getModules() != null && FemboyWare.getModules().get(dev.femboyware.module.larp.FbiRaidModule.class).hidesHand() || dev.femboyware.module.effects.KillCamModule.playing()) ci.cancel();
 	}
 
 	/** Glass Items: keep the frame just before the hand draws, so what the hand changes can become glass. */

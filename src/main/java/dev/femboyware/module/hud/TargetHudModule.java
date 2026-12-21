@@ -125,8 +125,11 @@ public class TargetHudModule extends HudElement {
 			HudKit.text(context, abs, after, top + 17.3f, 0.62f, usesCustomColors() ? absorptionColor.get() : Theme.absorption(), true);
 			after += HudKit.width(abs, 0.62f, true) + 3;
 		}
+		// Totem Tracker's fuller line (totem in hand, how many left) when it's on
+		String totems = dev.femboyware.module.render.TotemTrackerModule.text(target);
 		int popped = pops.getOrDefault(target.getId(), 0);
-		if (popped > 0) HudKit.text(context, "· " + popped + (popped == 1 ? " pop" : " pops"), after, top + 17.5f, 0.58f, HudKit.MUTED, false);
+		if (totems != null) HudKit.text(context, "· " + totems, after, top + 17.5f, 0.58f, dev.femboyware.module.render.TotemTrackerModule.color(target), false);
+		else if (popped > 0 && !FemboyWare.isEnabled(dev.femboyware.module.render.TotemTrackerModule.class)) HudKit.text(context, "· " + popped + (popped == 1 ? " pop" : " pops"), after, top + 17.5f, 0.58f, HudKit.MUTED, false);
 		String dist = String.format(Locale.ROOT, "%.1f m", mc.player.distanceTo(target));
 		HudKit.text(context, dist, left + WIDTH - 6 - HudKit.width(dist, 0.58f, false), top + 17.5f, 0.58f, HudKit.MUTED, false);
 

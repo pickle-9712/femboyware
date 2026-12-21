@@ -17,6 +17,8 @@ public class EntityRenderManagerMixin {
 	@ModifyReturnValue(method = "shouldRender", at = @At("RETURN"))
 	private boolean femboyware$noRenderEntities(boolean render, Entity entity) {
 		if (!render || FemboyWare.getModules() == null) return render;
+		// Kill Cam's replay: only its stand-ins, not the players as they are now
+		if (dev.femboyware.module.effects.KillCamModule.hides(entity)) return false;
 		if (FemboyWare.isEnabled(dev.femboyware.module.render.NametagsModule.class) && dev.femboyware.module.render.NametagsModule.isServerNametag(entity)) return false;
 		return !FemboyWare.getModules().get(NoRenderModule.class).hidesEntity(entity);
 	}

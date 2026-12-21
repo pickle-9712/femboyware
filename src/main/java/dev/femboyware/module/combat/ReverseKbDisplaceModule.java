@@ -47,7 +47,44 @@ public class ReverseKbDisplaceModule extends Module {
 	private int waited;
 
 	public ReverseKbDisplaceModule() {
-		super("Reverse KB Displace", "Your hits knock people towards you instead of away", Category.ATTACK);
+		this("Reverse KB Displace", "Your hits knock people towards you instead of away");
+	}
+
+	protected ReverseKbDisplaceModule(String name, String description) {
+		super(name, description, Category.ATTACK);
+	}
+
+	/**
+	 * The way the server should think you face for the hit's sprint push, or NaN for a normal hit.
+	 * Here straight away from them, so they come back at you; KB Steer aims it elsewhere.
+	 */
+	protected float pushYaw(Entity target) {
+		return awayFrom(target);
+	}
+
+	/**
+	 * Where a sprint hit sends them: the hit halves their speed and adds 0.4 away from you, then the
+	 * sprint push halves it again and adds 0.5 the way you face, so 0.2 away from you plus 0.5 along
+	 * your facing. The yaw to face so the two together go exactly along {@code dx, dz}.
+	 */
+	protected static float yawToSend(Entity target, double dx, double dz) {
+		double ax = target.getX() - mc.player.getX(), az = target.getZ() - mc.player.getZ();
+		double al = Math.sqrt(ax * ax + az * az), dl = Math.sqrt(dx * dx + dz * dz);
+		if (dl < 1e-4) return Float.NaN;
+		dx /= dl;
+		dz /= dl;
+		if (al < 1e-4) {
+			ax = 0;
+			az = 0;
+		} else {
+			ax /= al;
+			az /= al;
+		}
+		// 0.5 * look = k * want - 0.2 * away, with look one long: k^2 - 0.4 k (want . away) - 0.21 = 0
+		double dot = dx * ax + dz * az;
+		double k = 0.2 * dot + Math.sqrt(0.04 * dot * dot + 0.21);
+		double lx = (k * dx - 0.2 * ax) / 0.5, lz = (k * dz - 0.2 * az) / 0.5;
+		return Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(-lx, lz)));
 	}
 
 	@Override
@@ -67,7 +104,7 @@ public class ReverseKbDisplaceModule extends Module {
 		reversed = false;
 	}
 
-	private boolean pulls(Entity target) {
+	protected boolean pulls(Entity target) {
 		if (!(target instanceof LivingEntity) || playersOnly.get() && !(target instanceof Player)) return false;
 		float charge = mc.player.getAttackStrengthScale(0.5f);
 		if (charge < minCharge.getFloat()) {
@@ -77,11 +114,11 @@ public class ReverseKbDisplaceModule extends Module {
 		return true;
 	}
 
-	private void say(String what) {
-		if (debug.get()) dev.femboyware.util.ChatUtil.chat("Reverse KB: " + what);
+	protected void say(String what) {
+		if (debug.get()) dev.femboyware.util.ChatUtil.chat(getName() + ": " + what);
 	}
 
-	private static String round(double v) {
+	protected static String round(double v) {
 		return String.format(java.util.Locale.ROOT, "%.2f", v);
 	}
 
@@ -101,10 +138,12 @@ public class ReverseKbDisplaceModule extends Module {
 	@Override
 	public void onPreAttack(Entity target) {
 		if (hitting || !mode.is(Mode.PACKET) || !pulls(target)) return;
+		float yaw = pushYaw(target);
+		if (Float.isNaN(yaw)) return;
 		resprint();
 		Rotation real = FemboyWare.getRotations().getServerRotation();
 		if (!sprintHit()) say("not sprinting, so only the normal push (turn on Force Sprint)");
-		mc.getConnection().send(new ServerboundMovePlayerPacket.Rot(awayFrom(target), real.pitch(), mc.player.onGround(), mc.player.horizontalCollision));
+		mc.getConnection().send(new ServerboundMovePlayerPacket.Rot(yaw, real.pitch(), mc.player.onGround(), mc.player.horizontalCollision));
 		reversed = true;
 	}
 
@@ -136,12 +175,17 @@ public class ReverseKbDisplaceModule extends Module {
 	public static boolean hold(Entity target) {
 		var modules = FemboyWare.getModules();
 		if (modules == null) return false;
-		ReverseKbDisplaceModule self = modules.get(ReverseKbDisplaceModule.class);
+		// KB Steer first when it's on: both work the same way, only where they're sent differs
+		ReverseKbDisplaceModule self = modules.get(KbSteerModule.class);
+		if (!self.isEnabled()) self = modules.get(ReverseKbDisplaceModule.class);
 		if (!self.isEnabled() || !self.mode.is(Mode.FLICK) || self.hitting || dev.femboyware.util.Grim.current() != null || mc.player == null) return false;
 		// Clicking again while one's held: it's the same hit, so the wait isn't started over
 		if (self.held != null) return true;
 		if (!self.pulls(target)) return false;
+		float yaw = self.pushYaw(target);
+		if (Float.isNaN(yaw)) return false;
 		self.held = target;
+		self.awayYaw = yaw;
 		self.away = false;
 		self.waited = 0;
 		self.faceAway();
@@ -149,7 +193,6 @@ public class ReverseKbDisplaceModule extends Module {
 	}
 
 	private void faceAway() {
-		awayYaw = awayFrom(held);
 		FemboyWare.getRotations().request(new Rotation(awayYaw, mc.player.getXRot()), 250, 180f, false, false);
 	}
 
@@ -193,7 +236,7 @@ public class ReverseKbDisplaceModule extends Module {
 		}
 		if (!away) say("normal hit: something else kept your rotation (another module turning you), so it never faced away");
 		else if (!sprintHit()) say("not sprinting, so only the normal push (turn on Force Sprint)");
-		else say("pulled " + target.getName().getString());
+		else say((this instanceof KbSteerModule ? "steered " : "pulled ") + target.getName().getString());
 		resprint();
 		hitting = true;
 		try {

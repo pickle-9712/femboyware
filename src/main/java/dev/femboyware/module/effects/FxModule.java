@@ -17,7 +17,7 @@ public abstract class FxModule extends Module {
 		return (System.nanoTime() - START) / 1e9;
 	}
 
-	protected static float tickDelta() {
+	public static float tickDelta() {
 		return mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 	}
 

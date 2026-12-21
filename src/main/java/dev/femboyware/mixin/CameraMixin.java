@@ -100,7 +100,7 @@ public abstract class CameraMixin {
 	/** Free Cam renders your body, which vanilla only does in third person. */
 	@ModifyReturnValue(method = "isDetached", at = @At("RETURN"))
 	private boolean femboyware$freeCamThirdPerson(boolean thirdPerson) {
-		return thirdPerson || FemboyWare.isEnabled(FreeCamModule.class) || FemboyWare.isEnabled(CinematicCameraModule.class)
+		return thirdPerson || FemboyWare.isEnabled(FreeCamModule.class) || FemboyWare.isEnabled(CinematicCameraModule.class) || dev.femboyware.module.effects.KillCamModule.playing()
 			|| FemboyWare.getModules() != null && FemboyWare.getModules().get(dev.femboyware.module.larp.FbiRaidModule.class).filming();
 	}
 
@@ -113,6 +113,13 @@ public abstract class CameraMixin {
 		FemboyWare.getModules().get(dev.femboyware.module.larp.CarsModule.class).placeFrame();
 		// The FBI raid's riders in their seats, exactly where the SUVs are this frame
 		FemboyWare.getModules().get(dev.femboyware.module.larp.FbiRaidModule.class).placeFrame();
+		// A kill being replayed: its film camera, with everyone put where they were
+		CinematicCameraModule.View kill = FemboyWare.getModules().get(dev.femboyware.module.effects.KillCamModule.class).view(tickProgress);
+		if (kill != null) {
+			setRotation(kill.yaw(), kill.pitch());
+			setPosition(kill.pos());
+			return;
+		}
 		// Being walked out by the FBI: the raid's camera takes over
 		CinematicCameraModule.View raid = FemboyWare.getModules().get(dev.femboyware.module.larp.FbiRaidModule.class).view(tickProgress);
 		if (raid != null) {

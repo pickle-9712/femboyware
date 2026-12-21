@@ -269,6 +269,7 @@ public class ModuleManager {
 		register(new MaceKillerModule());
 		register(new MoreKnockbackModule());
 		register(new dev.femboyware.module.combat.ReverseKbDisplaceModule());
+		register(new dev.femboyware.module.combat.KbSteerModule());
 		register(new TrapModule());
 		register(new dev.femboyware.module.combat.TriggerBotModule());
 		register(new dev.femboyware.module.combat.AimAssistModule());
@@ -456,6 +457,8 @@ public class ModuleManager {
 		register(new LightningLinkModule());
 		register(new ComboCounterModule());
 		register(new TotemPopsModule());
+		register(new dev.femboyware.module.render.TotemTrackerModule());
+		register(new dev.femboyware.module.effects.KillCamModule());
 		// Customize: Effects
 		register(new WingsModule());
 		register(new CryptoOrbitModule());
@@ -548,6 +551,7 @@ public class ModuleManager {
 		register(new NukerModule());
 		register(new PacketMineModule());
 		register(new PearlChaserModule());
+		register(new dev.femboyware.module.movement.PearlRushModule());
 		register(new SoilRipperModule());
 		register(new SpeedMineModule());
 		register(new TpsSyncModule());
@@ -815,6 +819,11 @@ public class ModuleManager {
 		try {
 			var raid = get(dev.femboyware.module.larp.FbiRaidModule.class);
 			// The raid's end card, and its film shots: nothing else drawn over them but the letterbox
+			// Kill Cam's replay: only its film bars and banner
+			if (dev.femboyware.module.effects.KillCamModule.playing()) {
+				get(dev.femboyware.module.effects.KillCamModule.class).onRender2D(context, tickDelta);
+				return;
+			}
 			if (raid.seizedScreenShowing() || raid.hidesHud()) {
 				raid.onRender2D(context, tickDelta);
 				return;

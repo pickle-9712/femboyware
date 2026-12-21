@@ -49,7 +49,7 @@ public class InGameHudMixin {
 	/** Crosshair: our own in place of Minecraft's. */
 	@Inject(method = CROSSHAIR, at = @At("HEAD"), cancellable = true)
 	private void femboyware$crosshair(GuiGraphics context, DeltaTracker tickCounter, CallbackInfo ci) {
-		if (FemboyWare.getModules().get(dev.femboyware.module.larp.FbiRaidModule.class).hidesHud()) {
+		if (FemboyWare.getModules().get(dev.femboyware.module.larp.FbiRaidModule.class).hidesHud() || dev.femboyware.module.effects.KillCamModule.playing()) {
 			ci.cancel();
 			return;
 		}
@@ -61,7 +61,13 @@ public class InGameHudMixin {
 	/** The raid's a film from the first shot to the end: no hotbar, hearts or item names over it. */
 	@Inject(method = {HOTBAR, NAME, EFFECTS, SCOREBOARD}, at = @At("HEAD"), cancellable = true)
 	private void femboyware$raidFilm(CallbackInfo ci) {
-		if (FemboyWare.getModules() != null && FemboyWare.getModules().get(dev.femboyware.module.larp.FbiRaidModule.class).hidesHud()) ci.cancel();
+		if (FemboyWare.getModules() != null && (FemboyWare.getModules().get(dev.femboyware.module.larp.FbiRaidModule.class).hidesHud() || dev.femboyware.module.effects.KillCamModule.playing())) ci.cancel();
+	}
+
+	/** Kill Cam's replay: no chat over the film. */
+	@Inject(method = {"renderChat", "extractChat"}, at = @At("HEAD"), cancellable = true, require = 0)
+	private void femboyware$killCamChat(CallbackInfo ci) {
+		if (dev.femboyware.module.effects.KillCamModule.playing()) ci.cancel();
 	}
 
 	/** Potion Effects: its own list in place of the vanilla icons in the corner. */

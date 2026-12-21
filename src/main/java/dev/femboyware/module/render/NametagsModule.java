@@ -152,6 +152,8 @@ public class NametagsModule extends Module {
 		if (health.get()) builder.append(' ').append(formatHealth(player));
 		if (ping.get()) builder.append(' ').append(getPing(player)).append("ms");
 		if (distance.get()) builder.append(' ').append(String.format("%.0fm", dist));
+		String totems = TotemTrackerModule.nametag(player);
+		if (totems != null) builder.append(' ').append(totems);
 		return builder.toString();
 	}
 
@@ -173,8 +175,12 @@ public class NametagsModule extends Module {
 			x += font.width(text);
 		}
 		if (distance.get()) {
-			context.drawString(font, String.format(" %.0fm", dist), x, y, 0xFFAAAAAA);
+			String text = String.format(" %.0fm", dist);
+			context.drawString(font, text, x, y, 0xFFAAAAAA);
+			x += font.width(text);
 		}
+		String totems = TotemTrackerModule.nametag(player);
+		if (totems != null) context.drawString(font, " " + totems, x, y, TotemTrackerModule.color(player));
 	}
 
 	private List<ItemStack> collectItems(Player player) {
