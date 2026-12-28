@@ -14,15 +14,19 @@ import dev.femboyware.util.ChatUtil;
 import dev.femboyware.util.ChunkScanner;
 import dev.femboyware.util.DonutGoliaths;
 import dev.femboyware.util.DonutStaff;
+import dev.femboyware.util.KnownSeeds;
 import dev.femboyware.util.Mc;
 import dev.femboyware.util.SeedSolver;
 import dev.femboyware.util.SeedSolver.Found;
+import dev.femboyware.util.SeedSolver.Kind;
 import dev.femboyware.util.StructureSpotter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.network.chat.ClickEvent;
@@ -35,17 +39,21 @@ import net.minecraft.world.level.Level;
  */
 public class SeedCrackerModule extends Module {
 	private static final String NONE = "None yet";
-	/** What it usually takes; now and then one more. */
-	private static final int USUALLY = 5;
+	/** How sure a find saved by an earlier session counts as, against a new one in the same region. */
+	private static final double SAVED_SCORE = 0.6;
 
 	private final SeedStore store = new SeedStore();
 	private final BoolSetting announce = add(new BoolSetting("Announce Finds", "Tell you about each structure it finds", true));
 	private final ChoiceSetting saved = add(new ChoiceSetting("Saved Seeds", "Seeds it has cracked, by server and DonutSMP goliath", NONE, this::savedLabels));
+	private final BoolSetting publicList = add(new BoolSetting("Public Seed List", "Download the list of server seeds other people have cracked and check it first. Nothing is sent", true));
 	private final ButtonSetting copy = add(new ButtonSetting("Copy Seed", "Copy the seed picked above", this::copyPicked));
 
-	private final List<Found> fresh = new ArrayList<>();
+	private final Map<Found, Double> fresh = new HashMap<>();
+	private final Map<Found, Double> scores = new HashMap<>();
+	/** Finds in one region that fit equally well, so there's no telling which is real. */
+	private final Set<Found> disputed = new HashSet<>();
 	private final ChunkScanner<Boolean> scanner = new ChunkScanner<>(chunk -> {
-		fresh.addAll(StructureSpotter.scan(chunk));
+		StructureSpotter.scan(chunk).forEach((found, score) -> fresh.merge(found, score, Math::max));
 		return null;
 	});
 	private ClientLevel level;
@@ -55,16 +63,16 @@ public class SeedCrackerModule extends Module {
 	private final Map<SeedStore.World, Integer> tried = new HashMap<>();
 
 	public SeedCrackerModule() {
-		super("Seed Cracker", "Works out the world's seed from about 5 temples, shipwrecks, swamp huts or igloos you fly past. "
+		super("Seed Cracker", "Works out the world's seed from the structures you fly past, in any dimension, even half broken ones. Temples, huts, igloos, outposts, shipwrecks and the End's pillars tell it most. "
 			+ CommandManager.PREFIX + "seed shows and copies them", Category.WORLD);
 	}
 
 	@Override
 	public String getInfo() {
-		if (solver != null) return Math.round(solver.progress() * 100) + "%";
-		SeedStore.World here = mc.level == null || !overworld() ? null : here();
+		if (solver != null) return "solving " + Math.round(solver.progress() * 100) + "%";
+		SeedStore.World here = mc.level == null ? null : here();
 		if (here == null) return null;
-		return here.seed != null ? "cracked" : here.found.size() + "/" + USUALLY;
+		return here.seed != null ? "cracked" : (int) (SeedSolver.share(here.found) * 100) + "%, " + here.found.size() + " found";
 	}
 
 	@Override
@@ -75,6 +83,7 @@ public class SeedCrackerModule extends Module {
 		solving = null;
 		scanner.clear();
 		fresh.clear();
+		disputed.clear();
 		level = null;
 	}
 
@@ -84,39 +93,74 @@ public class SeedCrackerModule extends Module {
 			level = mc.level;
 			scanner.clear();
 		}
-		// The nether and end have no structures it can use
-		if (!overworld()) return;
+		if (publicList.get()) KnownSeeds.download();
 		SeedStore.World here = here();
 		if (here == null || here.seed == null) {
 			Long known = store.known(hash());
-			if (known != null) cracked(store.get(server(), place(mc.player.getX(), mc.player.getZ()), hash()), known, true, null);
+			if (known == null) known = KnownSeeds.byHash(hash());
+			if (known != null) cracked(world(), known, true, null);
 		}
 		scanner.tick(mc.options.getEffectiveRenderDistance(), 4, 20_000);
-		for (Found found : fresh) add(found);
+		if (mc.level.dimension() == Level.END && mc.player.tickCount % 20 == 0) {
+			Found pillars = StructureSpotter.endPillars();
+			if (pillars != null) fresh.put(pillars, 1.0);
+		}
+		fresh.forEach(this::add);
 		fresh.clear();
 		if (solver == null) solveNext();
 	}
 
-	private void add(Found found) {
-		int x = (found.chunkX() << 4) + 8;
-		int z = (found.chunkZ() << 4) + 8;
-		SeedStore.World world = store.find(server(), place(x, z), hash());
-		if (world != null && (world.seed != null || world.found.contains(found))) return;
-		world = store.get(server(), place(x, z), hash());
+	/** Everything loaded belongs to the server you're on, so it goes under your place, even from just over a border. */
+	private void add(Found found, double score) {
+		SeedStore.World world = here();
+		if (disputed.contains(found) || world != null && (world.seed != null || world.found.contains(found))) return;
+		world = world();
+		// Only one of a kind starts in each region: keep whichever is more complete
+		Found rival = world.found.stream().filter(other -> found.kind().sameRegion(found, other)).findFirst().orElse(null);
+		if (rival != null) {
+			double known = scores.getOrDefault(rival, SAVED_SCORE);
+			boolean tie = Math.abs(known - score) < 0.03;
+			if (!tie && known > score) return;
+			world.found.remove(rival);
+			tried.remove(world);
+			if (tie) {
+				disputed.add(rival);
+				disputed.add(found);
+				store.save();
+				return;
+			}
+		}
+		scores.put(found, score);
 		world.found.add(found);
 		store.save();
 		if (announce.get()) {
-			ChatUtil.info("Seed Cracker: " + found.kind().label.toLowerCase(Locale.ROOT) + " at " + x + ", " + z
-				+ " (" + world.found.size() + " of about " + USUALLY + (world.place.isEmpty() ? "" : " for " + world.place) + ")");
+			ChatUtil.info("Seed Cracker: " + describe(found) + " (" + (world.place.isEmpty() ? "" : world.place + ": ") + progress(world) + ")");
 		}
+	}
+
+	private static String describe(Found found) {
+		String name = found.kind().label;
+		return found.kind() == Kind.END_PILLARS ? name : name + " at " + ((found.chunkX() << 4) + 8) + ", " + ((found.chunkZ() << 4) + 8);
+	}
+
+	private static String progress(SeedStore.World world) {
+		String progress = world.found.size() + " found, " + (int) (SeedSolver.share(world.found) * 100) + "% of what it needs";
+		// Portals, villages and the like can fill the other half, but never this one
+		boolean stuck = world.found.size() >= 4 && SeedSolver.needsLow(world.found);
+		return stuck ? progress + ", still short of temples, huts, igloos, outposts, shipwrecks or ocean ruins" : progress;
 	}
 
 	private void solveNext() {
 		SeedStore.World world = here();
 		if (world == null || world.seed != null || tried.getOrDefault(world, 0) == world.found.size()) return;
 		List<Found> found = List.copyOf(world.found);
-		if (!SeedSolver.enough(found)) return;
+		Long known = SeedSolver.recognise(found, known());
+		if (known != null) {
+			cracked(world, known, true, null);
+			return;
+		}
 		tried.put(world, found.size());
+		if (!SeedSolver.enough(found)) return;
 		int threads = Math.clamp(Runtime.getRuntime().availableProcessors() / 2, 1, 8);
 		SeedSolver job = new SeedSolver(found, world.hash, threads);
 		solver = job;
@@ -135,6 +179,14 @@ public class SeedCrackerModule extends Module {
 		thread.start();
 	}
 
+	/** Seeds worth checking before searching: every one saved, and DonutSMP's old ones there. */
+	private List<Long> known() {
+		List<Long> known = new ArrayList<>();
+		for (SeedStore.World world : store.cracked()) if (world.full) known.add(world.seed);
+		if (DonutStaff.onDonut()) known.addAll(KnownSeeds.DONUT);
+		return known;
+	}
+
 	private void finished(SeedSolver job, SeedStore.World world, SeedSolver.Result result, int count) {
 		if (solver != job) return;
 		solver = null;
@@ -142,7 +194,7 @@ public class SeedCrackerModule extends Module {
 		if (result == null) return;
 		switch (result.outcome()) {
 			case SOLVED -> cracked(world, result.seed(), true, result.ignored());
-			case LOWER_ONLY -> cracked(world, result.seed(), false, null);
+			case LOWER_ONLY -> cracked(world, result.seed(), false, result.ignored());
 			case NEED_MORE -> {
 				if (announce.get()) ChatUtil.info("Seed Cracker: " + count + " structures still fit too many seeds, find another");
 			}
@@ -157,16 +209,12 @@ public class SeedCrackerModule extends Module {
 		store.crack(world, seed, full);
 		saved.set(labels().entrySet().stream().filter(entry -> entry.getValue() == world).map(Map.Entry::getKey).findFirst().orElse(NONE));
 		if (ignored != null) {
-			ChatUtil.chat("Seed Cracker left out a " + ignored.kind().label.toLowerCase(Locale.ROOT) + " at " + ((ignored.chunkX() << 4) + 8) + ", " + ((ignored.chunkZ() << 4) + 8) + " that didn't fit");
+			ChatUtil.chat("Seed Cracker left out one that didn't fit: " + describe(ignored));
 		}
 		show(world.label(), world);
 	}
 
 	// ---------------------------------------------------------------- where we are
-
-	private static boolean overworld() {
-		return mc.level.dimension() != Level.NETHER && mc.level.dimension() != Level.END;
-	}
 
 	private static long hash() {
 		return ((BiomeManagerAccessor) mc.level.getBiomeManager()).femboyware$getSeedHash();
@@ -176,14 +224,22 @@ public class SeedCrackerModule extends Module {
 		return DonutStaff.onDonut() ? "DonutSMP" : WaypointManager.currentWorld();
 	}
 
-	private static String place(double x, double z) {
+	/** The goliath you're on. Its nether and end are other maps, so those go by their own names. */
+	private static String place() {
 		if (!DonutStaff.onDonut()) return "";
-		DonutGoliaths.Goliath goliath = DonutGoliaths.at(x, z);
+		if (mc.level.dimension() == Level.NETHER) return "Nether";
+		if (mc.level.dimension() == Level.END) return "End";
+		DonutGoliaths.Goliath goliath = DonutGoliaths.at(mc.player.getX(), mc.player.getZ());
 		return goliath == null ? "outside the map" : goliath.label();
 	}
 
+	/** Null if there's nothing about this place yet. */
 	private SeedStore.World here() {
-		return mc.player == null ? null : store.find(server(), place(mc.player.getX(), mc.player.getZ()), hash());
+		return mc.player == null ? null : store.find(server(), place(), hash());
+	}
+
+	private SeedStore.World world() {
+		return store.get(server(), place(), hash());
 	}
 
 	// ---------------------------------------------------------------- getting them back
@@ -223,11 +279,11 @@ public class SeedCrackerModule extends Module {
 
 	public void command(String[] args) {
 		String action = args.length > 1 ? String.join(" ", List.of(args).subList(1, args.length)).toLowerCase(Locale.ROOT) : "";
-		SeedStore.World here = mc.level == null || !overworld() ? null : here();
+		SeedStore.World here = mc.level == null ? null : here();
 		switch (action) {
 			case "" -> {
 				if (here != null && here.seed != null) show(here.label(), here);
-				else if (here != null) ChatUtil.info("Not cracked yet: " + here.found.size() + " of about " + USUALLY + " structures for " + here.label());
+				else if (here != null) ChatUtil.info("Not cracked yet: " + progress(here) + " for " + here.label());
 				else ChatUtil.info("Nothing found here yet. " + CommandManager.PREFIX + "seed list shows every saved seed");
 			}
 			case "forget" -> {
@@ -241,6 +297,7 @@ public class SeedCrackerModule extends Module {
 					solving = null;
 				}
 				tried.remove(here);
+				disputed.clear();
 				store.forget(here);
 				scanner.clear();
 				ChatUtil.info("Forgot the seed and structures of " + here.label());

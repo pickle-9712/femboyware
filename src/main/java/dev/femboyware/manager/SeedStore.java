@@ -7,6 +7,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.femboyware.FemboyWare;
+import dev.femboyware.util.SeedSolver;
 import dev.femboyware.util.SeedSolver.Found;
 import dev.femboyware.util.SeedSolver.Kind;
 import java.io.IOException;
@@ -71,9 +72,9 @@ public class SeedStore {
 		return world;
 	}
 
-	/** A whole seed already cracked for this hash, wherever it was: the same hash is the same seed. */
+	/** A seed already cracked for this hash, wherever it was. Not when the hash is made up: that says nothing about other places. */
 	public Long known(long hash) {
-		for (World world : worlds) if (world.hash == hash && world.seed != null && world.full) return world.seed;
+		for (World world : worlds) if (world.hash == hash && world.seed != null && SeedSolver.hash(world.seed) == hash) return world.seed;
 		return null;
 	}
 
