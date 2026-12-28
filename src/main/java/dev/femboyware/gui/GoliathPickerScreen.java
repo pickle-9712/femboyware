@@ -81,7 +81,7 @@ public class GoliathPickerScreen extends Screen {
 				DonutGoliaths.Goliath g = new DonutGoliaths.Goliath(found / 1000, found % 1000);
 				int rgb = DonutGoliaths.COLORS[g.region()] & 0xFFFFFF;
 				boolean on = picked.contains(g), over = g.equals(hover);
-				int alpha = on ? 0xF0 : over ? 0xA0 : g.region() == DonutGoliaths.EUROPE ? 0x30 : 0x55;
+				int alpha = on ? 0xF0 : over ? 0xA0 : g.rtp() == null ? 0x30 : 0x55;
 				int x = mapX + u * cell, y = mapY + v * cell;
 				context.fill(x, y, x + cell, y + cell, alpha << 24 | rgb);
 				// Thin dark line between different goliaths
@@ -97,7 +97,7 @@ public class GoliathPickerScreen extends Screen {
 			if (px >= mapX && pz >= mapY && px < mapX + side && pz < mapY + side)
 				context.fill((int) px - 2, (int) pz - 2, (int) px + 2, (int) pz + 2, 0xFFFFFFFF);
 		}
-		String info = hover != null ? hover.label() + (hover.region() == DonutGoliaths.EUROPE ? "  (no /rtp)" : "")
+		String info = hover != null ? hover.label() + (hover.rtp() == null ? "  (no /rtp)" : "")
 			: picked.isEmpty() ? "Click or drag to pick goliaths" : picked.size() + (picked.size() == 1 ? " goliath picked" : " goliaths picked");
 		context.drawCenteredString(font, info, width / 2, mapY + side + 7, 0xFFB8B8C8);
 		go.setMessage(Component.literal(picked.isEmpty() ? "Go" : "Go (" + picked.size() + ")"));

@@ -5,16 +5,15 @@ import java.util.Arrays;
 /**
  * DonutSMP's goliaths (the 12,500-block squares its map is cut into) and which region each is in:
  * a 36x36 grid centred on 0,0. Copied from the Anubis client (GPL-3.0, by 4ldenz,
- * https://github.com/4ldenz/Anubis-client).
+ * https://github.com/4ldenz/Anubis-client), with the regions corrected against three community maps.
  */
 public final class DonutGoliaths {
    public static final int GRID = 36;
    public static final int SQUARE = 12500;
    public static final int HALF = 225000;
-   public static final int EUROPE = 2;
-   public static final String[] REGIONS = new String[]{"EU Central", "EU West", "Europe", "NA West", "NA East", "Asia", "Oceania"};
-   public static final String[] RTP = new String[]{"eu central", "eu west", null, "west", "east", "asia", "oceania"};
-   public static final int[] COLORS = new int[]{-7155632, -13076963, -2461482, -12291388, -10773547, -16384, -1213135};
+   public static final String[] REGIONS = new String[]{"EU Central", "EU West", "NA West", "NA East", "Asia", "Oceania"};
+   public static final String[] RTP = new String[]{"eu central", "eu west", "west", "east", "asia", "oceania"};
+   public static final int[] COLORS = new int[]{-7155632, -13076963, -12291388, -10773547, -16384, -1213135};
    public static final int[][][] CELLS = new int[][][]{
       {
             {12, 20, 14, 24},
@@ -64,11 +63,23 @@ public final class DonutGoliaths {
             {32, 30, 34, 32},
             {34, 30, 36, 32},
             {0, 32, 2, 34},
-            {28, 32, 30, 36},
             {32, 32, 34, 36},
             {0, 34, 4, 36},
-            {30, 34, 32, 36},
-            {34, 34, 36, 36}
+            {34, 34, 36, 36},
+            {32, 24, 34, 28},
+            {34, 24, 36, 28},
+            {24, 20, 26, 22},
+            {30, 22, 32, 24},
+            {28, 26, 30, 28},
+            {34, 28, 36, 30},
+            {8, 30, 10, 32},
+            {12, 30, 14, 32},
+            {14, 30, 16, 32},
+            {20, 30, 22, 32},
+            {28, 30, 30, 32},
+            {30, 30, 32, 32},
+            {2, 32, 4, 34},
+            {34, 32, 36, 34}
       },
       {
             {4, 20, 6, 24},
@@ -97,22 +108,10 @@ public final class DonutGoliaths {
             {8, 34, 10, 36},
             {10, 34, 12, 36},
             {12, 34, 14, 36},
-            {18, 34, 20, 36}
-      },
-      {
-            {24, 20, 26, 22},
-            {30, 22, 32, 24},
-            {28, 26, 30, 28},
-            {34, 28, 36, 30},
-            {8, 30, 10, 32},
-            {12, 30, 14, 32},
-            {14, 30, 16, 32},
-            {20, 30, 22, 32},
-            {28, 30, 30, 32},
-            {30, 30, 32, 32},
-            {2, 32, 4, 34},
-            {30, 32, 32, 34},
-            {34, 32, 36, 34}
+            {18, 34, 20, 36},
+            {28, 32, 30, 36},
+            {30, 34, 32, 36},
+            {30, 32, 32, 34}
       },
       {
             {4, 0, 6, 4},
@@ -191,9 +190,7 @@ public final class DonutGoliaths {
             {34, 16, 36, 20},
             {22, 18, 24, 20},
             {32, 20, 34, 24},
-            {34, 20, 36, 24},
-            {32, 24, 34, 28},
-            {34, 24, 36, 28}
+            {34, 20, 36, 24}
       },
       {
             {0, 16, 2, 20},
@@ -231,6 +228,22 @@ public final class DonutGoliaths {
             {10, 12, 12, 16},
             {0, 14, 2, 16}
       }
+   };
+   /** The first square of each goliath /rtp never lands on. */
+   private static final int[][] NO_RTP = new int[][]{
+      {24, 20},
+      {30, 22},
+      {28, 26},
+      {34, 28},
+      {8, 30},
+      {12, 30},
+      {14, 30},
+      {20, 30},
+      {28, 30},
+      {30, 30},
+      {2, 32},
+      {30, 32},
+      {34, 32}
    };
    private static final int[][] LOOKUP = new int[36][36];
 
@@ -273,6 +286,17 @@ public final class DonutGoliaths {
       public record Goliath(int region, int index) {
       public String label() {
          return DonutGoliaths.REGIONS[this.region] + " " + (this.index + 1);
+      }
+
+      /** What to put after /rtp to land in its region, or null if /rtp never lands on it. */
+      public String rtp() {
+         int[] cell = DonutGoliaths.CELLS[this.region][this.index];
+
+         for (int[] no : NO_RTP) {
+            if (no[0] == cell[0] && no[1] == cell[1]) return null;
+         }
+
+         return DonutGoliaths.RTP[this.region];
       }
    }
 }

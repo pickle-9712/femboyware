@@ -18,7 +18,7 @@ import net.minecraft.world.level.Level;
  */
 public class GoliathRtpModule extends Module {
 	/** Which region to /rtp to next when the one you're in has none of your picks. */
-	private static final int[] HOP = {1, 0, 0, 4, 3, 6, 5};
+	private static final int[] HOP = {1, 0, 3, 2, 5, 4};
 	private static final int SETTLE_TICKS = 15, RESEND_TICKS = 100;
 	private static final double LANDED_SQ = 10_000;
 
@@ -69,8 +69,8 @@ public class GoliathRtpModule extends Module {
 		}
 		if (chosen.size() == 1) {
 			DonutGoliaths.Goliath only = chosen.iterator().next();
-			String rtp = DonutGoliaths.RTP[only.region()];
-			ChatUtil.info("Goliath RTP: going to " + only.label() + (rtp == null ? " (Europe has no /rtp, it'll try nearby regions)" : " with /rtp " + rtp));
+			String rtp = only.rtp();
+			ChatUtil.info("Goliath RTP: going to " + only.label() + (rtp == null ? " (/rtp isn't known to land there, it'll try nearby regions)" : " with /rtp " + rtp));
 		} else {
 			Map<String, Integer> perRegion = new TreeMap<>();
 			for (DonutGoliaths.Goliath g : chosen) perRegion.merge(DonutGoliaths.REGIONS[g.region()], 1, Integer::sum);
@@ -113,11 +113,11 @@ public class GoliathRtpModule extends Module {
 
 	private int bestRegion(int current) {
 		int[] count = new int[DonutGoliaths.REGIONS.length];
-		for (DonutGoliaths.Goliath g : targets) count[g.region()]++;
+		for (DonutGoliaths.Goliath g : targets) if (g.rtp() != null) count[g.region()]++;
 		int best = -1;
 		double bestShare = 0;
 		for (int region = 0; region < count.length; region++) {
-			if (region == current || count[region] == 0 || DonutGoliaths.RTP[region] == null) continue;
+			if (region == current || count[region] == 0) continue;
 			double share = (double) count[region] / DonutGoliaths.CELLS[region].length;
 			if (share > bestShare) {
 				best = region;
