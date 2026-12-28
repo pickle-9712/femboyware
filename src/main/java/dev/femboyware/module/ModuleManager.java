@@ -843,6 +843,8 @@ public class ModuleManager {
 			event.cancel();
 			return true;
 		}
+		// .media debug: what the server says about players, from the moment you join
+		dev.femboyware.module.utility.MediaBaseFinderModule.ingest(event.getPacket());
 		// Pop Snipe tracks every player's totem pops, whichever mace module is on
 		dev.femboyware.module.combat.PopSnipe.ingest(event.getPacket());
 		dispatch(module -> module.onPacketReceive(event));

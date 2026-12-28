@@ -1,5 +1,6 @@
 package dev.femboyware.module.utility;
 
+import dev.femboyware.FemboyWare;
 import dev.femboyware.event.PacketEvent;
 import dev.femboyware.module.Category;
 import dev.femboyware.module.Module;
@@ -8,20 +9,32 @@ import dev.femboyware.setting.BoolSetting;
 import dev.femboyware.setting.EnumSetting;
 import dev.femboyware.util.ChatUtil;
 import dev.femboyware.util.DonutGoliaths;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundLoginPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
+import net.minecraft.network.protocol.game.ClientboundSetPlayerTeamPacket;
 import net.minecraft.network.protocol.game.ServerboundChatCommandPacket;
 import net.minecraft.network.protocol.game.ServerboundChatCommandSignedPacket;
 import net.minecraft.sounds.SoundEvents;
@@ -62,6 +75,13 @@ public class MediaBaseFinderModule extends Module {
 	private volatile long rtpAt;
 	private ClientLevel lastLevel;
 
+	/** For {@code .media debug}: how often the server sent each thing about each player since we got here. Guarded by itself. */
+	private static final Map<UUID, Map<String, Integer>> sent = new HashMap<>();
+	/** The same for scoreboard teams, by player name. Guarded by {@link #sent}. */
+	private static final Map<String, Map<String, Integer>> teamSent = new HashMap<>();
+	private static volatile String sentSince = "starting the game";
+	private static volatile long sentSinceAt = System.currentTimeMillis();
+
 	public MediaBaseFinderModule() {
 		super("Media Base Finder", "Says which DonutSMP media (or players on your list) live on the goliath you land on", Category.MISC);
 	}
@@ -80,7 +100,6 @@ public class MediaBaseFinderModule extends Module {
 	}
 
 	private void arrive() {
-		modeUpdates.clear();
 		proven.clear();
 		here = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
 		settle = SETTLE_TICKS;
@@ -122,6 +141,8 @@ public class MediaBaseFinderModule extends Module {
 	public void onTick() {
 		ClientPacketListener connection = mc.getConnection();
 		if (connection == null || mc.player == null || mc.level == null) {
+			// Only as we leave: joining, updates can come before there's a world
+			if (lastLevel != null) modeUpdates.clear();
 			lastLevel = null;
 			return;
 		}
@@ -130,7 +151,9 @@ public class MediaBaseFinderModule extends Module {
 			boolean first = lastLevel == null;
 			lastLevel = mc.level;
 			lastGoliath = now;
-			if (!first) arrive();
+			// On a join, keep the updates that came with it
+			if (!first) modeUpdates.clear();
+			arrive();
 		}
 		UUID id;
 		while ((id = modeUpdates.poll()) != null) {
@@ -208,6 +231,121 @@ public class MediaBaseFinderModule extends Module {
 			titles.setTitle(Component.literal("§d" + total + " " + heading + (total == 1 ? "" : "s")));
 			mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING, 1.4f));
 		}
+	}
+
+	// ---------------------------------------------------------------- .media debug
+
+	private static void forgetSent(String since) {
+		synchronized (sent) {
+			sent.clear();
+			teamSent.clear();
+		}
+		sentSince = since;
+		sentSinceAt = System.currentTimeMillis();
+	}
+
+	/** Counts what the server says about players, whether or not the module is on. Runs on the netty thread. */
+	public static void ingest(net.minecraft.network.protocol.Packet<?> packet) {
+		switch (packet) {
+			case ClientboundLoginPacket login -> forgetSent("joining a server");
+			case ClientboundRespawnPacket respawn -> {
+				// Some proxies send one right after joining: keep what came with the join
+				if (System.currentTimeMillis() - sentSinceAt > 2000) forgetSent("changing world");
+			}
+			case ClientboundPlayerInfoUpdatePacket info -> {
+				boolean joins = info.actions().contains(ClientboundPlayerInfoUpdatePacket.Action.ADD_PLAYER);
+				synchronized (sent) {
+					for (ClientboundPlayerInfoUpdatePacket.Entry entry : info.entries()) {
+						if (entry == null || entry.profileId() == null) continue;
+						Map<String, Integer> counts = sent.computeIfAbsent(entry.profileId(), id -> new java.util.TreeMap<>());
+						// What comes with a join says less than the same thing sent on its own
+						if (joins) counts.merge("add", 1, Integer::sum);
+						else for (var action : info.actions()) counts.merge(action.name().toLowerCase(Locale.ROOT), 1, Integer::sum);
+					}
+				}
+			}
+			case ClientboundPlayerInfoRemovePacket removed -> {
+				synchronized (sent) {
+					for (UUID id : removed.profileIds()) sent.computeIfAbsent(id, key -> new java.util.TreeMap<>()).merge("remove", 1, Integer::sum);
+				}
+			}
+			case ClientboundSetPlayerTeamPacket team -> {
+				if (team.getPlayerAction() == null) return;
+				String what = team.getPlayerAction().name().toLowerCase(Locale.ROOT) + (team.getTeamAction() == null ? "" : " with new team");
+				synchronized (sent) {
+					for (String name : team.getPlayers()) teamSent.computeIfAbsent(name, key -> new java.util.TreeMap<>()).merge(what, 1, Integer::sum);
+				}
+			}
+			default -> {
+			}
+		}
+	}
+
+	public void command(String[] args) {
+		if (args.length < 2 || !args[1].equalsIgnoreCase("debug")) {
+			ChatUtil.info("Usage: " + dev.femboyware.manager.CommandManager.PREFIX + "media debug");
+			return;
+		}
+		if (mc.player == null || mc.level == null || mc.getConnection() == null) return;
+		String where = label();
+		Path file = FabricLoader.getInstance().getGameDir().resolve("femboyware").resolve("media-debug")
+			.resolve(LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH-mm-ss")) + " " + where + ".txt");
+		try {
+			Files.createDirectories(file.getParent());
+			Files.writeString(file, report(mc.getConnection(), where));
+			ChatUtil.info("Saved to " + file.toAbsolutePath().normalize());
+		} catch (IOException e) {
+			FemboyWare.LOGGER.error("Couldn't save the media debug file", e);
+			ChatUtil.info("Couldn't save the file: " + e.getMessage());
+		}
+	}
+
+	/** Everything that might tell who's on this goliath. Names and ranks only: no coordinates. */
+	private String report(ClientPacketListener connection, String where) {
+		Map<UUID, Map<String, Integer>> players = new HashMap<>();
+		Map<String, Map<String, Integer>> teams = new HashMap<>();
+		synchronized (sent) {
+			sent.forEach((id, counts) -> players.put(id, new java.util.TreeMap<>(counts)));
+			teamSent.forEach((name, counts) -> teams.put(name, new java.util.TreeMap<>(counts)));
+		}
+		StringBuilder out = new StringBuilder("Media Base Finder debug\n");
+		out.append("goliath: ").append(where).append(", dimension: ").append(mc.level.dimension().identifier()).append('\n');
+		out.append("counting since ").append(sentSince).append(", ").append((System.currentTimeMillis() - sentSinceAt) / 1000).append(" s ago\n");
+		out.append("source: ").append(source.get()).append(", reported now: ").append(scan(connection)).append('\n');
+		out.append("tab list: ").append(connection.getOnlinePlayers().size()).append(" known, ").append(connection.getListedOnlinePlayers().size()).append(" shown\n");
+		List<String> near = new ArrayList<>();
+		for (var player : mc.level.players()) if (player != mc.player) near.add(player.getGameProfile().name());
+		out.append("players in view: ").append(near).append("\n\n== teams: name | prefix | members | in tab | not in tab\n");
+		List<PlayerTeam> sorted = new ArrayList<>(mc.level.getScoreboard().getPlayerTeams());
+		sorted.sort(java.util.Comparator.comparing(PlayerTeam::getName));
+		for (PlayerTeam team : sorted) {
+			List<String> away = new ArrayList<>();
+			for (String member : team.getPlayers()) if (connection.getPlayerInfo(member) == null) away.add(member);
+			out.append(team.getName()).append(" | ").append(escaped(team.getPlayerPrefix().getString())).append(" | ").append(team.getPlayers().size())
+				.append(" | ").append(team.getPlayers().size() - away.size()).append(" | ").append(away.size()).append(isMedia(team) ? " | MEDIA" : "").append('\n');
+			if (!away.isEmpty()) out.append("    not in tab: ").append(String.join(", ", away.subList(0, Math.min(200, away.size())))).append('\n');
+		}
+		out.append("\n== tab list: name | team | game mode | ping | order | shown | tab name | sent about them | sent about their team\n");
+		List<PlayerInfo> online = new ArrayList<>(connection.getOnlinePlayers());
+		online.sort(java.util.Comparator.comparing(info -> info.getProfile().name(), String.CASE_INSENSITIVE_ORDER));
+		for (PlayerInfo info : online) {
+			String name = info.getProfile().name();
+			out.append(name).append(" | ").append(info.getTeam() == null ? "-" : info.getTeam().getName()).append(" | ").append(info.getGameMode()).append(" | ").append(info.getLatency())
+				.append(" | ").append(info.getTabListOrder()).append(" | ").append(connection.getListedOnlinePlayers().contains(info))
+				.append(" | ").append(info.getTabListDisplayName() == null ? "-" : escaped(info.getTabListDisplayName().getString()))
+				.append(" | ").append(players.getOrDefault(info.getProfile().id(), Map.of())).append(" | ").append(teams.getOrDefault(name, Map.of())).append('\n');
+		}
+		return out.toString();
+	}
+
+	/** Symbols as their codes, so a changed rank icon shows up. */
+	private static String escaped(String text) {
+		StringBuilder out = new StringBuilder();
+		text.codePoints().forEach(c -> {
+			if (c >= 32 && c < 127) out.appendCodePoint(c);
+			else out.append(String.format("<%X>", c));
+		});
+		return out.toString();
 	}
 
 	private String area() {
