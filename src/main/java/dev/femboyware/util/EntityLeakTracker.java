@@ -60,6 +60,8 @@ public final class EntityLeakTracker {
 		public final int weight;
 		public Vec3 pos;
 		public long at;
+		/** How big it is, for its box. */
+		public float width = 0.6f, height = 0.9f;
 
 		private Trace(Source source, String what, int weight, Vec3 pos) {
 			this.source = source;
@@ -102,7 +104,7 @@ public final class EntityLeakTracker {
 	private static final Int2ObjectOpenHashMap<String> GONE = new Int2ObjectOpenHashMap<>();
 	private static final Map<Object, Trace> TRACES = new HashMap<>();
 	private static final List<Missing> MISSING = new ArrayList<>();
-	private static final Map<Source, Integer> COUNTS = new EnumMap<>(Source.class);
+	private static final Map<Source, Map<String, Integer>> COUNTS = new EnumMap<>(Source.class);
 	private static boolean active;
 	private static long quietUntil;
 	private static Vec3 lastPos;
@@ -120,8 +122,8 @@ public final class EntityLeakTracker {
 		return TRACES.values();
 	}
 
-	/** How often each kind has been noticed since it was turned on. */
-	public static Map<Source, Integer> counts() {
+	/** What was noticed in each way since it was turned on, and how often. */
+	public static Map<Source, Map<String, Integer>> counts() {
 		return COUNTS;
 	}
 
@@ -194,10 +196,19 @@ public final class EntityLeakTracker {
 			String who = player && entity instanceof Player someone ? someone.getGameProfile().name() : pretty(name);
 			if (seen != null && System.currentTimeMillis() - seen.at < FLASH) {
 				entity(id, Source.FLASH, who, player ? 6 : weight(name, pos.y), pos);
+				size(id, type);
 			} else if (wellInRange(pos, type)) {
 				entity(id, Source.HIDDEN, who, player ? 5 : weight(name, pos.y), pos);
+				size(id, type);
 			}
 		}
+	}
+
+	private static void size(int id, EntityType<?> type) {
+		Trace trace = TRACES.get(id);
+		if (trace == null) return;
+		trace.width = Math.max(0.3f, type.getWidth());
+		trace.height = Math.max(0.3f, type.getHeight());
 	}
 
 	/** The server gives a position for an entity: only worth something when it's one you can't see. */
@@ -292,7 +303,7 @@ public final class EntityLeakTracker {
 
 	private static void put(Object key, Trace trace) {
 		Trace old = TRACES.put(key, trace);
-		if (old == null || old.source != trace.source) COUNTS.merge(trace.source, 1, Integer::sum);
+		if (old == null || old.source != trace.source) COUNTS.computeIfAbsent(trace.source, source -> new HashMap<>()).merge(trace.what, 1, Integer::sum);
 		if (TRACES.size() <= MOST) return;
 		TRACES.entrySet().stream().min(Map.Entry.comparingByValue((a, b) -> Long.compare(a.at, b.at))).ifPresent(oldest -> TRACES.remove(oldest.getKey()));
 	}
