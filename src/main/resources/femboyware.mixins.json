@@ -19,6 +19,7 @@
 		"AstralHandsMixin",
 		"AstralItemSubmitMixin",
 		"VoidEntityScopeMixin",
+		"BiomeManagerAccessor",
 		"BiomeColorMixin",
 		"ThemeBlockModelMixin",
 		"FoliageColorMixin",

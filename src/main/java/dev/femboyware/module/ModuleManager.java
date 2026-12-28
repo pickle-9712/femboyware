@@ -553,6 +553,7 @@ public class ModuleManager {
 		register(new PearlChaserModule());
 		register(new dev.femboyware.module.movement.PearlRushModule());
 		register(new SoilRipperModule());
+		register(new dev.femboyware.module.utility.SeedCrackerModule());
 		register(new SpeedMineModule());
 		register(new TpsSyncModule());
 		register(new ZoomModule());
