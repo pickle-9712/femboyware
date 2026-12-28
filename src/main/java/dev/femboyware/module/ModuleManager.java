@@ -615,6 +615,7 @@ public class ModuleManager {
 		register(new dev.femboyware.module.movement.AutoRiptideModule());
 		register(new dev.femboyware.module.donut.OrderAhSellerModule());
 		register(new dev.femboyware.module.utility.PlayerBypassModule());
+		register(new dev.femboyware.module.donut.PlayerFinderModule());
 		register(new dev.femboyware.module.client.NoInvLeakModule());
 		register(new dev.femboyware.module.render.GlowEspModule());
 		register(new dev.femboyware.module.render.BlockEntityDebugModule());
@@ -722,6 +723,8 @@ public class ModuleManager {
 		dev.femboyware.module.larp.JetLounge.tick();
 		// Your mansion, cars and the rest, kept for each world across logging out and restarts
 		dev.femboyware.module.larp.LarpSave.tick();
+		// Which goliath you come across people on, for Player Finder
+		dev.femboyware.manager.PlayerSightings.tick();
 		dispatch(Module::onTick);
 	}
 
