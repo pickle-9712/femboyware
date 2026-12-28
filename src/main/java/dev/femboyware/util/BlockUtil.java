@@ -65,6 +65,23 @@ public final class BlockUtil {
 		return best;
 	}
 
+	/**
+	 * The blocks from {@code min} to {@code max} that are also within {@code near} of one of {@code points}.
+	 * Searches sized by reach go through this: with Reach turned up the whole box is millions of blocks.
+	 */
+	public static Iterable<BlockPos> near(BlockPos min, BlockPos max, java.util.List<Vec3> points, double near) {
+		if (points.isEmpty()) return java.util.List.of();
+		AABB around = null;
+		for (Vec3 point : points) {
+			AABB box = AABB.ofSize(point, near * 2, near * 2, near * 2);
+			around = around == null ? box : around.minmax(box);
+		}
+		BlockPos from = new BlockPos(Math.max(min.getX(), (int) Math.floor(around.minX)), Math.max(min.getY(), (int) Math.floor(around.minY)), Math.max(min.getZ(), (int) Math.floor(around.minZ)));
+		BlockPos to = new BlockPos(Math.min(max.getX(), (int) Math.floor(around.maxX)), Math.min(max.getY(), (int) Math.floor(around.maxY)), Math.min(max.getZ(), (int) Math.floor(around.maxZ)));
+		if (from.getX() > to.getX() || from.getY() > to.getY() || from.getZ() > to.getZ()) return java.util.List.of();
+		return BlockPos.betweenClosed(from, to);
+	}
+
 	/** Whether something that would block a block placement occupies {@code pos}. */
 	public static boolean hasBlockingEntity(BlockPos pos, boolean ignoreCrystals) {
 		for (Entity entity : mc.level.getEntities(null, new AABB(pos))) {

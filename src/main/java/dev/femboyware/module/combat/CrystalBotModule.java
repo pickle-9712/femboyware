@@ -559,7 +559,7 @@ public class CrystalBotModule extends Module {
 		float bestDamage = minDamage.getFloat();
 		BlockPos feet = mc.player.blockPosition();
 		int r = (int) Math.ceil(mc.player.blockInteractionRange());
-		for (BlockPos pos : BlockPos.betweenClosed(feet.offset(-r, -2, -r), feet.offset(r, 2, r))) {
+		for (BlockPos pos : dev.femboyware.util.BlockUtil.near(feet.offset(-r, -2, -r), feet.offset(r, 2, r), java.util.List.of(target.position()), 7)) {
 			BlockState state = mc.level.getBlockState(pos);
 			if (!state.is(Blocks.OBSIDIAN) && !state.is(Blocks.BEDROCK)) continue;
 			if (pos.distToCenterSqr(target.position()) > 36 || !(crystalFits(pos) || crystalOn(pos) != null) || !topVisible(pos)) continue;

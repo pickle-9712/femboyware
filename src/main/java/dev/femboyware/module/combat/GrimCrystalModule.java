@@ -337,7 +337,7 @@ public class GrimCrystalModule extends Module {
 		BlockPos feet = BlockPos.containing(eyes);
 		Spot bestBase = null, bestObby = null;
 		float[] baseScore = null, obbyScore = null;
-		for (BlockPos mutable : BlockPos.betweenClosed(feet.offset(-r, -r, -r), feet.offset(r, r, r))) {
+		for (BlockPos mutable : dev.femboyware.util.BlockUtil.near(feet.offset(-r, -r, -r), feet.offset(r, r, r), this.enemies.stream().map(Player::position).toList(), NEAR_ENEMY + 2)) {
 			if (eyes.distanceToSqr(Vec3.atCenterOf(mutable)) > (reach + 0.5) * (reach + 0.5)) continue;
 			Vec3 crystal = crystalAt(mutable);
 			if (!this.nearEnemy(crystal)) continue;

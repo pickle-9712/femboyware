@@ -9,6 +9,7 @@ import dev.femboyware.event.Render3DEvent;
 import dev.femboyware.module.Category;
 import dev.femboyware.module.Module;
 import dev.femboyware.module.utility.FriendsModule;
+import dev.femboyware.module.utility.ReachModule;
 import dev.femboyware.setting.BoolSetting;
 import dev.femboyware.setting.ColorSetting;
 import dev.femboyware.setting.EnumSetting;
@@ -78,15 +79,16 @@ public class AutoAnchorModule extends Module {
 	private final BoolSetting grim = addGrim(() -> page.is(Page.MAIN));
 	private final RotationSettings rotations = new RotationSettings(s -> add(s), () -> page.is(Page.MAIN) && rotate.is(RotateMode.TICK), 180f);
 	private final NumberSetting delay = add(new NumberSetting("Delay", "Milliseconds between anchors", 0, 0, 1000, 10)).visibleWhen(() -> page.is(Page.MAIN));
-	private final NumberSetting targetRange = add(new NumberSetting("Target Range", "How far away targets can be", 12, 2, 16, 0.5)).visibleWhen(() -> page.is(Page.MAIN));
+	private final NumberSetting targetRange = add(new NumberSetting("Target Range", "How far away targets can be. Reach's Block Reach is added to it", 12, 2, 16, 0.5)).visibleWhen(() -> page.is(Page.MAIN));
 	private final EnumSetting<TargetSort> targetSort = add(new EnumSetting<>("Target Sort", "How targets are prioritised", TargetSort.DAMAGE)).visibleWhen(() -> page.is(Page.MAIN));
 	private final NumberSetting extrapolation = add(new NumberSetting("Extrapolation", "Ticks ahead to predict where moving targets will be", 0, 0, 20, 1)).visibleWhen(() -> page.is(Page.MAIN));
 
 	// Place
 	private final EnumSetting<Interact> interact = add(new EnumSetting<>("Interact", "Default clicks any side, Strict only sides you can see", Interact.DEFAULT)).visibleWhen(() -> page.is(Page.PLACE));
-	private final NumberSetting placeRange = add(new NumberSetting("Place Range", "Max place distance", 5, 1, 6, 0.1)).visibleWhen(() -> page.is(Page.PLACE));
+	private final NumberSetting placeRange = add(new NumberSetting("Place Range", "Max place distance. Reach's Block Reach is added to it", 5, 1, 6, 0.1)).visibleWhen(() -> page.is(Page.PLACE));
 	private final BoolSetting rayTrace = add(new BoolSetting("Ray Trace", "Don't place through walls", false)).visibleWhen(() -> page.is(Page.PLACE));
 	private final NumberSetting wallRange = add(new NumberSetting("Wall Range", "Max place distance through walls", 5, 0, 6, 0.1)).visibleWhen(() -> page.is(Page.PLACE) && !rayTrace.get());
+	private final BoolSetting airPlace = add(new BoolSetting("Air Place", "Also use spots with no block next to them, so targets in the air can be hit. Most anticheats block it", false)).visibleWhen(() -> page.is(Page.PLACE));
 	private final NumberSetting radius = add(new NumberSetting("Radius", "Blocks around the target to look for anchor spots", 2, 1, 3, 1)).visibleWhen(() -> page.is(Page.PLACE));
 
 	// Damages
@@ -248,9 +250,10 @@ public class AutoAnchorModule extends Module {
 
 	private List<Player> findTargets() {
 		List<Player> targets = new ArrayList<>();
+		double range = ReachModule.block(targetRange.get());
 		for (Player player : mc.level.players()) {
 			if (player == mc.player || !player.isAlive() || player.isSpectator() || player.isCreative() || FriendsModule.protects(player) || teamCheck.get() && Teams.isTeammate(player)) continue;
-			if (player.distanceToSqr(mc.player) > targetRange.get() * targetRange.get()) continue;
+			if (player.distanceToSqr(mc.player) > range * range) continue;
 			targets.add(player);
 		}
 		switch (targetSort.get()) {
@@ -306,8 +309,8 @@ public class AutoAnchorModule extends Module {
 		Vec3 eyes = mc.player.getEyePosition();
 		Vec3 center = Vec3.atCenterOf(pos);
 		double distance = eyes.distanceTo(center);
-		if (distance > dev.femboyware.module.utility.ReachModule.block(placeRange.get())) return null;
-		if ((rayTrace.get() || distance > dev.femboyware.module.utility.ReachModule.block(wallRange.get())) && !isVisible(eyes, center, pos)) return null;
+		if (distance > ReachModule.block(placeRange.get())) return null;
+		if ((rayTrace.get() || distance > ReachModule.block(wallRange.get())) && !isVisible(eyes, center, pos)) return null;
 
 		BlockHitResult placeHit = null;
 		if (!existing) {
@@ -316,7 +319,9 @@ public class AutoAnchorModule extends Module {
 				if (predictedBoxes.getOrDefault(player, player.getBoundingBox()).intersects(new AABB(pos))) return null;
 			}
 			placeHit = BlockUtil.getPlacement(pos, interact.is(Interact.STRICT));
-			if (placeHit == null || eyes.distanceTo(placeHit.getLocation()) > dev.femboyware.module.utility.ReachModule.block(placeRange.get())) return null;
+			// Clicking the empty spot itself puts the block there, with nothing to place against
+			if (placeHit == null && airPlace.get()) placeHit = new BlockHitResult(center, Direction.UP, pos, false);
+			if (placeHit == null || eyes.distanceTo(placeHit.getLocation()) > ReachModule.block(placeRange.get())) return null;
 		}
 		BlockHitResult useHit = useHit(pos, eyes);
 		if (useHit == null) return null;
@@ -448,7 +453,7 @@ public class AutoAnchorModule extends Module {
 	private boolean isAimedAt(AABB box) {
 		Vec3 eyes = mc.player.getEyePosition();
 		if (box.contains(eyes)) return true;
-		Vec3 look = FemboyWare.getRotations().getServerRotation().toVector().scale(8);
+		Vec3 look = FemboyWare.getRotations().getServerRotation().toVector().scale(ReachModule.block(8));
 		return box.clip(eyes, eyes.add(look)).isPresent();
 	}
 

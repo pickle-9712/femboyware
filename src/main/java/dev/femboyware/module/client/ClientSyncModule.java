@@ -626,11 +626,11 @@ public class ClientSyncModule extends Module {
 		return isEnabled() && showOthers.get() ? cosmetics.copyOn(type, entityId) : null;
 	}
 
-	/** Whether the player called {@code name} is sharing that they wear {@code module} (the cape). */
-	public boolean wearsNamed(dev.femboyware.module.Module module, String name) {
-		if (!isEnabled() || !showOthers.get() || mc.getConnection() == null || name == null) return false;
+	/** The same for the player called {@code name}, for things that go by name (the cape). */
+	public dev.femboyware.module.Module wornCopy(Class<?> type, String name) {
+		if (!isEnabled() || !showOthers.get() || mc.getConnection() == null || name == null) return null;
 		var info = mc.getConnection().getPlayerInfo(name);
-		return info != null && cosmetics.wears(info.getProfile().id(), module.getName());
+		return info == null ? null : cosmetics.copyOn(type, info.getProfile().id());
 	}
 
 	public dev.femboyware.module.render.RobloxHats.Worn hatsOf(int entityId) {

@@ -721,15 +721,14 @@ public class AutoCrystalModule extends Module {
 		// Cheap pass first: every spot a crystal fits on, with the most it could do. Then the raycasts,
 		// best spots first, stopping once nothing left could beat the best found (same pick, far fewer rays)
 		List<Candidate> candidates = new ArrayList<>();
-		for (int x = -radius; x <= radius; x++) {
-			for (int y = -radius; y <= radius; y++) {
-				for (int z = -radius; z <= radius; z++) {
-					BlockPos base = origin.offset(x, y, z);
-					if (!canPlaceCrystal(base, breaking)) continue;
-					float bound = bound(targets, Vec3.atBottomCenterOf(base.above()));
-					if (bound >= 0) candidates.add(new Candidate(base, bound));
-				}
-			}
+		List<Vec3> feet = new ArrayList<>();
+		for (Player player : targets) feet.add(predictedBoxes.getOrDefault(player, player.getBoundingBox()).getBottomCenter());
+		// Only round the targets: a crystal further off than its blast does nothing to them
+		for (BlockPos spot : BlockUtil.near(origin.offset(-radius, -radius, -radius), origin.offset(radius, radius, radius), feet, DamageCalculator.CRYSTAL_POWER * 2 + 2)) {
+			if (!canPlaceCrystal(spot, breaking)) continue;
+			BlockPos base = spot.immutable();
+			float bound = bound(targets, Vec3.atBottomCenterOf(base.above()));
+			if (bound >= 0) candidates.add(new Candidate(base, bound));
 		}
 		candidates.sort(Comparator.comparingDouble(c -> -c.bound));
 		for (Candidate candidate : candidates) {
@@ -918,7 +917,7 @@ public class AutoCrystalModule extends Module {
 	private boolean isAimedAt(AABB box) {
 		Vec3 eyes = mc.player.getEyePosition();
 		if (box.contains(eyes)) return true;
-		Vec3 look = FemboyWare.getRotations().getServerRotation().toVector().scale(8);
+		Vec3 look = FemboyWare.getRotations().getServerRotation().toVector().scale(dev.femboyware.module.utility.ReachModule.block(8));
 		return box.clip(eyes, eyes.add(look)).isPresent();
 	}
 
