@@ -28,6 +28,7 @@
 		"SpawnerRangeAccessor",
 		"DonutDialogScreenAccessor",
 		"PlayerBypassSignalsMixin",
+		"EntityLeakMixin",
 		"NoInvLeakEquipmentMixin",
 		"NoInvLeakModelMixin",
 		"NoInvLeakHudMixin",

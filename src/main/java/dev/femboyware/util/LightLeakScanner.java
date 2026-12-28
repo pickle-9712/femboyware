@@ -239,7 +239,7 @@ public final class LightLeakScanner {
 		return ChunkPos.pack(x, z);
 	}
 
-	private static int lightBlock(BlockState state) {
+	static int lightBlock(BlockState state) {
 		return state.getLightDampening();
 	}
 	*///?} else {
@@ -247,7 +247,7 @@ public final class LightLeakScanner {
 		return ChunkPos.asLong(x, z);
 	}
 
-	private static int lightBlock(BlockState state) {
+	static int lightBlock(BlockState state) {
 		return state.getLightBlock();
 	}
 	//?}
