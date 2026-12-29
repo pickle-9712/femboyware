@@ -13,6 +13,7 @@ import dev.femboyware.util.EntityLeakTracker.Source;
 import dev.femboyware.util.EntityLeakTracker.Trace;
 import dev.femboyware.util.HiddenLight;
 import dev.femboyware.util.Mc;
+import dev.femboyware.util.NaturalStructures;
 import dev.femboyware.util.RenderUtil;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -115,7 +116,7 @@ public class ActivityFinderModule extends Module {
 		}
 		EntityLeakTracker.tick(keep.getInt() * 1000L);
 		if (lights.get()) HiddenLight.tick();
-		if (mc.player.tickCount % 10 == 0) look();
+		if (mc.player.tickCount % 10 == 0 && NaturalStructures.ready(mc.options.getEffectiveRenderDistance())) look();
 		if (hidden.get() && notifyHidden.get() && System.currentTimeMillis() - hiddenTold > NOTIFY_GAP) tellHidden();
 	}
 
@@ -143,7 +144,7 @@ public class ActivityFinderModule extends Module {
 		if (lights.get()) {
 			for (HiddenLight.Lamp lamp : HiddenLight.lamps()) {
 				Vec3 pos = Vec3.atBottomCenterOf(lamp.pos());
-				if (buried(pos)) found.add(new Sign(pos, lamp.what(), lamp.weight(), true, null));
+				if (buried(pos) && !NaturalStructures.lit(lamp.pos())) found.add(new Sign(pos, lamp.what(), lamp.weight(), true, null));
 			}
 		}
 		// Last, so what matters gets its labels first
@@ -156,6 +157,7 @@ public class ActivityFinderModule extends Module {
 			mobs.forEach((key, counts) -> counts.forEach((name, count) -> {
 				if (count < CROWD) return;
 				Vec3 middle = middle(key, name);
+				if (NaturalStructures.spawnsNaturally(BlockPos.containing(middle))) return;
 				String what = EntityLeakTracker.pretty(name);
 				List<Sign> here = byChunk.computeIfAbsent(key, k -> new ArrayList<>());
 				here.removeIf(sign -> !sign.secret && sign.what.equals(what));

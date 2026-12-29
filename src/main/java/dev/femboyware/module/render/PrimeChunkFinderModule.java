@@ -6,6 +6,7 @@ import dev.femboyware.module.Category;
 import dev.femboyware.module.Module;
 import dev.femboyware.setting.BoolSetting;
 import dev.femboyware.setting.ColorSetting;
+import dev.femboyware.util.NaturalStructures;
 import dev.femboyware.util.RenderUtil;
 import dev.femboyware.util.Toasts;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -182,6 +183,8 @@ public class PrimeChunkFinderModule extends Module {
 			return;
 		}
 		if (mc.player != null && mc.player.getY() < 0.0) passedChunks.add(key(mc.player.getBlockX() >> 4, mc.player.getBlockZ() >> 4));
+		// Only to have the structures round here worked out in time
+		NaturalStructures.ready(mc.options.getEffectiveRenderDistance());
 		forgetOldLamps();
 		refreshShown(mc.level);
 	}
@@ -296,7 +299,7 @@ public class PrimeChunkFinderModule extends Module {
 	}
 
 	private void detectRedstone(BlockPos pos, BlockState previous, BlockState state) {
-		if (pos.getY() >= 0 || !(isRedstone(state) || isRedstone(previous))) return;
+		if (pos.getY() >= 0 || !(isRedstone(state) || isRedstone(previous)) || NaturalStructures.flickers(pos)) return;
 		long key = key(pos.getX() >> 4, pos.getZ() >> 4);
 		if (isOwnChunk(key)) return;
 		flagChunk(key);
@@ -370,7 +373,7 @@ public class PrimeChunkFinderModule extends Module {
 		int y = (sectionY << 4) + (index >>> 8 & 15);
 		int z = (chunkZ << 4) + (index >>> 4 & 15);
 		// femboyware: Prime Chunk Finder is for below Y 0
-		if (y >= 0) return;
+		if (y >= 0 || NaturalStructures.flickers(cursor.set(x, y, z))) return;
 		int value = Math.max(oldValue, newValue);
 		if (!fromAmethyst(x, y, z, oldValue, newValue) && !fromRedstoneOre(x, y, z, value) && !fromLamp(x, y, z, value)) summary.add(x, y, z, oldValue, newValue);
 	}

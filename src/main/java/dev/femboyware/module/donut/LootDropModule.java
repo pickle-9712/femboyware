@@ -19,6 +19,7 @@ import dev.femboyware.util.InventoryUtil;
 import dev.femboyware.util.KeyUtil;
 import dev.femboyware.util.LocalMenu;
 import dev.femboyware.util.Mc;
+import dev.femboyware.util.NaturalStructures;
 import dev.femboyware.util.RenderUtil;
 import dev.femboyware.util.Rotation;
 import java.io.IOException;
@@ -1163,6 +1164,7 @@ public class LootDropModule extends Module {
 			ChatUtil.info("Forgot " + list.size() + " spawner" + (list.size() == 1 ? "" : "s") + " here.");
 			return;
 		}
+		list.keySet().removeIf(pos -> NaturalStructures.natural(pos, Blocks.SPAWNER));
 		if (list.isEmpty()) {
 			ChatUtil.info("No spawners remembered here yet. Loot Drop remembers every spawner it sees while it's on.");
 			return;
@@ -1366,7 +1368,7 @@ public class LootDropModule extends Module {
 		int spawnerValue = value(new ItemStack(Items.SPAWNER));
 		Vec3 player = mc.player.position();
 		for (BlockPos pos : spawners.keySet()) {
-			if (unbreakable.contains(pos) || player.distanceToSqr(Vec3.atCenterOf(pos)) > 16 * 16 || !loaded(pos) || !mc.level.getBlockState(pos).is(Blocks.SPAWNER)) continue;
+			if (natural(pos) || unbreakable.contains(pos) || player.distanceToSqr(Vec3.atCenterOf(pos)) > 16 * 16 || !loaded(pos) || !mc.level.getBlockState(pos).is(Blocks.SPAWNER)) continue;
 			found.add(new Target(Kind.SPAWNER, null, null, pos, ItemStack.EMPTY, spawnerValue));
 		}
 		targets = found;
@@ -1416,10 +1418,18 @@ public class LootDropModule extends Module {
 		for (Map.Entry<BlockPos, String> entry : spawners.entrySet()) {
 			BlockPos pos = entry.getKey();
 			double dx = pos.getX() + 0.5 - player.x, dz = pos.getZ() + 0.5 - player.z;
-			if (dx * dx + dz * dz > beamMax * beamMax) continue;
+			if (dx * dx + dz * dz > beamMax * beamMax || natural(pos)) continue;
 			foundBeams.add(new Beam(pos, (entry.getValue().equals(UNKNOWN) ? "" : entry.getValue() + " ") + "Spawner", SPAWNER_COLOR));
 		}
 		beams = foundBeams;
+	}
+
+	/**
+	 * A dungeon's or mineshaft's own spawner, with Exclude Natural Structures on. They're remembered
+	 * all the same, so they come back when it's turned off. Any spawner might be until it's worked out.
+	 */
+	private boolean natural(BlockPos pos) {
+		return !NaturalStructures.ready((int) beamRange.get().doubleValue() >> 4) || NaturalStructures.natural(pos, Blocks.SPAWNER);
 	}
 
 	/** Runs {@code action} on every block entity in loaded chunks up to {@code chunks} chunks away. */

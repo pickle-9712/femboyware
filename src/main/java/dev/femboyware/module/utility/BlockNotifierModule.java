@@ -8,6 +8,7 @@ import dev.femboyware.setting.StringSetting;
 import dev.femboyware.util.BlockMatcher;
 import dev.femboyware.util.ChatUtil;
 import dev.femboyware.util.ChunkScanner;
+import dev.femboyware.util.NaturalStructures;
 import dev.femboyware.util.Toasts;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -37,6 +38,7 @@ public class BlockNotifierModule extends Module {
 	private final BoolSetting chat = add(new BoolSetting("Chat", "Also say it in chat", false));
 
 	private final ChunkScanner<List<BlockPos>> scanner = new ChunkScanner<>(this::scan);
+	private int judged = -1;
 	private final Set<Long> known = new HashSet<>();
 	private Predicate<BlockState> filter = state -> false;
 	private String parsedFrom;
@@ -56,7 +58,9 @@ public class BlockNotifierModule extends Module {
 
 	private List<BlockPos> scan(LevelChunk chunk) {
 		List<BlockPos> found = new ArrayList<>();
-		ChunkScanner.forEachBlock(chunk, filter, (pos, state) -> found.add(pos.immutable()));
+		ChunkScanner.forEachBlock(chunk, filter, (pos, state) -> {
+			if (!NaturalStructures.natural(pos, state.getBlock())) found.add(pos.immutable());
+		});
 		return found.isEmpty() ? null : found;
 	}
 
@@ -72,6 +76,11 @@ public class BlockNotifierModule extends Module {
 		if (mc.level.dimension() != dimension) {
 			dimension = mc.level.dimension();
 			known.clear();
+		}
+		if (!NaturalStructures.ready(range.getInt())) return;
+		if (judged != NaturalStructures.version()) {
+			judged = NaturalStructures.version();
+			scanner.clear();
 		}
 		scanner.tick(range.get().intValue(), 4, 10_000);
 		Map<Block, List<BlockPos>> fresh = new LinkedHashMap<>();

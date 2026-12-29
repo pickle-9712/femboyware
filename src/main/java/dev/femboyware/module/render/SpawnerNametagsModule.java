@@ -7,6 +7,7 @@ import dev.femboyware.module.Category;
 import dev.femboyware.module.Module;
 import dev.femboyware.setting.BoolSetting;
 import dev.femboyware.setting.NumberSetting;
+import dev.femboyware.util.NaturalStructures;
 import dev.femboyware.util.RenderUtil;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -60,6 +61,7 @@ public class SpawnerNametagsModule extends Module {
 		int chunks = (int) Math.ceil(max / 16) + 1;
 		ChunkPos center = mc.player.chunkPosition();
 		int cx = dev.femboyware.util.Mc.chunkX(center), cz = dev.femboyware.util.Mc.chunkZ(center);
+		if (!NaturalStructures.ready(chunks)) return;
 		List<Shown> found = new ArrayList<>();
 		for (int dx = -chunks; dx <= chunks; dx++) {
 			for (int dz = -chunks; dz <= chunks; dz++) {
@@ -68,6 +70,7 @@ public class SpawnerNametagsModule extends Module {
 				for (BlockEntity be : chunk.getBlockEntities().values()) {
 					if (!(be instanceof SpawnerBlockEntity spawner)) continue;
 					BlockPos pos = spawner.getBlockPos();
+					if (NaturalStructures.natural(pos, spawner.getBlockState().getBlock())) continue;
 					double distanceSq = player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
 					if (distanceSq > max * max) continue;
 					int activation = ((SpawnerRangeAccessor) spawner.getSpawner()).femboyware$requiredPlayerRange();

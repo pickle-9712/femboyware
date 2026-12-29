@@ -11,6 +11,7 @@ import dev.femboyware.setting.StringSetting;
 import dev.femboyware.util.BlockEntityLeakTracker;
 import dev.femboyware.util.ChatUtil;
 import dev.femboyware.util.LightLeakScanner;
+import dev.femboyware.util.NaturalStructures;
 import dev.femboyware.util.RenderUtil;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -81,7 +82,9 @@ public class BlockEntityDebugModule extends Module {
 	@Override
 	protected void onEnable() {
 		BlockEntityLeakTracker.recordAdditions(true);
-		resync();
+		// Read on the next tick, once the seed's structures are worked out
+		found.clear();
+		seenGeneration = -1;
 		restartLightScan();
 	}
 
@@ -104,7 +107,7 @@ public class BlockEntityDebugModule extends Module {
 	}
 
 	private String filterKey() {
-		return minLight.get() + "|" + naturalLight.get() + "|" + ignorePvp.get() + "|" + maxY.get() + "|" + underground.get() + "|" + minDepth.get() + "|" + blockFilter.get() + blocks.get() + hints.get() + lightLeaks.get();
+		return NaturalStructures.version() + "|" + minLight.get() + "|" + naturalLight.get() + "|" + ignorePvp.get() + "|" + maxY.get() + "|" + underground.get() + "|" + minDepth.get() + "|" + blockFilter.get() + blocks.get() + hints.get() + lightLeaks.get();
 	}
 
 	private void resync() {
@@ -142,6 +145,7 @@ public class BlockEntityDebugModule extends Module {
 			lightScanner.naturalFilter(naturalLight.get());
 			lightScanner.tick(mc.level);
 		}
+		if (!NaturalStructures.ready(mc.options.getEffectiveRenderDistance())) return;
 		if (BlockEntityLeakTracker.generation() != seenGeneration || !filterKey().equals(lastFilter)) {
 			resync();
 			return;
@@ -177,6 +181,7 @@ public class BlockEntityDebugModule extends Module {
 		Block block = entry.block();
 		if (ignorePvp.get() && block == Blocks.ENDER_CHEST) return false;
 		if (blockFilter.get() && block != Blocks.AIR && !filterBlocks().contains(block)) return false;
+		if (NaturalStructures.natural(pos, block)) return false;
 		found.put(pos.asLong(), new Found(pos.immutable(), block, entry.real()));
 		return true;
 	}

@@ -8,6 +8,7 @@ import dev.femboyware.setting.ColorSetting;
 import dev.femboyware.setting.NumberSetting;
 import dev.femboyware.util.ChatUtil;
 import dev.femboyware.util.ChunkScanner;
+import dev.femboyware.util.NaturalStructures;
 import dev.femboyware.util.RenderUtil;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -54,6 +55,7 @@ public class SpawnerEspModule extends Module {
 	private final ColorSetting naturalColor = add(new ColorSetting("Natural Color", "Spawners in natural structures", 0xFF888888)).visibleWhen(showNatural::get);
 
 	private final ChunkScanner<List<Spawner>> scanner = new ChunkScanner<>(this::scan);
+	private int judged = -1;
 	private final Set<BlockPos> notified = new HashSet<>();
 
 	public SpawnerEspModule() {
@@ -73,6 +75,12 @@ public class SpawnerEspModule extends Module {
 
 	@Override
 	public void onTick() {
+		// From the seed too: anti-xray can hide the cobblestone round a dungeon's spawner
+		if (!NaturalStructures.ready(range.getInt())) return;
+		if (judged != NaturalStructures.version()) {
+			judged = NaturalStructures.version();
+			scanner.clear();
+		}
 		scanner.tick(range.getInt(), CHUNKS_PER_TICK, RESCAN_MILLIS);
 		if (!notify.get()) return;
 		for (List<Spawner> spawners : scanner.results().values()) {
@@ -91,7 +99,7 @@ public class SpawnerEspModule extends Module {
 			if (pos.getY() >= yLimit.getInt()) continue;
 			Entity mob = spawner.getSpawner().getOrCreateDisplayEntity(mc.level, pos);
 			String name = mob == null ? "empty" : mob.getType().getDescription().getString();
-			spawners.add(new Spawner(pos, name, inStructure(pos)));
+			spawners.add(new Spawner(pos, name, inStructure(pos) || NaturalStructures.natural(pos, Blocks.SPAWNER)));
 		}
 		return spawners.isEmpty() ? null : spawners;
 	}

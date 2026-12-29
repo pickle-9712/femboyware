@@ -8,6 +8,7 @@ import dev.femboyware.setting.ColorSetting;
 import dev.femboyware.setting.NumberSetting;
 import dev.femboyware.util.ChatUtil;
 import dev.femboyware.util.ChunkScanner;
+import dev.femboyware.util.NaturalStructures;
 import dev.femboyware.util.RenderUtil;
 import java.util.HashSet;
 import java.util.Map;
@@ -49,6 +50,7 @@ public class StashEspModule extends Module {
 	private final ColorSetting color = add(new ColorSetting("Color", "Highlight colour", 0xFF33CCFF));
 
 	private final ChunkScanner<Stash> scanner = new ChunkScanner<>(this::scan);
+	private int judged = -1;
 	private final Set<ChunkPos> notified = new HashSet<>();
 
 	public StashEspModule() {
@@ -68,6 +70,11 @@ public class StashEspModule extends Module {
 
 	@Override
 	public void onTick() {
+		if (!NaturalStructures.ready(range.getInt())) return;
+		if (judged != NaturalStructures.version()) {
+			judged = NaturalStructures.version();
+			scanner.clear();
+		}
 		scanner.tick(range.getInt(), CHUNKS_PER_TICK, RESCAN_MILLIS);
 		if (!notify.get()) return;
 		for (Map.Entry<ChunkPos, Stash> entry : scanner.results().entrySet()) {
@@ -82,6 +89,7 @@ public class StashEspModule extends Module {
 		AABB bounds = null;
 		for (BlockEntity blockEntity : chunk.getBlockEntities().values()) {
 			if (blockEntity.getBlockPos().getY() >= yLimit.getInt()) continue;
+			if (NaturalStructures.natural(blockEntity.getBlockPos(), blockEntity.getBlockState().getBlock())) continue;
 			if (blockEntity instanceof ChestBlockEntity) chests++;
 			else if (blockEntity instanceof BarrelBlockEntity) barrels++;
 			else if (blockEntity instanceof ShulkerBoxBlockEntity) shulkers++;

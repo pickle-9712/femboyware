@@ -9,6 +9,7 @@ import dev.femboyware.setting.BoolSetting;
 import dev.femboyware.setting.ColorSetting;
 import dev.femboyware.setting.NumberSetting;
 import dev.femboyware.util.ColorUtil;
+import dev.femboyware.util.NaturalStructures;
 import dev.femboyware.util.RenderUtil;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -89,6 +90,7 @@ public class StorageEspModule extends Module {
 		Vec3 tracerStart = RenderUtil.tracerOrigin(event);
 		ChunkPos center = mc.player.chunkPosition();
 		int radius = mc.options.getEffectiveRenderDistance();
+		if (!NaturalStructures.ready(radius)) return;
 		for (int x = -radius; x <= radius; x++) {
 			for (int z = -radius; z <= radius; z++) {
 				if (!mc.level.getChunkSource().hasChunk(Mc.chunkX(center) + x, Mc.chunkZ(center) + z)) continue;
@@ -107,6 +109,7 @@ public class StorageEspModule extends Module {
 		if ((color >>> 24) == 0) return;
 
 		BlockState state = blockEntity.getBlockState();
+		if (NaturalStructures.natural(pos, state.getBlock())) return;
 		AABB box = new AABB(pos);
 		if (blockEntity instanceof ChestBlockEntity || blockEntity instanceof EnderChestBlockEntity) {
 			box = chestBox(pos);

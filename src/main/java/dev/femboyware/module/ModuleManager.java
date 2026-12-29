@@ -509,6 +509,7 @@ public class ModuleManager {
 		register(new dev.femboyware.module.render.LightDebugModule());
 		register(new dev.femboyware.module.render.MotionScannerModule());
 		register(new dev.femboyware.module.render.ActivityFinderModule());
+		register(new dev.femboyware.module.render.ExcludeNaturalStructuresModule());
 		register(new dev.femboyware.module.render.SusChunkFinderModule());
 		register(new dev.femboyware.module.render.AnchorHunterModule());
 		register(new dev.femboyware.module.utility.OrderDropperModule());

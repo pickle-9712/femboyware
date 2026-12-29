@@ -8,6 +8,7 @@ import dev.femboyware.setting.ColorSetting;
 import dev.femboyware.setting.NumberSetting;
 import dev.femboyware.util.ChatUtil;
 import dev.femboyware.util.ChunkScanner;
+import dev.femboyware.util.NaturalStructures;
 import dev.femboyware.util.RenderUtil;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -73,6 +74,7 @@ public class SusChunkFinderModule extends Module {
 	private final ColorSetting color = add(new ColorSetting("Color", "Highlight colour", 0xFFFFAA22));
 
 	private final ChunkScanner<Sus> scanner = new ChunkScanner<>(this::scan);
+	private int judged = -1;
 	private final Set<ChunkPos> notified = new HashSet<>();
 
 	public SusChunkFinderModule() {
@@ -133,7 +135,7 @@ public class SusChunkFinderModule extends Module {
 			} else if (pos.getY() < 0) {
 				kind = PLACED;
 			}
-			if (kind < 0) return;
+			if (kind < 0 || NaturalStructures.natural(pos, state.getBlock())) return;
 			c[kind]++;
 			if (spots.size() < MAX_SPOTS) spots.add(pos);
 			y[0] = Math.min(y[0], pos.getY());
@@ -207,6 +209,11 @@ public class SusChunkFinderModule extends Module {
 
 	@Override
 	public void onTick() {
+		if (!NaturalStructures.ready(range.getInt())) return;
+		if (judged != NaturalStructures.version()) {
+			judged = NaturalStructures.version();
+			scanner.clear();
+		}
 		scanner.tick(range.getInt(), CHUNKS_PER_TICK, RESCAN_MILLIS);
 		if (!notify.get() || mc.player == null) return;
 		for (var entry : scanner.results().entrySet()) {

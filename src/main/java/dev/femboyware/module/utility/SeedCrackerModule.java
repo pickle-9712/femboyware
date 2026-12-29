@@ -242,6 +242,16 @@ public class SeedCrackerModule extends Module {
 		return mc.player == null ? null : store.find(server(), place(), hash());
 	}
 
+	/** The seed of where you are, if anything knows it; works with this turned off too. Maybe only its lower 48 bits. */
+	public Long seedHere() {
+		SeedStore.World here = here();
+		if (here != null && here.seed != null) return here.seed;
+		Long known = store.known(hash());
+		if (known == null) known = KnownSeeds.byHash(hash());
+		// Every goliath checked so far had the same one
+		return known == null && DonutStaff.onDonut() ? KnownSeeds.DONUT.getFirst() : known;
+	}
+
 	private SeedStore.World world() {
 		return store.get(server(), place(), hash());
 	}

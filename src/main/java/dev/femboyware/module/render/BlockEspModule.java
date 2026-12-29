@@ -8,6 +8,7 @@ import dev.femboyware.setting.BoolSetting;
 import dev.femboyware.setting.ColorSetting;
 import dev.femboyware.setting.NumberSetting;
 import dev.femboyware.setting.StringSetting;
+import dev.femboyware.util.NaturalStructures;
 import dev.femboyware.util.RenderUtil;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -52,6 +53,7 @@ public class BlockEspModule extends Module {
 	private final Map<ChunkPos, Long> scannedAt = new HashMap<>();
 	private Set<Block> targets = Set.of();
 	private String parsedFrom;
+	private int judged = -1;
 
 	public BlockEspModule() {
 		super("Block Esp", "Highlights chosen blocks and can draw tracers to them", Category.ESP);
@@ -73,7 +75,9 @@ public class BlockEspModule extends Module {
 
 	@Override
 	public void onTick() {
-		if (!blocks.get().equals(parsedFrom)) {
+		if (!NaturalStructures.ready(range.getInt())) return;
+		if (!blocks.get().equals(parsedFrom) || judged != NaturalStructures.version()) {
+			judged = NaturalStructures.version();
 			targets = parseBlocks(blocks.get());
 			parsedFrom = blocks.get();
 			found.clear();
@@ -119,7 +123,9 @@ public class BlockEspModule extends Module {
 				for (int z = 0; z < 16; z++) {
 					for (int x = 0; x < 16; x++) {
 						BlockState state = section.getBlockState(x, y, z);
-						if (targets.contains(state.getBlock())) result.add(new BlockPos(startX + x, startY + y, startZ + z));
+						if (!targets.contains(state.getBlock())) continue;
+						BlockPos pos = new BlockPos(startX + x, startY + y, startZ + z);
+						if (!NaturalStructures.natural(pos, state.getBlock())) result.add(pos);
 					}
 				}
 			}

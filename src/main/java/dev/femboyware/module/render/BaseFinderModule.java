@@ -9,6 +9,7 @@ import dev.femboyware.setting.NumberSetting;
 import dev.femboyware.util.ChatUtil;
 import dev.femboyware.util.ChunkScanner;
 import dev.femboyware.util.Mc;
+import dev.femboyware.util.NaturalStructures;
 import dev.femboyware.util.RenderUtil;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -45,6 +46,7 @@ public class BaseFinderModule extends Module {
 	private final ColorSetting color = add(new ColorSetting("Color", "Highlight colour", 0xFFFF55AA));
 
 	private final ChunkScanner<Base> scanner = new ChunkScanner<>(this::scan);
+	private int judged = -1;
 	private final Set<ChunkPos> notified = new HashSet<>();
 	/** Points per block, worked out once per block type. */
 	private static final Map<Block, Integer> WEIGHTS = new HashMap<>();
@@ -93,6 +95,7 @@ public class BaseFinderModule extends Module {
 		int top = yLimit.getInt();
 		ChunkScanner.forEachBlock(chunk, state -> weight(state) > 0, (pos, state) -> {
 			if (pos.getY() >= top) return;
+			if (NaturalStructures.natural(pos, state.getBlock())) return;
 			int w = weight(state);
 			score[0] += w;
 			minY[0] = Math.min(minY[0], pos.getY());
@@ -112,6 +115,11 @@ public class BaseFinderModule extends Module {
 
 	@Override
 	public void onTick() {
+		if (!NaturalStructures.ready(range.getInt())) return;
+		if (judged != NaturalStructures.version()) {
+			judged = NaturalStructures.version();
+			scanner.clear();
+		}
 		scanner.tick(range.getInt(), CHUNKS_PER_TICK, RESCAN_MILLIS);
 		if (!notify.get()) return;
 		for (var entry : scanner.results().entrySet()) {

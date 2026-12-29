@@ -11,6 +11,7 @@ import dev.femboyware.setting.StringSetting;
 import dev.femboyware.util.BlockMatcher;
 import dev.femboyware.util.ChatUtil;
 import dev.femboyware.util.ChunkScanner;
+import dev.femboyware.util.NaturalStructures;
 import dev.femboyware.util.RenderUtil;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -58,6 +59,7 @@ public class BaseEspModule extends Module {
 	private final ColorSetting color = add(new ColorSetting("Color", "Highlight colour", 0xFFFFAA33));
 
 	private final ChunkScanner<Base> scanner = new ChunkScanner<>(this::scan);
+	private int judged = -1;
 	private final Set<ChunkPos> notified = new HashSet<>();
 	private Predicate<BlockState> strong = state -> false;
 	private Predicate<BlockState> weak = state -> false;
@@ -88,6 +90,11 @@ public class BaseEspModule extends Module {
 			parsedWeak = weakBlocks.get();
 			scanner.clear();
 		}
+		if (!NaturalStructures.ready(range.getInt())) return;
+		if (judged != NaturalStructures.version()) {
+			judged = NaturalStructures.version();
+			scanner.clear();
+		}
 		scanner.tick(range.getInt(), CHUNKS_PER_TICK, RESCAN_MILLIS);
 		if (!notify.get()) return;
 		for (Map.Entry<ChunkPos, Base> entry : scanner.results().entrySet()) {
@@ -110,6 +117,7 @@ public class BaseEspModule extends Module {
 				bell[0] = true;
 				return;
 			}
+			if (NaturalStructures.natural(pos, state.getBlock())) return;
 			if (strong.test(state)) counts[0]++;
 			else counts[1]++;
 			blocks.merge(state.getBlock(), 1, Integer::sum);

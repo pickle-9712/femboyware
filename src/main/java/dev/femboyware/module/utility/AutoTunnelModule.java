@@ -10,6 +10,7 @@ import dev.femboyware.setting.NumberSetting;
 import dev.femboyware.setting.StringSetting;
 import dev.femboyware.util.ChatUtil;
 import dev.femboyware.util.Mc;
+import dev.femboyware.util.NaturalStructures;
 import dev.femboyware.util.Webhook;
 import java.util.HashSet;
 import java.util.Set;
@@ -404,6 +405,7 @@ public class AutoTunnelModule extends Module {
 	private List<Find> finds() {
 		List<Find> finds = new ArrayList<>();
 		int radius = mc.options.renderDistance().get();
+		NaturalStructures.ready(radius);
 		ChunkPos center = mc.player.chunkPosition();
 		int cx = Mc.chunkX(center), cz = Mc.chunkZ(center);
 		for (int dx = -radius; dx <= radius; dx++) {
@@ -414,6 +416,7 @@ public class AutoTunnelModule extends Module {
 				int storage = 0;
 				BlockPos first = null;
 				for (BlockEntity be : chunk.getBlockEntities().values()) {
+					if (NaturalStructures.natural(be.getBlockPos(), be.getBlockState().getBlock())) continue;
 					if (be instanceof SpawnerBlockEntity spawner && spawners.get()) {
 						var mob = spawner.getSpawner().getOrCreateDisplayEntity(mc.level, spawner.getBlockPos());
 						if (mob == null || mob.getType() == EntityType.CAVE_SPIDER) continue;
