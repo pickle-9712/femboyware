@@ -49,6 +49,15 @@ public abstract class LivingEntityRendererMixin {
 		return net.minecraft.client.renderer.rendertype.RenderTypes.entityTranslucent(getTextureLocation(state));
 	}
 
+	/** Emotes: a name label goes up and down with a body the emote has lifted (sat on the Maybach's bonnet). */
+	@Inject(method = "extractRenderState(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;F)V", at = @At("TAIL"))
+	private void femboyware$emoteNametag(LivingEntity entity, LivingEntityRenderState state, float tickProgress, CallbackInfo ci) {
+		if (state.nameTagAttachment == null || state.nameTag == null && !(entity instanceof Player)) return;
+		float lift = entity instanceof Player player ? dev.femboyware.module.render.EmotesModule.tagLift(player, tickProgress)
+			: entity instanceof net.minecraft.world.entity.decoration.ArmorStand ? dev.femboyware.module.render.EmotesModule.serverTagLift(entity, tickProgress) : 0;
+		if (lift != 0) state.nameTagAttachment = state.nameTagAttachment.add(0, lift, 0);
+	}
+
 	/** Tung Sahur: freeze the body where it died and hold off the death fall while the bonking happens. */
 	@Inject(method = "extractRenderState(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;F)V", at = @At("TAIL"))
 	private void femboyware$tungSahur(LivingEntity entity, LivingEntityRenderState state, float tickProgress, CallbackInfo ci) {

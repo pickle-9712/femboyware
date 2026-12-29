@@ -167,7 +167,7 @@ public class TotemTrackerModule extends Module {
 			if (!player.isAlive() || mc.player.distanceTo(player) > 64) continue;
 			String text = text(player, false);
 			if (text == null) continue;
-			Vec3 pos = player.getPosition(tickDelta).add(0, player.getBbHeight() + 0.85, 0);
+			Vec3 pos = player.getPosition(tickDelta).add(0, player.getBbHeight() + 0.85 + EmotesModule.tagLift(player, tickDelta), 0);
 			// Small up close, still readable further off
 			float scale = (float) Math.max(0.35, Math.min(1.2, mc.player.distanceTo(player) / 20));
 			RenderUtil.drawText(event, text, pos, color(player), scale);

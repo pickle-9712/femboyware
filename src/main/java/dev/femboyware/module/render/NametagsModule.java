@@ -51,18 +51,23 @@ public class NametagsModule extends Module {
 	 * named, invisible armour stand) riding them, or one kept floating just over their head.
 	 */
 	public static boolean isServerNametag(net.minecraft.world.entity.Entity entity) {
+		return serverNametagOwner(entity) != null;
+	}
+
+	/** The player a server's own nametag belongs to, or null if this isn't one. */
+	public static Player serverNametagOwner(net.minecraft.world.entity.Entity entity) {
 		if (!(entity instanceof net.minecraft.world.entity.Display.TextDisplay)
 			&& !(entity instanceof net.minecraft.world.entity.decoration.ArmorStand stand && stand.hasCustomName() && (stand.isInvisible() || stand.isMarker())))
-			return false;
+			return null;
 		for (net.minecraft.world.entity.Entity vehicle = entity.getVehicle(); vehicle != null; vehicle = vehicle.getVehicle()) {
-			if (vehicle instanceof Player) return true;
+			if (vehicle instanceof Player player) return player;
 		}
 		// Some plugins move it along with the player instead of mounting it
 		for (Player player : entity.level().players()) {
 			double dx = entity.getX() - player.getX(), dz = entity.getZ() - player.getZ(), dy = entity.getY() - player.getY();
-			if (dx * dx + dz * dz < 0.36 && dy > player.getBbHeight() - 0.6 && dy < player.getBbHeight() + 1.6) return true;
+			if (dx * dx + dz * dz < 0.36 && dy > player.getBbHeight() - 0.6 && dy < player.getBbHeight() + 1.6) return player;
 		}
-		return false;
+		return null;
 	}
 
 	@Override
@@ -83,7 +88,7 @@ public class NametagsModule extends Module {
 		List<Tag> tags = new ArrayList<>();
 		for (Player player : mc.level.players()) {
 			if (player == mc.player && (!self.get() || mc.options.getCameraType().isFirstPerson())) continue;
-			Vec3 pos = player.getPosition(tickDelta).add(0, player.getBbHeight() + 0.35, 0);
+			Vec3 pos = player.getPosition(tickDelta).add(0, player.getBbHeight() + 0.35 + EmotesModule.tagLift(player, tickDelta), 0);
 			Vec3 screen = ProjectionUtil.toScreen(pos);
 			if (screen == null) continue;
 			tags.add(new Tag(player, screen, mc.player.distanceTo(player)));

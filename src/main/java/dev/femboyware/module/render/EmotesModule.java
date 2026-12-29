@@ -414,16 +414,16 @@ public class EmotesModule extends Module {
 	 * and the fake players copying you. Everyone runs off your clock so they move in step.
 	 */
 	private float elapsed(AvatarRenderState state) {
+		return elapsed(state.id, state.ageInTicks - (float) Math.floor(state.ageInTicks));
+	}
+
+	private float elapsed(int id, float partial) {
 		if (mc.player == null) return -1;
-		Shared peer = state.id == mc.player.getId() ? null : sync().emoteOf(state.id);
-		if (peer != null) {
-			float partial = state.ageInTicks - (float) Math.floor(state.ageInTicks);
-			return Math.max(0, mc.player.tickCount - peer.startTick + partial);
-		}
+		Shared peer = id == mc.player.getId() ? null : sync().emoteOf(id);
+		if (peer != null) return Math.max(0, mc.player.tickCount - peer.startTick + partial);
 		if (!isEnabled()) return -1;
-		float partial = state.ageInTicks - (float) Math.floor(state.ageInTicks);
-		if (state.id == mc.player.getId()) return playing == null ? -1 : Math.max(0, mc.player.tickCount - startTick + partial);
-		if (!FemboyWare.getModules().get(FakePlayerModule.class).isFake(state.id)) return -1;
+		if (id == mc.player.getId()) return playing == null ? -1 : Math.max(0, mc.player.tickCount - startTick + partial);
+		if (!FemboyWare.getModules().get(FakePlayerModule.class).isFake(id)) return -1;
 		// Copying you while you emote, or doing their own
 		if (playing != null && fakesCopy.get()) return Math.max(0, mc.player.tickCount - startTick + partial);
 		if (fakesEmoting()) return Math.max(0, mc.player.tickCount - fakeStart + partial);
@@ -434,19 +434,40 @@ public class EmotesModule extends Module {
 	private static final Emote[] CREW_MOVES = {Emote.FLEX, Emote.BAND_SPREAD, Emote.WATCH_FLEX, Emote.WATCH_SHINE, Emote.PHONE_FLEX, Emote.MONEY_RAIN};
 
 	/** What this player's doing: your emote, except fake players don't climb on the Maybach with you, they each do their own thing. */
-	private Emote emoteFor(AvatarRenderState state) {
-		Shared peer = mc.player == null || state.id == mc.player.getId() ? null : sync().emoteOf(state.id);
+	private Emote emoteFor(int id) {
+		Shared peer = mc.player == null || id == mc.player.getId() ? null : sync().emoteOf(id);
 		if (peer != null) return peer.emote;
-		if (mc.player != null && state.id != mc.player.getId() && !(playing != null && fakesCopy.get()) && fakesEmoting()) return fakeEmoteFor(state.id);
-		if (onMaybach(playing) && mc.player != null && state.id != mc.player.getId()) return CREW_MOVES[Math.floorMod(state.id, CREW_MOVES.length)];
+		if (mc.player != null && id != mc.player.getId() && !(playing != null && fakesCopy.get()) && fakesEmoting()) return fakeEmoteFor(id);
+		if (onMaybach(playing) && mc.player != null && id != mc.player.getId()) return CREW_MOVES[Math.floorMod(id, CREW_MOVES.length)];
 		return playing;
+	}
+
+	/**
+	 * How far up this player's emote has their body this frame, in blocks (0 when it's where the
+	 * server has it), so whatever hangs over their head goes up and down with them.
+	 */
+	public static float tagLift(Player player, float tickProgress) {
+		if (player == null || FemboyWare.getModules() == null) return 0;
+		EmotesModule emotes = FemboyWare.getModules().get(EmotesModule.class);
+		float t = emotes.elapsed(player.getId(), tickProgress);
+		return t < 0 || !onMaybach(emotes.emoteFor(player.getId())) ? 0 : hoodLift(t) * player.getScale();
+	}
+
+	/** The same for a server's own nametag entity: the lift of the player it belongs to, 0 if it isn't one. */
+	public static float serverTagLift(net.minecraft.world.entity.Entity tag, float tickProgress) {
+		if (FemboyWare.getModules() == null || mc.level == null) return 0;
+		// Finding whose tag it is takes a look through the players, so only while somebody's up on a bonnet
+		EmotesModule emotes = FemboyWare.getModules().get(EmotesModule.class);
+		boolean raised = emotes.isEnabled() && onMaybach(emotes.playing);
+		if (!raised) for (Shared peer : sync().sharedEmotes().values()) raised |= onMaybach(peer.emote);
+		return raised ? tagLift(NametagsModule.serverNametagOwner(tag), tickProgress) : 0;
 	}
 
 	/** Read by PlayerModelMixin after vanilla posed the model. */
 	public void pose(PlayerModel model, AvatarRenderState state) {
 		float t = elapsed(state);
 		if (t < 0) return;
-		switch (emoteFor(state)) {
+		switch (emoteFor(state.id)) {
 			case BAND_SPREAD -> poseBandSpread(model, t);
 			case MONEY_RAIN -> poseMoneyRain(model, t);
 			case FLEX -> poseFlex(model, t);
@@ -518,8 +539,7 @@ public class EmotesModule extends Module {
 		blend(model.rightArm, in, -0.85f + typing(t, 0), -0.3f, 0.04f);
 		blend(model.leftArm, in, -0.85f + typing(t, 1), 0.3f, -0.04f);
 		model.head.xRot = Mth.lerp(in, model.head.xRot, 0.45f + 0.04f * Mth.sin(t * 0.3f));
-		float hips = seatHeight(t / 20f) + 0.12f - 0.75f;
-		lift(model, in * hips * 16 / 0.9375f);
+		lift(model, hoodLift(t) * 16 / 0.9375f);
 	}
 
 	// ---------------------------------------------------------------- money counter, bitcoin flip, HODL
@@ -677,6 +697,11 @@ public class EmotesModule extends Module {
 	public float cameraLift(float tickProgress) {
 		if (!isEnabled() || !onMaybach(playing) || mc.player == null) return 0;
 		float t = mc.player.tickCount - startTick + tickProgress;
+		return hoodLift(t);
+	}
+
+	/** How far up from the ground sitting on the bonnet has you, {@code t} ticks in, in blocks. */
+	private static float hoodLift(float t) {
 		return ease(t / 6f) * (seatHeight(t / 20f) + 0.12f - 0.75f);
 	}
 
@@ -698,8 +723,7 @@ public class EmotesModule extends Module {
 		blend(model.leftArm, in, throwAngle(t / THROW_TICKS + 0.5f), -0.1f, -0.28f);
 		model.head.xRot = Mth.lerp(in, model.head.xRot, -0.25f + 0.12f * Mth.sin(t * 0.83f));
 		// Up from the ground to the bonnet (hips sat on it), in model pixels (the player's drawn at 15/16 size)
-		float hips = seatHeight(t / 20f) + 0.12f - 0.75f;
-		lift(model, in * hips * 16 / 0.9375f);
+		lift(model, hoodLift(t) * 16 / 0.9375f);
 	}
 
 	/** Ticks of shaking before the cork goes. */
@@ -1150,7 +1174,7 @@ public class EmotesModule extends Module {
 		public void submit(PoseStack matrices, SubmitNodeCollector queue, int light, AvatarRenderState state, float headYaw, float headPitch) {
 			float t = elapsed(state);
 			if (t < 0) return;
-			switch (emoteFor(state)) {
+			switch (emoteFor(state.id)) {
 				case BAND_SPREAD -> {
 					float spread = spread(t);
 					fan(matrices, queue, getParentModel().rightArm, -1, BILLS, spread, light);
@@ -1168,7 +1192,7 @@ public class EmotesModule extends Module {
 					}
 					Vec3 owner = new Vec3(state.x, state.y, state.z);
 					Vector3f watchAt = at(matrices, getParentModel().leftArm, 0.235f, 0.515f, 0);
-					if (emoteFor(state) != Emote.SCOTCH_POUR) sparkles.add(new Sparkle(watchAt, owner, state.ageInTicks));
+					if (emoteFor(state.id) != Emote.SCOTCH_POUR) sparkles.add(new Sparkle(watchAt, owner, state.ageInTicks));
 					else {
 						matrices.pushPose();
 						getParentModel().rightArm.translateAndRotate(matrices);
@@ -1191,7 +1215,7 @@ public class EmotesModule extends Module {
 				case PHONE_FLEX, LEDGER_FLEX -> {
 					matrices.pushPose();
 					getParentModel().rightArm.translateAndRotate(matrices);
-					boolean phone = emoteFor(state) == Emote.PHONE_FLEX;
+					boolean phone = emoteFor(state.id) == Emote.PHONE_FLEX;
 					queue.submitCustomGeometry(matrices, cutout(phone ? PHONE_SCREEN : LEDGER_SCREEN), (pose, c) -> drawHeldDevice(pose, c, phone, true));
 					queue.submitCustomGeometry(matrices, cutout(DEVICE_BODY), (pose, c) -> drawHeldDevice(pose, c, phone, false));
 					matrices.popPose();
