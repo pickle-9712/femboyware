@@ -63,7 +63,7 @@ public class SeedCrackerModule extends Module {
 	private final Map<SeedStore.World, Integer> tried = new HashMap<>();
 
 	public SeedCrackerModule() {
-		super("Seed Cracker", "Works out the world's seed from the structures you fly past, in any dimension, even half broken ones. Temples, huts, igloos, outposts, shipwrecks and the End's pillars tell it most. "
+		super("Seed Cracker", "Works out the world's seed from the structures you fly past, in any dimension, even half broken ones. Temples, huts, igloos, outposts, shipwrecks and the End's pillars tell it most; in the End, end cities and the pillars. "
 			+ CommandManager.PREFIX + "seed shows and copies them", Category.WORLD);
 	}
 
@@ -145,9 +145,13 @@ public class SeedCrackerModule extends Module {
 
 	private static String progress(SeedStore.World world) {
 		String progress = world.found.size() + " found, " + (int) (SeedSolver.share(world.found) * 100) + "% of what it needs";
+		if (!SeedSolver.needsLow(world.found)) return progress;
+		// End cities match a seed it already knows, but a new one needs the pillars as well
+		if (world.found.stream().anyMatch(f -> f.kind() == Kind.END_CITY)) {
+			return progress + ". More end cities match a seed it already knows; for a new one fly over the End's middle (0, 0) so it can read the pillars";
+		}
 		// Portals, villages and the like can fill the other half, but never this one
-		boolean stuck = world.found.size() >= 4 && SeedSolver.needsLow(world.found);
-		return stuck ? progress + ", still short of temples, huts, igloos, outposts, shipwrecks or ocean ruins" : progress;
+		return world.found.size() >= 4 ? progress + ", still short of temples, huts, igloos, outposts, shipwrecks or ocean ruins" : progress;
 	}
 
 	private void solveNext() {

@@ -32,8 +32,8 @@ public final class SeedSolver {
 	private static final double BITS_NEEDED = 36;
 	/** With this many bits, one 48-bit answer is no accident even without the hash. */
 	private static final double BITS_SURE = 58;
-	/** Enough to recognise a seed that's already on a list. */
-	private static final double BITS_KNOWN = 24;
+	/** Bits beyond the list's own size to recognise a seed on it: a wrong one fits by chance once in 16,000. */
+	private static final double BITS_KNOWN = 14;
 	/** Lower halves worth trying every top half of; more than this and it waits for another find. */
 	private static final int MOST_HASHED = 15_000;
 	/** Lowest parts worth searching above; each takes a second or so of one core. */
@@ -132,6 +132,24 @@ public final class SeedSolver {
 	}
 
 	public record Found(Kind kind, int chunkX, int chunkZ) {
+		/** How rare it is for a seed to put it just here, in bits: a spot near the middle of a triangular region says less. */
+		double bitsHere() {
+			if (kind.shape != Shape.TRIANGULAR) return kind.bits();
+			return -log2(triangular(Math.floorMod(chunkX, kind.spacing))) - log2(triangular(Math.floorMod(chunkZ, kind.spacing)));
+		}
+
+		/** The chance two tries averaged land on {@code at}. */
+		private double triangular(int at) {
+			int bound = kind.bound;
+			int ways = 0;
+			for (int a = 0; a < bound; a++) for (int b = 0; b < bound; b++) if ((a + b) / 2 == at) ways++;
+			return Math.max(1, ways) / (double) (bound * bound);
+		}
+
+		private static double log2(double value) {
+			return Math.log(value) / Math.log(2);
+		}
+
 		/** {@code order}: which of the ten heights, shortest 0, each pillar has. */
 		public static Found pillars(int[] order) {
 			int[] halves = new int[2];
@@ -214,9 +232,18 @@ public final class SeedSolver {
 
 	/** The one of {@code seeds} these structures come from, or null. Quick: no search. */
 	public static Long recognise(Collection<Found> found, Collection<Long> seeds) {
-		if (bits(found) < BITS_KNOWN) return null;
-		// One in five may be a player's copy
+		List<Long> distinct = seeds.stream().distinct().toList();
+		if (distinct.isEmpty()) return null;
+		// One in five may be a player's copy, so those don't count towards being sure
 		int wrong = found.size() / 5;
+		double[] each = found.stream().mapToDouble(Found::bitsHere).sorted().toArray();
+		double sure = 0;
+		for (int i = 0; i < each.length - wrong; i++) sure += each[i];
+		if (sure < BITS_KNOWN + Math.log(distinct.size()) / Math.log(2)) return null;
+		return match(found, distinct, wrong);
+	}
+
+	private static Long match(Collection<Found> found, List<Long> seeds, int wrong) {
 		List<Puzzle> each = found.stream().map(f -> new Puzzle(List.of(f))).toList();
 		for (long seed : seeds) {
 			int misses = 0;
