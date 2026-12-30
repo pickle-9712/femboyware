@@ -78,6 +78,11 @@ public class WaypointManager {
 	private static final Pattern TYPED = Pattern.compile("(?:(.*?)\\s+)??" + COORD + "[,\\s]+" + COORD + "(?:[,\\s]+" + COORD + ")?(?:\\s+(?:the[ _])?(overworld|ow|nether|end))?",
 		Pattern.CASE_INSENSITIVE);
 	private static final int WORLD_EDGE = 30_000_000;
+	/** Two things in a row with digits and no letters: coordinates, even if they aren't written in a way that can be read. */
+	private static final Pattern NUMBERS = Pattern.compile("(?:^|\\s)[^\\s\\p{L}]*\\d[^\\s\\p{L}]*k?[,\\s]+[^\\s,\\p{L}]*\\d[^\\s\\p{L}]*k?(?=\\s|$)", Pattern.CASE_INSENSITIVE);
+	/** A number with commas in its thousands, like 22,899: on its own it could as well be x and z. */
+	private static final Pattern THOUSANDS = Pattern.compile("(?<!\\S)-?\\d{1,3}(?:,\\d{3})+(?!\\S)");
+	private static final Pattern NUMBER = Pattern.compile("(?<!\\S)~?-?\\d+(?:\\.\\d+)?(?!\\S)");
 
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 	private final Path file = FabricLoader.getInstance().getGameDir().resolve("femboyware").resolve("waypoints.json");
@@ -118,14 +123,14 @@ public class WaypointManager {
 	 * (the one you're in if it doesn't say). Null if there are no coordinates in it.
 	 */
 	public Waypoint addTyped(String text) {
-		Matcher typed = TYPED.matcher(text.trim());
-		return typed.matches() ? addTyped(typed.group(1), typed) : null;
+		Matcher typed = TYPED.matcher(plain(text));
+		return !unclear(plain(text)) && typed.matches() ? addTyped(typed.group(1), typed) : null;
 	}
 
 	/** The same with the name on its own (empty for the next number), so {@code coords} must be only coordinates. */
 	public Waypoint addTyped(String name, String coords) {
-		Matcher typed = TYPED.matcher(coords.trim());
-		return typed.matches() && typed.group(1) == null ? addTyped(name, typed) : null;
+		Matcher typed = TYPED.matcher(plain(coords));
+		return !unclear(plain(coords)) && typed.matches() && typed.group(1) == null ? addTyped(name, typed) : null;
 	}
 
 	private Waypoint addTyped(String typedName, Matcher typed) {
@@ -141,6 +146,28 @@ public class WaypointManager {
 		if (Math.abs((long) x) > WORLD_EDGE || Math.abs((long) z) > WORLD_EDGE) return null;
 		String name = typedName == null || typedName.isBlank() ? freeName() : typedName.trim();
 		return add(name, new BlockPos(x, Mth.clamp(y, -2000, 2000), z), kind == now ? currentDimension() : kind.label, false, !height);
+	}
+
+	/**
+	 * Typed or pasted coordinates the way a keyboard writes them: web pages, Discord and chatbots use
+	 * a longer minus sign and spaces that aren't quite spaces, and some write x: in front.
+	 */
+	public static String plain(String text) {
+		String plain = text.replaceAll("[\\u2010-\\u2015\\u2212\\uFE58\\uFE63\\uFF0D]", "-")
+			.replaceAll("[\\p{Cf}]", "").replaceAll("[\\s\\p{Z}]+", " ")
+			.replaceAll("(?i)(^|[\\s,])[xyz] ?[:=] ?(?=[~\\d-])", "$1").trim();
+		// Two or more written like 22,899: those commas are thousands, not what's between x and z
+		return THOUSANDS.matcher(plain).results().count() < 2 ? plain : THOUSANDS.matcher(plain).replaceAll(number -> number.group().replace(",", ""));
+	}
+
+	/** One number like 22,899 next to plain ones: no telling whether that's a number or two of them. */
+	private static boolean unclear(String plain) {
+		return THOUSANDS.matcher(plain).find() && NUMBER.matcher(plain).find();
+	}
+
+	/** Whether there are coordinates in this, readable or not, so it isn't just a name. */
+	public static boolean hasNumbers(String text) {
+		return NUMBERS.matcher(plain(text)).find();
 	}
 
 	private static int coord(String text, double here) {

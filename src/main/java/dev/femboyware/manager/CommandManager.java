@@ -55,7 +55,7 @@ public class CommandManager {
 			case "jet", "plane" -> FemboyWare.getModules().get(dev.femboyware.module.larp.JetModule.class).command(args);
 			case "car", "cars" -> FemboyWare.getModules().get(dev.femboyware.module.larp.CarsModule.class).command(args);
 			case "area", "areaminer" -> FemboyWare.getModules().get(dev.femboyware.module.utility.AutoAreaMinerModule.class).command(args);
-			case "pilot", "autopilot", "fly" -> FemboyWare.getModules().get(dev.femboyware.module.movement.AutoElytraPilotModule.class).command(args);
+			case "pilot", "autopilot", "fly" -> FemboyWare.getModules().get(dev.femboyware.module.movement.AutoElytraPilotModule.class).command(WaypointManager.plain(String.join(" ", args)).split(" "));
 			case "phone" -> FemboyWare.getModules().get(dev.femboyware.module.larp.PhoneModule.class).command(args);
 			case "laptop", "pc", "macbook" -> {
 				// .laptop [place|put|remove]: the same as .phone laptop [place|put|remove]
@@ -124,8 +124,13 @@ public class CommandManager {
 				String text = String.join(" ", List.of(args).subList(Math.min(2, args.length), args.length));
 				// Coordinates if there are any, otherwise it's all the name and the spot is where you stand
 				var waypoint = waypoints.addTyped(text);
+				if (waypoint == null && WaypointManager.hasNumbers(text)) {
+					ChatUtil.info("Didn't save that: couldn't read the coordinates. Write them like " + PREFIX + "waypoint add base 12000 -3500 overworld");
+					return;
+				}
 				if (waypoint == null) waypoint = waypoints.add(text.isEmpty() ? waypoints.freeName() : text, mc.player.blockPosition(), false);
-				ChatUtil.info("Saved waypoint \"" + waypoint.name() + "\" at " + WaypointManager.describe(waypoint));
+				ChatUtil.info("Saved waypoint \"" + waypoint.name() + "\" at " + WaypointManager.describe(waypoint)
+					+ (FemboyWare.isEnabled(dev.femboyware.module.utility.WaypointsModule.class) ? "" : ". The Waypoints module is off: turn it on to see it"));
 			}
 			case "remove", "del", "delete" -> {
 				if (args.length < 3) ChatUtil.info("Usage: " + PREFIX + "waypoint remove <name>");
