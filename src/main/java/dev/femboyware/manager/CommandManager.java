@@ -121,9 +121,11 @@ public class CommandManager {
 		switch (action) {
 			case "add", "set" -> {
 				if (mc.player == null) return;
-				String name = args.length > 2 ? String.join(" ", List.of(args).subList(2, args.length)) : "Waypoint " + (waypoints.onThisWorld().size() + 1);
-				var waypoint = waypoints.add(name, mc.player.blockPosition(), false);
-				ChatUtil.info("Saved waypoint \"" + waypoint.name() + "\" at " + ChatUtil.coords(waypoint.pos()));
+				String text = String.join(" ", List.of(args).subList(Math.min(2, args.length), args.length));
+				// Coordinates if there are any, otherwise it's all the name and the spot is where you stand
+				var waypoint = waypoints.addTyped(text);
+				if (waypoint == null) waypoint = waypoints.add(text.isEmpty() ? waypoints.freeName() : text, mc.player.blockPosition(), false);
+				ChatUtil.info("Saved waypoint \"" + waypoint.name() + "\" at " + WaypointManager.describe(waypoint));
 			}
 			case "remove", "del", "delete" -> {
 				if (args.length < 3) ChatUtil.info("Usage: " + PREFIX + "waypoint remove <name>");
@@ -136,16 +138,16 @@ public class CommandManager {
 			case "list" -> {
 				var list = waypoints.onThisWorld();
 				if (list.isEmpty()) ChatUtil.info("No waypoints here yet. Save one with " + PREFIX + "waypoint add <name>");
-				else for (var waypoint : list) ChatUtil.info(waypoint.name() + ": " + ChatUtil.coords(waypoint.pos()) + " (" + waypoint.dimension().replace("minecraft:", "") + ")");
+				else for (var waypoint : list) ChatUtil.info(waypoint.name() + ": " + WaypointManager.describe(waypoint));
 			}
-			default -> ChatUtil.info("Usage: " + PREFIX + "waypoint <add|remove|list|clear> [name]");
+			default -> ChatUtil.info("Usage: " + PREFIX + "waypoint <add|remove|list|clear> [name], or " + PREFIX + "waypoint add <name> <x> [y] <z> [overworld|nether|end]");
 		}
 	}
 
 	private void help() {
 		ChatUtil.info(PREFIX + "perf [seconds]  (when the game lags: measures for a few seconds, then says your FPS and which modules take the most time)");
 		ChatUtil.info(PREFIX + "friend <add|remove|list|clear> [name]  (or middle click a player)");
-		ChatUtil.info(PREFIX + "waypoint <add|remove|list|clear> [name]  (" + PREFIX + "wp for short)");
+		ChatUtil.info(PREFIX + "waypoint <add|remove|list|clear> [name]  (" + PREFIX + "wp for short; " + PREFIX + "wp add base 1000 -2000 overworld saves typed coordinates, without them it's where you stand)");
 		ChatUtil.info(PREFIX + "media debug  (saves what the server says about who is on this goliath to a file, for fixing Media Base Finder)");
 		ChatUtil.info(PREFIX + "find <name> [hop]  (is a player on this DonutSMP goliath; hop also looks on the others with /rtp; " + PREFIX + "find stop)");
 		ChatUtil.info(PREFIX + "activity  (what Activity Finder has marked around you, and which of its ways work on this server)");
