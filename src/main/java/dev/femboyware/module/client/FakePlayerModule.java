@@ -7,6 +7,7 @@ import dev.femboyware.FemboyWare;
 import dev.femboyware.event.PacketEvent;
 import dev.femboyware.gui.FormationMakerScreen;
 import dev.femboyware.manager.CommandManager;
+import dev.femboyware.manager.WaypointManager;
 import dev.femboyware.mixin.AvatarAccessor;
 import dev.femboyware.mixin.PlayerListEntryAccessor;
 import dev.femboyware.module.Category;
@@ -37,6 +38,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import dev.femboyware.module.render.NametagsModule;
+import dev.femboyware.module.render.ScoreboardEditModule;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -90,6 +92,13 @@ public class FakePlayerModule extends Module {
 	/** The default before 1.0.357, still saved in everyone's config. */
 	private static final String OLD_MEDIA_TAG = "&d&lMEDIA &d{name}";
 	private static final int BADGE_CHECK_TICKS = 100;
+	private static final int PLACES_TICKS = 20;
+	/** Less than this isn't moving: settling onto the ground after a relog doesn't change where they belong. */
+	private static final double MOVED = 0.3, TURNED = 5;
+	private static final long PLACES_SAVE_MILLIS = 10_000;
+	/** How far away players can be to line up with, how far off the row, and the widest gap in it. */
+	private static final double LINEUP_RANGE = 24, LINEUP_OFF = 0.4, LINEUP_GAP = 4;
+	private static final double LINEUP_SPACING = 0.9;
 	/** Nametag entities count down from here, well away from the fake players' own ids. */
 	private static final int TAG_ID_OFFSET = -100_000;
 	/** Something riding a standing player sits this far above their feet. */
@@ -107,6 +116,8 @@ public class FakePlayerModule extends Module {
 		+ CommandManager.PREFIX + "fp rank copy media <player> copies a real player's look", DEFAULT_MEDIA_TAG));
 	/** The media badge as last seen on a real player here, copied for {@link #mediaTag} while that is untouched. */
 	private final StringSetting seenMediaTag = add(new StringSetting("Seen Media Tag", "", "")).visibleWhen(() -> false);
+	/** Where they stand on each world and dimension, as JSON, so they're still there after a relog. */
+	private final StringSetting savedPlaces = add(new StringSetting("Saved Places", "", "")).visibleWhen(() -> false);
 	/** The {@link TagLook} of the last real player's nametag seen here. */
 	private final StringSetting seenNametag = add(new StringSetting("Seen Nametag", "", "")).visibleWhen(() -> false);
 	private final BoolSetting money = add(new BoolSetting("Money", "Shows a balance under their names, like on DonutSMP", true));
@@ -248,10 +259,21 @@ public class FakePlayerModule extends Module {
 	private int nextId = FIRST_ENTITY_ID;
 	private int badgeTicks;
 	private boolean spawned;
+	/** The world they were last spawned in, and what {@link #savedPlaces} calls it (null if it can't tell). */
+	private ClientLevel spawnedIn;
+	private String placesKey;
+	private com.google.gson.JsonObject places;
+	private String placesParsedFrom;
+	private int placesTicks;
+	private boolean placesUnsaved;
+	private long placesSavedAt;
 	private String syncedFrom = "";
 	/** The running formation: where its middle is, which way it faces, and its spots. A null middle means it hasn't started. */
 	private Vec3 formationCenter;
 	private float formationYaw;
+	/** For Lineup: how far along the row the people already in it stand, in spacings, and that spacing in blocks. Null until it's looked. */
+	private double[] row;
+	private double rowSpacing;
 	private List<FakeFormations.Spot> slots = List.of();
 	/** What {@link #slots} were worked out for, so they're only handed out again when it changes. */
 	private String slotsFor;
@@ -269,9 +291,9 @@ public class FakePlayerModule extends Module {
 
 	@Override
 	protected void onEnable() {
-		// May be enabled from the config before a world exists; onTick spawns them then
+		// May be enabled from the config before a world exists; onTick spawns them then, where they were
 		spawned = false;
-		if (!nullCheck()) spawnAll();
+		if (!nullCheck()) spawnAll(true);
 	}
 
 	@Override
@@ -279,6 +301,7 @@ public class FakePlayerModule extends Module {
 		findingNames = false;
 		despawnAll();
 		spawned = false;
+		spawnedIn = null;
 	}
 
 	@Override
@@ -287,11 +310,9 @@ public class FakePlayerModule extends Module {
 			openMaker.set(false);
 			Mc.setScreen(new FormationMakerScreen(this));
 		}
-		boolean moved = false;
-		for (Fake fake : fakes) moved |= fake.entity != null && fake.entity.level() != mc.level;
-		// After a world change or dimension switch, spawn new ones next to us
-		if (!spawned || moved) {
-			spawnAll();
+		// After a relog, a world change or a dimension switch: back where they were there, or next to us if that's nowhere
+		if (!spawned || spawnedIn != mc.level) {
+			spawnAll(false);
 			return;
 		}
 		// Not while a screen is open, so typing a name doesn't spawn every half of it
@@ -317,7 +338,10 @@ public class FakePlayerModule extends Module {
 			Fake fake = iterator.next();
 			if (fake.invulnerableTicks > 0) fake.invulnerableTicks--;
 			if (fake.entity != null && !fake.entity.isDeadOrDying()) {
-				if (fake.landing) fake.landing = !land(fake);
+				if (fake.landing) {
+					fake.landing = !land(fake);
+					if (fake.landing) continue;
+				}
 				if (fake.angryAt != null && (!fightBack.get() || --fake.angryTicks <= 0 || fake.angryAt.isRemoved() || fake.angryAt.isDeadOrDying()
 					|| fake.angryAt.level() != mc.level || fake.angryAt.distanceToSqr(fake.entity) > 32 * 32)) fake.angryAt = null;
 				if (fake.angryAt != null) {
@@ -344,13 +368,17 @@ public class FakePlayerModule extends Module {
 				removed = true;
 			} else if (fake.deadTicks >= 20 + respawnDelay.getInt()) spawn(fake, spawnSpot(fake), fake.spawnYaw);
 		}
+		if (++placesTicks >= PLACES_TICKS) {
+			placesTicks = 0;
+			rememberPlaces();
+		}
 		if (removed && fakes.isEmpty()) setEnabled(false);
 	}
 
 	/** Drops a fresh spawn onto whatever's below it, or lifts it out if it's inside something. Returns false to try again, while its chunk hasn't arrived. */
 	private boolean land(Fake fake) {
 		RemotePlayer entity = fake.entity;
-		if (!mc.level.hasChunkAt(entity.blockPosition())) return false;
+		if (!FakeWanderer.loaded(mc.level, entity.position())) return false;
 		AABB box = entity.getBoundingBox();
 		for (int up = 0; up < MOST_LAND_LIFT && !mc.level.noCollision(entity, box); up++) box = box.move(0, 1, 0);
 		double range = box.minY - mc.level.getMinY();
@@ -380,10 +408,13 @@ public class FakePlayerModule extends Module {
 			if (formationCenter != null) endFormation();
 			return;
 		}
+		boolean lineup = formation.is(FakeFormations.Shape.LINEUP) && !formationFollow.get();
+		if (!lineup) row = null;
+		else if (row == null || formationCenter == null) findRow();
 		if (formationCenter == null || (formationFollow.get() && formationTurn.get())) formationYaw = mc.player.getYRot();
 		if (formationCenter == null || formationFollow.get()) formationCenter = mc.player.position();
 		boolean textReady = textTicks >= TEXT_FILL_DELAY;
-		String wanted = formation.get() + "/" + customFormation.get() + "/" + formationText.get() + "/" + savedFormations.get() + "/" + fakes.size() + "/" + textReady;
+		String wanted = formation.get() + "/" + customFormation.get() + "/" + formationText.get() + "/" + savedFormations.get() + "/" + fakes.size() + "/" + textReady + "/" + lineup;
 		if (wanted.equals(slotsFor)) return;
 		slotsFor = wanted;
 		if (formation.is(FakeFormations.Shape.TEXT)) {
@@ -393,8 +424,78 @@ public class FakePlayerModule extends Module {
 		} else if (formation.is(FakeFormations.Shape.CUSTOM)) {
 			Set<FakeFormations.Cell> custom = customFormations().get(customFormation.get());
 			slots = custom == null ? List.of() : FakeFormations.spots(custom, fakes.size());
-		} else slots = FakeFormations.spots(formation.get(), fakes.size());
+		} else if (lineup) slots = FakeFormations.lineup(row, fakes.size());
+		else slots = FakeFormations.spots(formation.get(), fakes.size());
 		assignSlots();
+	}
+
+	/**
+	 * For Lineup: finds the most people standing in a row near you, and starts the formation on that row,
+	 * facing the way they do and as far apart as they are. With no row it's you they line up beside.
+	 */
+	private void findRow() {
+		List<Player> people = new ArrayList<>();
+		for (Player player : mc.level.players()) {
+			if (fakesById.containsKey(player.getUUID()) || player.isInvisible() || player.isDeadOrDying()) continue;
+			if (Math.abs(player.getY() - mc.player.getY()) < 3 && player.distanceTo(mc.player) < LINEUP_RANGE) people.add(player);
+		}
+		people.sort(java.util.Comparator.comparingDouble(player -> player.distanceToSqr(mc.player)));
+		if (people.size() > 40) people = people.subList(0, 40);
+		List<Player> best = List.of();
+		Vec3 along = null;
+		for (Player a : people) {
+			for (Player b : people) {
+				Vec3 way = new Vec3(b.getX() - a.getX(), 0, b.getZ() - a.getZ());
+				if (a.getId() >= b.getId() || way.length() < 0.4 || way.length() > LINEUP_GAP * 4) continue;
+				List<Player> line = inRow(people, a, way.normalize());
+				if (line.size() > best.size() && line.contains(b)) {
+					best = line;
+					along = way.normalize();
+				}
+			}
+		}
+		slotsFor = null;
+		// Two of you standing anywhere make a line, so that has to be two others
+		if (best.stream().filter(player -> player != mc.player).count() < 2) {
+			formationCenter = mc.player.position();
+			formationYaw = mc.player.getYRot();
+			row = new double[]{0};
+			rowSpacing = LINEUP_SPACING;
+			return;
+		}
+		Vec3 looking = Vec3.ZERO;
+		double y = 0;
+		for (Player player : best) {
+			looking = looking.add(Vec3.directionFromRotation(0, player.getYRot()));
+			y += player.getY() / best.size();
+		}
+		// Square on to the row, on the side they're looking
+		Vec3 facing = new Vec3(-along.z, 0, along.x);
+		if (facing.dot(looking) < 0) facing = facing.scale(-1);
+		formationYaw = (float) Math.toDegrees(Math.atan2(-facing.x, facing.z));
+		Vec3 right = new Vec3(-facing.z, 0, facing.x), first = best.getFirst().position();
+		double[] places = best.stream().mapToDouble(player -> player.position().subtract(first).dot(right)).sorted().toArray();
+		double[] gaps = new double[places.length - 1];
+		for (int i = 0; i < gaps.length; i++) gaps[i] = places[i + 1] - places[i];
+		java.util.Arrays.sort(gaps);
+		rowSpacing = Mth.clamp(gaps[(gaps.length - 1) / 2], 0.7, 3);
+		formationCenter = new Vec3(first.x, y, first.z);
+		row = java.util.Arrays.stream(places).map(place -> place / rowSpacing).toArray();
+	}
+
+	/** Who stands on the line through {@code from}, without too big a gap to the next one. */
+	private static List<Player> inRow(List<Player> people, Player from, Vec3 along) {
+		java.util.function.ToDoubleFunction<Player> place = player -> (player.getX() - from.getX()) * along.x + (player.getZ() - from.getZ()) * along.z;
+		List<Player> line = new ArrayList<>();
+		for (Player player : people) {
+			double off = (player.getX() - from.getX()) * -along.z + (player.getZ() - from.getZ()) * along.x;
+			if (Math.abs(off) < LINEUP_OFF && Math.abs(player.getY() - from.getY()) < 1.5) line.add(player);
+		}
+		line.sort(java.util.Comparator.comparingDouble(place));
+		int start = line.indexOf(from), end = start + 1;
+		while (start > 0 && place.applyAsDouble(line.get(start)) - place.applyAsDouble(line.get(start - 1)) < LINEUP_GAP) start--;
+		while (end < line.size() && place.applyAsDouble(line.get(end)) - place.applyAsDouble(line.get(end - 1)) < LINEUP_GAP) end++;
+		return new ArrayList<>(line.subList(start, end));
 	}
 
 	/** Gives each fake player the closest spot still free, so they don't all cross over each other. Any left over carry on as they were. */
@@ -425,6 +526,7 @@ public class FakePlayerModule extends Module {
 			if (fake.entity != null) fake.spawnPos = fake.entity.position();
 		}
 		formationCenter = null;
+		row = null;
 		slots = List.of();
 		slotsFor = null;
 	}
@@ -434,7 +536,7 @@ public class FakePlayerModule extends Module {
 	}
 
 	private Vec3 worldSpot(FakeFormations.Spot spot) {
-		double spacing = formationSpacing.get(), yaw = Math.toRadians(formationYaw);
+		double spacing = row != null ? rowSpacing : formationSpacing.get(), yaw = Math.toRadians(formationYaw);
 		double forwardX = -Math.sin(yaw), forwardZ = Math.cos(yaw);
 		// Facing south (+Z), your right hand is to the west (-X)
 		double rightX = -forwardZ, rightZ = forwardX;
@@ -585,6 +687,7 @@ public class FakePlayerModule extends Module {
 	/** Starts the formation again around you, facing the way you are. */
 	public void moveFormationHere() {
 		formationCenter = null;
+		row = null;
 		slotsFor = null;
 	}
 
@@ -699,13 +802,123 @@ public class FakePlayerModule extends Module {
 		return false;
 	}
 
-	private void spawnAll() {
+	/** Spawns everyone: next to you if {@code here}, or else back where they last were in this world, if they've been. */
+	private void spawnAll(boolean here) {
 		despawnAll();
 		nextId = FIRST_ENTITY_ID;
 		spawned = true;
+		spawnedIn = mc.level;
 		syncedFrom = names.get();
 		moveFormationHere();
-		spawnAround(wantedNames());
+		String world = WaypointManager.currentWorld();
+		placesKey = world.equals("unknown") ? null : world + "|" + WaypointManager.currentDimension();
+		com.google.gson.JsonObject saved = here || placesKey == null ? null : places().getAsJsonObject(placesKey);
+		List<String> missing = wantedNames();
+		if (saved != null) {
+			missing.removeIf(name -> restore(name, saved.getAsJsonObject("fakes").getAsJsonObject(name.toLowerCase(Locale.ROOT))));
+			if (saved.has("formation") && missing.size() < wantedNames().size()) restoreFormation(saved.getAsJsonObject("formation"));
+		}
+		spawnAround(missing);
+	}
+
+	private com.google.gson.JsonObject places() {
+		if (places == null || !savedPlaces.get().equals(placesParsedFrom)) {
+			placesParsedFrom = savedPlaces.get();
+			try {
+				places = com.google.gson.JsonParser.parseString(placesParsedFrom).getAsJsonObject();
+			} catch (RuntimeException e) {
+				places = new com.google.gson.JsonObject();
+			}
+		}
+		return places;
+	}
+
+	private boolean restore(String name, com.google.gson.JsonObject place) {
+		if (place == null) return false;
+		Fake fake = new Fake(name, nextId--);
+		fake.spawnPos = new Vec3(place.get("x").getAsDouble(), place.get("y").getAsDouble(), place.get("z").getAsDouble());
+		fake.home = new Vec3(place.get("homeX").getAsDouble(), place.get("homeY").getAsDouble(), place.get("homeZ").getAsDouble());
+		fake.ringAngle = place.get("ring").getAsDouble();
+		fakes.add(fake);
+		fakesById.put(fake.profile.id(), fake);
+		spawn(fake, fake.spawnPos, place.get("yaw").getAsFloat());
+		return true;
+	}
+
+	private void restoreFormation(com.google.gson.JsonObject saved) {
+		formationCenter = new Vec3(saved.get("x").getAsDouble(), saved.get("y").getAsDouble(), saved.get("z").getAsDouble());
+		formationYaw = saved.get("yaw").getAsFloat();
+		if (!saved.has("row")) return;
+		row = saved.getAsJsonArray("row").asList().stream().mapToDouble(com.google.gson.JsonElement::getAsDouble).toArray();
+		rowSpacing = saved.get("spacing").getAsDouble();
+	}
+
+	private static double round(double value) {
+		return Math.round(value * 1000) / 1000.0;
+	}
+
+	/** Notes where everyone is, for the next time you're in this world. */
+	private void rememberPlaces() {
+		if (placesKey == null) return;
+		com.google.gson.JsonObject before = places().getAsJsonObject(placesKey), now = new com.google.gson.JsonObject(), people = new com.google.gson.JsonObject();
+		for (Fake fake : fakes) {
+			String name = fake.name.toLowerCase(Locale.ROOT);
+			com.google.gson.JsonObject old = before == null ? null : before.getAsJsonObject("fakes").getAsJsonObject(name);
+			Vec3 pos = fake.entity == null || fake.landing ? fake.spawnPos : fake.entity.position();
+			if (old != null && (fake.entity == null || fake.landing || Math.hypot(pos.x - old.get("x").getAsDouble(), pos.z - old.get("z").getAsDouble()) < MOVED
+				&& Math.abs(Mth.wrapDegrees(fake.entity.getYRot() - old.get("yaw").getAsFloat())) < TURNED)) {
+				people.add(name, old);
+				continue;
+			}
+			com.google.gson.JsonObject place = new com.google.gson.JsonObject();
+			place.addProperty("x", round(pos.x));
+			place.addProperty("y", round(pos.y));
+			place.addProperty("z", round(pos.z));
+			place.addProperty("yaw", round(fake.entity == null ? fake.spawnYaw : fake.entity.getYRot()));
+			place.addProperty("homeX", round(fake.home.x));
+			place.addProperty("homeY", round(fake.home.y));
+			place.addProperty("homeZ", round(fake.home.z));
+			place.addProperty("ring", round(fake.ringAngle));
+			people.add(name, place);
+		}
+		now.add("fakes", people);
+		if (formationCenter != null) {
+			com.google.gson.JsonObject shape = new com.google.gson.JsonObject();
+			shape.addProperty("x", round(formationCenter.x));
+			shape.addProperty("y", round(formationCenter.y));
+			shape.addProperty("z", round(formationCenter.z));
+			shape.addProperty("yaw", round(formationYaw));
+			if (row != null) {
+				com.google.gson.JsonArray taken = new com.google.gson.JsonArray();
+				for (double place : row) taken.add(round(place));
+				shape.add("row", taken);
+				shape.addProperty("spacing", round(rowSpacing));
+			}
+			now.add("formation", shape);
+		}
+		if (!now.equals(before)) {
+			places().add(placesKey, now);
+			writePlaces();
+		}
+		// Settings are otherwise only written when the game closes properly. A crowd is always moving, so that waits for then
+		long time = System.currentTimeMillis();
+		if (placesUnsaved && !crowd.get() && time - placesSavedAt > PLACES_SAVE_MILLIS) {
+			placesUnsaved = false;
+			placesSavedAt = time;
+			FemboyWare.getConfig().save();
+		}
+	}
+
+	private void writePlaces() {
+		placesParsedFrom = places.toString();
+		savedPlaces.set(placesParsedFrom);
+		placesUnsaved = true;
+	}
+
+	/** Taken off the list, so if it's ever added again it starts next to you, not where it stood before. */
+	private void forgetPlace(String name) {
+		for (var world : places().entrySet()) world.getValue().getAsJsonObject().getAsJsonObject("fakes").remove(name.toLowerCase(Locale.ROOT));
+		writePlaces();
 	}
 
 	/** Brings the fake players in line with an edited Names setting, leaving the ones still listed alone. */
@@ -717,6 +930,7 @@ public class FakePlayerModule extends Module {
 			Fake fake = iterator.next();
 			if (containsIgnoreCase(wanted, fake.name)) continue;
 			despawn(fake);
+			forgetPlace(fake.name);
 			iterator.remove();
 			fakesById.remove(fake.profile.id());
 		}
@@ -1055,6 +1269,10 @@ public class FakePlayerModule extends Module {
 		fake.nametag = null;
 	}
 
+	/** {@link #moneys} read out, kept because every nametag asks each frame. */
+	private Map<String, String> givenMoney = Map.of();
+	private String givenMoneyFrom;
+
 	private Map<String, String> moneyMap() {
 		Map<String, String> map = new HashMap<>();
 		for (String pair : moneys.get().split(",")) {
@@ -1088,40 +1306,79 @@ public class FakePlayerModule extends Module {
 	}
 
 	private void moneyCommand(String[] args) {
-		String what = args.length > 2 ? args[2].toLowerCase(Locale.ROOT) : "";
-		if (what.equals("on") || what.equals("off")) {
+		List<String> named = new ArrayList<>();
+		for (int i = 2; i < args.length; i++) {
+			// 5,000 keeps its comma, "Mia, Dream" doesn't
+			String word = args[i].replaceAll("^,+|,+$", "");
+			if (!word.isEmpty()) named.add(word);
+		}
+		String what = named.isEmpty() ? "" : named.getFirst().toLowerCase(Locale.ROOT);
+		if (named.size() == 1 && (what.equals("on") || what.equals("off"))) {
 			money.set(what.equals("on"));
 			ChatUtil.info(money.get() ? "Fake players show their money" : "Fake players don't show money");
 			return;
 		}
+		Map<String, String> given = moneyMap();
+		if (what.equals("reset") || what.equals("off")) {
+			named.removeFirst();
+			if (named.isEmpty() || named.getFirst().equalsIgnoreCase("all")) given.clear();
+			else named.forEach(name -> given.remove(name.toLowerCase(Locale.ROOT)));
+			setMoneys(given);
+			ChatUtil.info(given.isEmpty() ? "Nobody has a balance of their own any more" : String.join(", ", named) + (named.size() == 1 ? " has" : " have") + " their usual balance again");
+			return;
+		}
+		// The amount can go first or last: .fp money 5m Mia, or .fp money Mia 5m
+		if (named.size() > 1 && !what.equals("random") && readMoney(what) == null) what = named.removeLast().toLowerCase(Locale.ROOT);
+		else if (!named.isEmpty()) named.removeFirst();
 		boolean random = what.equals("random");
 		String amount = random ? null : readMoney(what);
 		if (!random && amount == null) {
-			ChatUtil.info("Usage: " + CommandManager.PREFIX + "fp money <amount|random> [names|all], or " + CommandManager.PREFIX + "fp money <on|off>");
+			ChatUtil.info("Usage: " + CommandManager.PREFIX + "fp money <amount|random> [names|all], " + CommandManager.PREFIX + "fp money reset [names], or " + CommandManager.PREFIX + "fp money <on|off>");
 			return;
 		}
-		money.set(true);
-		Map<String, String> given = moneyMap();
-		boolean all = args.length < 4 || args[3].equalsIgnoreCase("all");
-		List<String> named = new ArrayList<>();
+		List<String> wanted = wantedNames();
+		boolean all = named.isEmpty() || named.getFirst().equalsIgnoreCase("all");
 		if (all) {
-			given.clear();
-			if (random) named.addAll(wantedNames());
+			// Every fake one: real players keep what they were given
+			named.clear();
+			wanted.forEach(name -> given.remove(name.toLowerCase(Locale.ROOT)));
+			if (random) named.addAll(wanted);
 			else moneyAmount.set(amount);
-		} else {
-			for (int i = 3; i < args.length; i++) {
-				String name = args[i].replace(",", "");
-				if (!name.isEmpty()) named.add(name);
-			}
 		}
 		// Random goes from about 1K to 100M, as many small balances as big ones
 		for (String name : named) given.put(name.toLowerCase(Locale.ROOT), random
 			? ServerLarpModule.shortMoney(Math.pow(10, ThreadLocalRandom.current().nextDouble(3, 8))) : amount);
+		setMoneys(given);
+		if (all || named.stream().anyMatch(name -> containsIgnoreCase(wanted, name))) money.set(true);
+		String who = all ? "Every fake player" : String.join(", ", named);
+		ChatUtil.info(who + (all || named.size() == 1 ? " has " : " have ") + (random ? "a random balance" : "$" + amount));
+		if (all || mc.getConnection() == null) return;
+		named.removeIf(name -> containsIgnoreCase(wanted, name)
+			|| mc.getConnection().getOnlinePlayers().stream().anyMatch(player -> player.getProfile().name().equalsIgnoreCase(name)));
+		if (!named.isEmpty()) ChatUtil.info(String.join(", ", named) + (named.size() == 1 ? " isn't" : " aren't") + " online right now, so check the spelling");
+	}
+
+	private void setMoneys(Map<String, String> given) {
 		List<String> pairs = new ArrayList<>();
 		given.forEach((name, value) -> pairs.add(name + "=" + value));
 		moneys.set(String.join(",", pairs));
-		String who = all ? "Every fake player" : String.join(", ", named);
-		ChatUtil.info(who + (all || named.size() == 1 ? " has " : " have ") + (random ? "a random balance" : "$" + amount));
+	}
+
+	/**
+	 * Called from TextDisplayRendererMixin: a real player's nametag with the balance you gave them, on
+	 * your screen only and whether or not Fake Player is on. The same text if you didn't, or it isn't one.
+	 */
+	public Component withGivenMoney(Display.TextDisplay display, Component text) {
+		if (moneys.get().isEmpty() || !text.getString().contains("$")) return text;
+		Player owner = NametagsModule.serverNametagOwner(display);
+		if (owner == null || fakesById.containsKey(owner.getUUID())) return text;
+		if (!moneys.get().equals(givenMoneyFrom)) {
+			givenMoneyFrom = moneys.get();
+			givenMoney = moneyMap();
+		}
+		String amount = givenMoney.get(owner.getGameProfile().name().toLowerCase(Locale.ROOT));
+		Component swapped = amount == null ? null : ScoreboardEditModule.swapDollars(text, amount);
+		return swapped == null ? text : swapped;
 	}
 
 	private static MutableComponent ranked(String template, String name) {

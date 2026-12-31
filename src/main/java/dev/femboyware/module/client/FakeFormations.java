@@ -17,7 +17,7 @@ import java.util.Set;
  */
 public final class FakeFormations {
 	public enum Shape {
-		NONE, CIRCLE, LINE, COLUMN, WEDGE, GRID, TRIANGLE, DIAMOND, STAR, HEART, SPIRAL, TEXT, CUSTOM
+		NONE, CIRCLE, LINE, LINEUP, COLUMN, WEDGE, GRID, TRIANGLE, DIAMOND, STAR, HEART, SPIRAL, TEXT, CUSTOM
 	}
 
 	private static final int LETTER_WIDTH = 5, LETTER_HEIGHT = 7;
@@ -67,7 +67,7 @@ public final class FakeFormations {
 					spots.add(new Spot(Math.sin(angle) * radius, Math.cos(angle) * radius));
 				}
 			}
-			case LINE -> {
+			case LINE, LINEUP -> {
 				for (int i = 0; i < count; i++) spots.add(new Spot(i - (count - 1) / 2.0, 0));
 			}
 			case COLUMN -> {
@@ -116,6 +116,24 @@ public final class FakeFormations {
 			default -> {
 			}
 		}
+		return spots;
+	}
+
+	/**
+	 * Places in a row that already has people in it, at {@code taken} spacings along it: first the gaps
+	 * between them that are wide enough, then on from both ends in turn.
+	 */
+	static List<Spot> lineup(double[] taken, int count) {
+		double[] row = taken.clone();
+		java.util.Arrays.sort(row);
+		List<Spot> spots = new ArrayList<>();
+		for (int i = 1; i < row.length; i++) {
+			double gap = row[i] - row[i - 1];
+			int fits = (int) Math.floor(gap + 0.2) - 1;
+			for (int j = 1; j <= fits && spots.size() < count; j++) spots.add(new Spot(row[i - 1] + gap * j / (fits + 1), 0));
+		}
+		double left = row.length == 0 ? 0 : row[0], right = row.length == 0 ? -1 : row[row.length - 1];
+		for (boolean onRight = true; spots.size() < count; onRight = !onRight) spots.add(new Spot(onRight ? ++right : --left, 0));
 		return spots;
 	}
 

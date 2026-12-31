@@ -36,6 +36,8 @@ public final class FakeWanderer {
 	/** How far from home it's allowed before being put back, past its wander radius. */
 	private static final double LOST_DISTANCE = 6, LOST_FALL = 10;
 	/** Close enough to its formation spot, when to hurry, when to catch up faster than a player, and when to give up walking and be put there. */
+	/** Once a spot is reached, the last bit is sidestepped facing the right way, down to this, so rows come out straight. */
+	private static final double SPOT_EXACT = 0.02, SIDESTEP_SPEED = 0.06;
 	private static final double SPOT_REACHED = 0.25, HURRY_DISTANCE = 3, CATCH_UP_DISTANCE = 8, CATCH_UP_SPEED = 0.4, SPOT_LOST_DISTANCE = 48, SPOT_LOST_FALL = 32;
 	private static final int MOST_STUCK_TICKS = 40;
 	private static final long GREET_COOLDOWN = 45_000;
@@ -83,7 +85,7 @@ public final class FakeWanderer {
 		if (pos == null) start(self, world);
 		moving = true;
 		faceYaw = Float.NaN;
-		if (!world.hasChunkAt(BlockPos.containing(pos))) return;
+		if (!loaded(world, pos)) return;
 		if (Math.hypot(pos.x - home.x, pos.z - home.z) > radius + LOST_DISTANCE || pos.y < home.y - LOST_FALL) {
 			pos = home;
 			fallSpeed = 0;
@@ -145,7 +147,7 @@ public final class FakeWanderer {
 	public void tickFormation(RemotePlayer self, ClientLevel world, Vec3 spot, float facing) {
 		if (pos == null) start(self, world);
 		moving = true;
-		if (!world.hasChunkAt(BlockPos.containing(pos))) return;
+		if (!loaded(world, pos)) return;
 		faceYaw = facing;
 		goingToGreet = null;
 		lookTicks = 0;
@@ -170,9 +172,14 @@ public final class FakeWanderer {
 			walkTo = null;
 			stuckTicks = 0;
 		}
-		if (!look(self, moveX, moveZ)) {
+		boolean facingRight = look(self, moveX, moveZ);
+		if (!facingRight) {
 			moveX = 0;
 			moveZ = 0;
+		} else if (walkTo == null && distance > SPOT_EXACT) {
+			double speed = Math.min(distance, SIDESTEP_SPEED);
+			moveX = dx / distance * speed;
+			moveZ = dz / distance * speed;
 		}
 		Vec3 before = pos;
 		move(self, world, moveX, moveZ);
@@ -181,6 +188,8 @@ public final class FakeWanderer {
 			if (++stuckTicks > MOST_STUCK_TICKS) putAt(self, world, spot);
 		} else if (moveX != 0 || moveZ != 0) stuckTicks = 0;
 		apply(self);
+		// Standing players leave their body turned the way they came, and the row should stand square
+		if (facingRight && walkTo == null) self.setYBodyRot(Mth.approachDegrees(self.yBodyRot, facing, BODY_TURN_SPEED));
 	}
 
 	/** Which way it's circling someone it's fighting, and for how much longer before it switches. */
@@ -199,7 +208,7 @@ public final class FakeWanderer {
 		greeting = false;
 		sneakTicks = 0;
 		wantsJump = false;
-		if (!world.hasChunkAt(BlockPos.containing(pos))) return false;
+		if (!loaded(world, pos)) return false;
 		lookingAt = target;
 		lookTicks = 2;
 		double dx = target.getX() - pos.x, dz = target.getZ() - pos.z, distance = Math.max(1e-4, Math.hypot(dx, dz));
@@ -247,7 +256,7 @@ public final class FakeWanderer {
 
 	/** Goes back to standing, and lands if it was in the air, once crowd mode is off. */
 	void stop(RemotePlayer self, ClientLevel world) {
-		if (!moving) return;
+		if (!moving || pos != null && !loaded(world, pos)) return;
 		walkTo = null;
 		goingToGreet = null;
 		lookTicks = 0;
@@ -259,6 +268,11 @@ public final class FakeWanderer {
 		look(self, 0, 0);
 		apply(self);
 		if (grounded && pushX == 0 && pushZ == 0) moving = false;
+	}
+
+	/** Whether the ground there has arrived. The client's own hasChunkAt always says yes, and they'd fall through what isn't there yet. */
+	static boolean loaded(ClientLevel world, Vec3 pos) {
+		return world.getChunkSource().hasChunk(Mth.floor(pos.x) >> 4, Mth.floor(pos.z) >> 4);
 	}
 
 	private void start(RemotePlayer self, ClientLevel world) {

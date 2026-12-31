@@ -208,13 +208,26 @@ public class ScoreboardEditModule extends Module {
 			if (searchFrom >= plain.length()) break;
 		}
 		if (from < 0) return null;
+		return swapNumber(line, from, to, suffix, dev.femboyware.module.utility.FakeEconomy.money(fake));
+	}
+
+	/** {@code line} with {@code value} in place of its first number with a $ on it, everything else as it was; null if it has none. */
+	public static Component swapDollars(Component line, String value) {
+		java.util.regex.Matcher m = NUMBER.matcher(line.getString());
+		while (m.find()) {
+			if (m.group(1) != null) return swapNumber(line, m.start(2), m.end(3) >= 0 ? m.end(3) : m.end(2), m.group(3), value);
+		}
+		return null;
+	}
+
+	private static Component swapNumber(Component line, int from, int to, String suffix, String value) {
 		// In the line's own style: no $ (it keeps its own), and k/m/b in the case it uses
-		String value = dev.femboyware.module.utility.FakeEconomy.money(fake).replace("$", "");
+		value = value.replace("$", "");
 		if (suffix != null && Character.isLowerCase(suffix.charAt(0))) value = value.toLowerCase(Locale.ROOT);
 		List<Piece> pieces = pieces(line);
 		MutableComponent out = slice(pieces, 0, from);
 		out.append(Component.literal(value).setStyle(styleAt(pieces, from)));
-		out.append(slice(pieces, to, plain.length()));
+		out.append(slice(pieces, to, line.getString().length()));
 		return out;
 	}
 
