@@ -126,6 +126,8 @@ public class FakePlayerModule extends Module {
 	private final StringSetting moneys = add(new StringSetting("Moneys", "", "")).visibleWhen(() -> false);
 	/** Ranks given to particular fake players, as name=rank pairs; everyone else gets {@link #rank}. */
 	private final StringSetting ranks = add(new StringSetting("Ranks", "", "")).visibleWhen(() -> false);
+	/** Whose skin fake players wear when it's not their own account's, as name=account pairs. */
+	private final StringSetting skins = add(new StringSetting("Skins", "", "")).visibleWhen(() -> false);
 	private final NumberSetting health = add(new NumberSetting("Health", "Health the fake player spawns with", 20, 1, 20, 1));
 	private final BoolSetting copyArmor = add(new BoolSetting("Copy Armor", "Give them your armor and held items once, then keep that set even if you change yours. "
 		+ CommandManager.PREFIX + "fp armor reset takes your current gear again", true));
@@ -1068,13 +1070,14 @@ public class FakePlayerModule extends Module {
 				rankCommand(rankArgs.toArray(String[]::new));
 			}
 			case "money", "bal", "balance" -> moneyCommand(args);
+			case "skin", "skins" -> skinCommand(args);
 			case "armor", "armour", "gear" -> {
 				String what = args.length > 2 ? args[2].toLowerCase(Locale.ROOT) : "";
 				if (what.equals("reset") || what.equals("set")) resetGear();
 				else ChatUtil.info(savedGear.get().isBlank() ? "No gear saved yet: they'll copy yours when they spawn. " + CommandManager.PREFIX + "fp armor reset copies it now"
 					: "Fake players keep their saved gear. " + CommandManager.PREFIX + "fp armor reset gives them what you're wearing now");
 			}
-			default -> ChatUtil.info("Usage: " + CommandManager.PREFIX + "fp <add|random|crowd|formation|maker|text|rank|media|money|armor|remove|list|clear> [names]");
+			default -> ChatUtil.info("Usage: " + CommandManager.PREFIX + "fp <add|random|crowd|formation|maker|text|rank|media|money|skin|armor|remove|list|clear> [names]");
 		}
 	}
 
@@ -1272,10 +1275,18 @@ public class FakePlayerModule extends Module {
 	/** {@link #moneys} read out, kept because every nametag asks each frame. */
 	private Map<String, String> givenMoney = Map.of();
 	private String givenMoneyFrom;
+	/** {@link #skins} read out, kept for the same reason. */
+	private Map<String, String> givenSkins = Map.of();
+	private String givenSkinsFrom;
 
 	private Map<String, String> moneyMap() {
+		return pairs(moneys);
+	}
+
+	/** A setting's name=value pairs, by the name in lower case. */
+	private static Map<String, String> pairs(StringSetting setting) {
 		Map<String, String> map = new HashMap<>();
-		for (String pair : moneys.get().split(",")) {
+		for (String pair : setting.get().split(",")) {
 			int eq = pair.indexOf('=');
 			if (eq > 0) map.put(pair.substring(0, eq).trim().toLowerCase(Locale.ROOT), pair.substring(eq + 1).trim());
 		}
@@ -1359,9 +1370,82 @@ public class FakePlayerModule extends Module {
 	}
 
 	private void setMoneys(Map<String, String> given) {
+		setPairs(moneys, given);
+	}
+
+	private static void setPairs(StringSetting setting, Map<String, String> given) {
 		List<String> pairs = new ArrayList<>();
 		given.forEach((name, value) -> pairs.add(name + "=" + value));
-		moneys.set(String.join(",", pairs));
+		setting.set(String.join(",", pairs));
+	}
+
+	/** {@code .fp skin <names|all> <account|me|reset>}; with no names it's everyone, and reset can go first too. */
+	private void skinCommand(String[] args) {
+		List<String> named = new ArrayList<>();
+		for (int i = 2; i < args.length; i++) {
+			for (String word : args[i].split(",")) if (!word.isEmpty()) named.add(word);
+		}
+		if (named.isEmpty()) {
+			ChatUtil.info("Usage: " + CommandManager.PREFIX + "fp skin <names|all> <account|me|reset>, like " + CommandManager.PREFIX + "fp skin Mia Dream");
+			return;
+		}
+		boolean resetFirst = isReset(named.getFirst());
+		String account = resetFirst ? named.removeFirst() : named.removeLast();
+		boolean reset = isReset(account);
+		if (account.equalsIgnoreCase("me")) account = mc.getUser().getName();
+		if (!reset && !account.matches("\\w{1,16}")) {
+			ChatUtil.info("\"" + account + "\" can't be a Minecraft name");
+			return;
+		}
+		List<String> wanted = wantedNames();
+		boolean all = named.isEmpty() || named.getFirst().equalsIgnoreCase("all");
+		if (!all) {
+			List<String> unknown = new ArrayList<>(named);
+			unknown.removeIf(name -> containsIgnoreCase(wanted, name));
+			named.removeAll(unknown);
+			if (!unknown.isEmpty()) ChatUtil.info("No fake player called " + String.join(", ", unknown));
+		}
+		List<String> targets = all ? wanted : named;
+		if (targets.isEmpty()) {
+			if (all) ChatUtil.info("No fake players yet. Add some with " + CommandManager.PREFIX + "fp add <names>");
+			return;
+		}
+		Map<String, String> given = pairs(skins);
+		for (String name : targets) {
+			if (reset) given.remove(name.toLowerCase(Locale.ROOT));
+			else given.put(name.toLowerCase(Locale.ROOT), account);
+		}
+		setPairs(skins, given);
+		String who = all ? "Every fake player" : String.join(", ", targets);
+		boolean one = all || targets.size() == 1;
+		ChatUtil.info(who + (reset ? (one ? " has its" : " have their") + " own skin again" : (one ? " wears " : " wear ") + account + "'s skin"));
+	}
+
+	private static boolean isReset(String word) {
+		return word.equalsIgnoreCase("reset") || word.equalsIgnoreCase("off") || word.equalsIgnoreCase("none");
+	}
+
+	/** Whose skin this fake player was given, or null if it wears its own. */
+	public String givenSkin(String name) {
+		if (skins.get().isEmpty()) return null;
+		if (!skins.get().equals(givenSkinsFrom)) {
+			givenSkinsFrom = skins.get();
+			givenSkins = pairs(skins);
+		}
+		return givenSkins.get(name.toLowerCase(Locale.ROOT));
+	}
+
+	/** The skin to put on a fake player, or null while it loads or if it should have a default one. */
+	private PlayerSkin wornSkin(Fake fake) {
+		String given = givenSkin(fake.name);
+		if (given != null) {
+			PlayerSkin account = AccountSkins.get(given);
+			if (account != null) return account;
+			// Not a real account, or not loaded yet: somebody here by that name has a skin already
+			PlayerInfo online = mc.getConnection() == null ? null : mc.getConnection().getPlayerInfo(given);
+			if (online != null) return online.getSkin();
+		}
+		return accountSkins.get() ? AccountSkins.get(fake.name) : null;
 	}
 
 	/**
@@ -1400,16 +1484,16 @@ public class FakePlayerModule extends Module {
 		return tag.isEmpty() ? original : ranked(tag, fake.name);
 	}
 
-	/** Called from AbstractClientPlayerEntityMixin: a fake player wears the skin of the account with its name. */
 	/** For Client Sync: whether fake players wear the skins of the accounts they're named after. */
 	public boolean usesAccountSkins() {
 		return accountSkins.get();
 	}
 
+	/** Called from AbstractClientPlayerEntityMixin: a fake player wears the skin it was given, or that of the account with its name. */
 	public PlayerSkin skinFor(AbstractClientPlayer player, PlayerSkin textures) {
-		if (!isEnabled() || !accountSkins.get()) return textures;
+		if (!isEnabled()) return textures;
 		Fake fake = fakesById.get(player.getUUID());
-		PlayerSkin account = fake == null ? null : AccountSkins.get(fake.name);
+		PlayerSkin account = fake == null ? null : wornSkin(fake);
 		return account != null ? account : textures;
 	}
 
@@ -1425,7 +1509,7 @@ public class FakePlayerModule extends Module {
 	public PlayerSkin tabSkin(GameProfile profile) {
 		Fake fake = fakesById.get(profile.id());
 		if (fake == null) return null;
-		PlayerSkin account = accountSkins.get() ? AccountSkins.get(fake.name) : null;
+		PlayerSkin account = wornSkin(fake);
 		return account != null ? account : DefaultPlayerSkin.get(profile);
 	}
 

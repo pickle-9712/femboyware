@@ -111,7 +111,7 @@ public class ClientSyncModule extends Module {
 	}
 
 	/** One of someone's fake players: its name, where it is and how it moves (x, y, z, yaw, head, body, walk speed, walk position, sneaking), and its emote. */
-	private record SharedFake(String name, double[] v, String emote, int emoteTicks, UUID uuid, boolean accountSkin, String horns) {
+	private record SharedFake(String name, double[] v, String emote, int emoteTicks, UUID uuid, String skin, String horns) {
 	}
 
 	private static final class Peer {
@@ -464,6 +464,9 @@ public class ClientSyncModule extends Module {
 				// Its id (its default skin comes from it), whether it wears its account's skin, and its own horns
 				f.addProperty("id", fake.getUUID().toString());
 				f.addProperty("as", fakeModule.usesAccountSkins());
+				// Someone else's, given with .fp skin
+				String skin = fakeModule.givenSkin(fake.getGameProfile().name());
+				if (skin != null) f.addProperty("sk", skin);
 				var horns = FemboyWare.getModules().get(dev.femboyware.module.render.CosmeticsModule.class).fakeHorns(fake);
 				if (horns != null) f.addProperty("h", horns.name());
 				Object[] doing = emote.fakeDoing(fake.getId());
@@ -816,7 +819,7 @@ public class ClientSyncModule extends Module {
 				} catch (IllegalArgumentException ignored) {
 				}
 				fakes.add(new SharedFake(name, v, f.has("e") ? f.get("e").getAsString() : null, f.has("t") ? f.get("t").getAsInt() : 0,
-					id, !f.has("as") || f.get("as").getAsBoolean(), f.has("h") ? f.get("h").getAsString() : null));
+					id, f.has("sk") ? f.get("sk").getAsString() : !f.has("as") || f.get("as").getAsBoolean() ? f.get("n").getAsString() : null, f.has("h") ? f.get("h").getAsString() : null));
 			}
 		}
 		List<SharedSchem> schems = null;
@@ -1435,7 +1438,6 @@ public class ClientSyncModule extends Module {
 				actor.setId(nextActorId--);
 				actor.snapTo(f.v()[0], f.v()[1], f.v()[2], (float) f.v()[3], 0);
 				mc.level.addEntity(actor);
-				if (f.accountSkin()) fakeNames.put(actor.getId(), f.name());
 				peer.fakes.add(actor);
 				peer.fakeWalk.add(0f);
 			}
@@ -1445,6 +1447,9 @@ public class ClientSyncModule extends Module {
 			SharedFake f = list.get(i);
 			double[] v = between ? lerp(f.v(), m.b.fakes.get(i).v(), m.f, 3, 4, 5) : f.v();
 			RemotePlayer actor = peer.fakes.get(i);
+			// Theirs can be given another skin at any time
+			if (f.skin() != null) fakeNames.put(actor.getId(), f.skin());
+			else fakeNames.remove(actor.getId());
 			Vec3 from = actor.position();
 			actor.setPos(v[0], v[1], v[2]);
 			actor.xo = actor.xOld = from.x;
