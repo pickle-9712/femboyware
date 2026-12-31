@@ -84,7 +84,6 @@ public abstract class LivingEntityRendererMixin {
 	private boolean femboyware$hideVanillaNametags(boolean hasLabel, LivingEntity entity, double distance) {
 		if (FemboyWare.getModules() != null && FemboyWare.getModules().get(dev.femboyware.module.larp.FbiRaidModule.class).isActor(entity)) return false;
 		if (dev.femboyware.module.effects.PlayerTrailModule.isEcho(entity)) return false;
-		if (!hasLabel && FemboyWare.getModules() != null) hasLabel = FemboyWare.getModules().get(dev.femboyware.module.client.FakePlayerModule.class).keepsLabel(entity, distance);
 		return hasLabel && !(entity instanceof Player && FemboyWare.isEnabled(NametagsModule.class));
 	}
 }

@@ -27,13 +27,4 @@ public class AbstractClientPlayerEntityMixin {
 		textures = dev.femboyware.module.effects.PlayerTrailModule.skinFor(self, textures);
 		return FemboyWare.getModules().get(FakePlayerModule.class).skinFor(self, textures);
 	}
-
-	//? if <26.1 {
-	/** Fake Player: their balance under the name. Later versions have this on Entity: see EntityMixin. */
-	@ModifyReturnValue(method = "belowNameDisplay", at = @At("RETURN"))
-	private net.minecraft.network.chat.Component femboyware$fakeMoney(net.minecraft.network.chat.Component below) {
-		if (FemboyWare.getModules() == null) return below;
-		return FemboyWare.getModules().get(FakePlayerModule.class).belowName((AbstractClientPlayer) (Object) this, below);
-	}
-	//?}
 }

@@ -2,6 +2,7 @@ package dev.femboyware.module.client;
 
 import dev.femboyware.util.Mc;
 import com.mojang.authlib.GameProfile;
+import com.mojang.math.Transformation;
 import dev.femboyware.FemboyWare;
 import dev.femboyware.event.PacketEvent;
 import dev.femboyware.gui.FormationMakerScreen;
@@ -40,7 +41,6 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.RemotePlayer;
-import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.core.Holder;
 import net.minecraft.core.particles.ParticleTypes;
@@ -52,14 +52,15 @@ import net.minecraft.network.protocol.game.ClientboundExplodePacket;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Brightness;
 import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.CombatRules;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
@@ -70,6 +71,8 @@ import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.ServerExplosion;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 /**
  * Spawns client-side players that stand still and take damage, so combat modules can be
@@ -87,9 +90,10 @@ public class FakePlayerModule extends Module {
 	/** The default before 1.0.357, still saved in everyone's config. */
 	private static final String OLD_MEDIA_TAG = "&d&lMEDIA &d{name}";
 	private static final int BADGE_CHECK_TICKS = 100;
-	/** Where the bottom of the lower line of a vanilla label is above a player's feet: 1.8 tall, half a block up, 9 pixels down. */
-	private static final double VANILLA_LABEL_BOTTOM = 1.8 + 0.5 - 9 * 0.025;
-	private static final double DEFAULT_TAG_LIFT = 0.09, MOST_TAG_LIFT = 1;
+	/** Nametag entities count down from here, well away from the fake players' own ids. */
+	private static final int TAG_ID_OFFSET = -100_000;
+	/** Something riding a standing player sits this far above their feet. */
+	private static final double RIDING_HEIGHT = 1.8;
 	private static final int MIN_PING = 20;
 	private static final int MAX_PING = 90;
 	private static final EquipmentSlot[] ARMOR_SLOTS = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
@@ -103,8 +107,8 @@ public class FakePlayerModule extends Module {
 		+ CommandManager.PREFIX + "fp rank copy media <player> copies a real player's look", DEFAULT_MEDIA_TAG));
 	/** The media badge as last seen on a real player here, copied for {@link #mediaTag} while that is untouched. */
 	private final StringSetting seenMediaTag = add(new StringSetting("Seen Media Tag", "", "")).visibleWhen(() -> false);
-	/** How far above a vanilla label the server's own nametags sit, in blocks, from the last one seen. */
-	private final StringSetting seenTagLift = add(new StringSetting("Seen Tag Height", "", "")).visibleWhen(() -> false);
+	/** The {@link TagLook} of the last real player's nametag seen here. */
+	private final StringSetting seenNametag = add(new StringSetting("Seen Nametag", "", "")).visibleWhen(() -> false);
 	private final BoolSetting money = add(new BoolSetting("Money", "Shows a balance under their names, like on DonutSMP", true));
 	private final StringSetting moneyAmount = add(new StringSetting("Money Amount", "Balance of the fake players without one of their own, like 950, 50k or 1.5m. Or use " + CommandManager.PREFIX + "fp money", "0")).visibleWhen(money::get);
 	/** Balances given to particular fake players, as name=amount pairs; everyone else gets {@link #moneyAmount}. */
@@ -144,6 +148,30 @@ public class FakePlayerModule extends Module {
 	/** How much a fake player fights back: one hit, a random number of hits, or for a while. */
 	public enum FightBack { ONE_HIT, RANDOM_HITS, FOR_A_WHILE }
 
+	/** How the server draws its nametags: how far its bottom edge is above the player's feet, and the text display's own options. */
+	private record TagLook(float bottom, float scale, byte flags, int background, byte opacity, int brightness, int billboard) {
+		/** From a screenshot of DonutSMP, until a real one has been seen. */
+		static final TagLook DEFAULT = new TagLook(2.165f, 1, (byte) (Display.TextDisplay.FLAG_SEE_THROUGH), Display.TextDisplay.INITIAL_BACKGROUND, (byte) -1,
+			Brightness.FULL_BRIGHT.pack(), Display.BillboardConstraints.CENTER.ordinal());
+
+		String write() {
+			return String.format(Locale.ROOT, "%.3f %.3f %d %d %d %d %d", bottom, scale, flags, background, opacity, brightness, billboard);
+		}
+
+		static TagLook read(String text) {
+			String[] parts = text.split(" ");
+			if (parts.length != 7) return DEFAULT;
+			try {
+				int billboard = Integer.parseInt(parts[6]);
+				if (billboard < 0 || billboard >= Display.BillboardConstraints.values().length) return DEFAULT;
+				return new TagLook(Float.parseFloat(parts[0]), Float.parseFloat(parts[1]), Byte.parseByte(parts[2]), Integer.parseInt(parts[3]), Byte.parseByte(parts[4]),
+					Integer.parseInt(parts[5]), billboard);
+			} catch (NumberFormatException e) {
+				return DEFAULT;
+			}
+		}
+	}
+
 	/** One fake player; the entity is null while it waits to respawn. */
 	private static final class Fake {
 		final String name;
@@ -156,6 +184,9 @@ public class FakePlayerModule extends Module {
 		/** The balance under its name, and the text it was made from. */
 		Component moneyLine;
 		String shownMoney;
+		/** Its nametag with the balance, like the server's own: a text display riding it. And what that was last made to show. */
+		Display.TextDisplay nametag;
+		String nametagFor;
 		RemotePlayer entity;
 		Vec3 spawnPos;
 		float spawnYaw;
@@ -270,7 +301,7 @@ public class FakePlayerModule extends Module {
 			badgeTicks = BADGE_CHECK_TICKS;
 			if (mediaTag.get().equals(OLD_MEDIA_TAG)) mediaTag.set(DEFAULT_MEDIA_TAG);
 			findMediaBadge();
-			findTagHeight();
+			findNametagLook();
 		}
 		tickMoney();
 		for (Fake fake : fakes) {
@@ -279,6 +310,7 @@ public class FakePlayerModule extends Module {
 			fake.shownTag = tag;
 			fake.listEntry.setTabListDisplayName(tag.isEmpty() ? null : ranked(tag, fake.name));
 		}
+		for (Fake fake : fakes) tickNametag(fake);
 
 		boolean removed = false;
 		for (Iterator<Fake> iterator = fakes.iterator(); iterator.hasNext(); ) {
@@ -959,8 +991,8 @@ public class FakePlayerModule extends Module {
 		}
 	}
 
-	/** Measures how high the server hangs real players' nametags (text displays over their heads), so fake ones are level with them. */
-	private void findTagHeight() {
+	/** Remembers how the server draws real players' nametags (text displays riding them), so fake ones look the same. */
+	private void findNametagLook() {
 		if (mc.level == null) return;
 		for (Entity entity : mc.level.entitiesForRendering()) {
 			if (!(entity instanceof Display.TextDisplay display) || display.renderState() == null || display.textRenderState() == null) continue;
@@ -970,39 +1002,57 @@ public class FakePlayerModule extends Module {
 			if (!display.textRenderState().text().getString().contains(owner.getGameProfile().name())) continue;
 			var transformation = display.renderState().transformation().get(1);
 			//? if >=26.1 {
-			/*float raised = transformation.translation().y();
+			/*float raised = transformation.translation().y(), scale = transformation.scale().y();
 			*///?} else {
-			float raised = transformation.getTranslation().y();
+			float raised = transformation.getTranslation().y(), scale = transformation.getScale().y();
 			//?}
-			double lift = display.getY() - owner.getY() + raised - VANILLA_LABEL_BOTTOM;
-			if (Math.abs(lift) > MOST_TAG_LIFT) continue;
-			if (Math.abs(lift - tagLift()) > 0.005) seenTagLift.set(String.format(Locale.ROOT, "%.3f", lift));
+			float bottom = (float) (display.getY() - owner.getY()) + raised;
+			if (bottom < 1 || bottom > 4 || scale < 0.1f || scale > 5) continue;
+			String look = new TagLook(bottom, scale, display.textRenderState().flags(), display.textRenderState().backgroundColor().get(1), (byte) display.textRenderState().textOpacity().get(1),
+				display.renderState().brightnessOverride(), display.renderState().billboardConstraints().ordinal()).write();
+			if (!look.equals(seenNametag.get())) seenNametag.set(look);
 			return;
 		}
 	}
 
-	private double tagLift() {
-		try {
-			return Double.parseDouble(seenTagLift.get());
-		} catch (NumberFormatException e) {
-			return DEFAULT_TAG_LIFT;
+	/** Gives a fake player with a balance the server's kind of nametag. One riding it also hides the vanilla label, the same as on real players. */
+	private void tickNametag(Fake fake) {
+		if (fake.entity == null || fake.moneyLine == null || fake.entity.level() != mc.level) {
+			removeNametag(fake);
+			return;
+		}
+		if (fake.nametag != null && (fake.nametag.isRemoved() || fake.nametag.getVehicle() != fake.entity)) removeNametag(fake);
+		boolean fresh = fake.nametag == null;
+		if (fresh) {
+			fake.nametag = new Display.TextDisplay(EntityType.TEXT_DISPLAY, mc.level);
+			fake.nametag.setId(fake.id + TAG_ID_OFFSET);
+			fake.nametagFor = null;
+		}
+		String showing = fake.shownTag + "\n" + fake.shownMoney + "\n" + seenNametag.get();
+		if (!showing.equals(fake.nametagFor)) {
+			fake.nametagFor = showing;
+			TagLook look = TagLook.read(seenNametag.get());
+			fake.nametag.setText(Component.empty().append(displayName(fake.name)).append("\n").append(fake.moneyLine));
+			fake.nametag.setFlags(look.flags);
+			fake.nametag.setBackgroundColor(look.background);
+			fake.nametag.setTextOpacity(look.opacity);
+			fake.nametag.setBrightnessOverride(look.brightness == -1 ? null : Brightness.unpack(look.brightness));
+			fake.nametag.setBillboardConstraints(Display.BillboardConstraints.values()[look.billboard]);
+			fake.nametag.setTransformation(new Transformation(new Vector3f(0, (float) (look.bottom - RIDING_HEIGHT), 0), new Quaternionf(),
+				new Vector3f(look.scale, look.scale, look.scale), new Quaternionf()));
+		}
+		if (fresh) {
+			fake.nametag.snapTo(fake.entity.getX(), fake.entity.getY() + RIDING_HEIGHT, fake.entity.getZ(), 0, 0);
+			mc.level.addEntity(fake.nametag);
+			fake.nametag.startRiding(fake.entity, true, false);
 		}
 	}
 
-	/** Called from EntityRendererMixin: puts a fake player's label level with real ones, with its balance on it from any distance, not just within 10 blocks. */
-	public void styleLabel(Player player, AvatarRenderState state) {
-		if (!isEnabled() || state.nameTag == null || state.nameTagAttachment == null) return;
-		Fake fake = fakesById.get(player.getUUID());
-		if (fake == null || fake.moneyLine == null) return;
-		state.scoreText = fake.moneyLine;
-		state.nameTagAttachment = state.nameTagAttachment.add(0, tagLift() * player.getScale(), 0);
-	}
-
-	/** Called from LivingEntityRendererMixin: the server's nametags stay up with the HUD hidden (Cinematic Camera), so fake ones do too. */
-	public boolean keepsLabel(LivingEntity entity, double distanceSquared) {
-		if (!isEnabled() || mc.player == null || !Mc.hudHidden()) return false;
-		Fake fake = fakesById.get(entity.getUUID());
-		return fake != null && fake.moneyLine != null && !entity.isInvisibleTo(mc.player) && !(entity.isDiscrete() && distanceSquared >= 32 * 32);
+	private void removeNametag(Fake fake) {
+		if (fake.nametag == null) return;
+		fake.nametag.stopRiding();
+		if (mc.level != null && fake.nametag.level() == mc.level) mc.level.removeEntity(fake.nametag.getId(), Entity.RemovalReason.DISCARDED);
+		fake.nametag = null;
 	}
 
 	private Map<String, String> moneyMap() {
@@ -1072,13 +1122,6 @@ public class FakePlayerModule extends Module {
 		moneys.set(String.join(",", pairs));
 		String who = all ? "Every fake player" : String.join(", ", named);
 		ChatUtil.info(who + (all || named.size() == 1 ? " has " : " have ") + (random ? "a random balance" : "$" + amount));
-	}
-
-	/** Called from the below-name mixins: a fake player's balance, where the server shows real players' ones. */
-	public Component belowName(Entity entity, Component original) {
-		if (!isEnabled()) return original;
-		Fake fake = fakesById.get(entity.getUUID());
-		return fake == null || fake.moneyLine == null ? original : fake.moneyLine;
 	}
 
 	private static MutableComponent ranked(String template, String name) {
@@ -1431,6 +1474,7 @@ public class FakePlayerModule extends Module {
 	}
 
 	private void despawn(Fake fake) {
+		removeNametag(fake);
 		if (fake.entity != null && mc.level != null && fake.entity.level() == mc.level) {
 			mc.level.removeEntity(fake.entity.getId(), Entity.RemovalReason.DISCARDED);
 		}

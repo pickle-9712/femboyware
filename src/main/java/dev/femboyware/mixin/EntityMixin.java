@@ -21,15 +21,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(Entity.class)
 public class EntityMixin {
-	// Fake Player: their balance under the name. 1.21.11 has this in AbstractClientPlayerEntityMixin
-	//? if >=26.1 {
-	/*@ModifyReturnValue(method = "belowNameDisplay", at = @At("RETURN"))
-	private net.minecraft.network.chat.Component femboyware$fakeMoney(net.minecraft.network.chat.Component below) {
-		if (FemboyWare.getModules() == null) return below;
-		return FemboyWare.getModules().get(FakePlayerModule.class).belowName((Entity) (Object) this, below);
-	}
-	*///?}
-
 	/**
 	 * The cars, jet, helicopter and hangar: their boxes join what you bump into while Server Larp is
 	 * on, and what larp-dropped items land on. Optional, in case a version moves this call.
