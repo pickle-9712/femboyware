@@ -6,11 +6,13 @@ import dev.femboyware.FemboyWare;
 import dev.femboyware.event.PacketEvent;
 import dev.femboyware.gui.FormationMakerScreen;
 import dev.femboyware.manager.CommandManager;
+import dev.femboyware.mixin.AvatarAccessor;
 import dev.femboyware.mixin.PlayerListEntryAccessor;
 import dev.femboyware.module.Category;
 import dev.femboyware.module.Module;
 import dev.femboyware.module.render.TungSahurModule;
 import dev.femboyware.module.utility.NameProtectModule;
+import dev.femboyware.module.utility.ServerLarpModule;
 import dev.femboyware.setting.BoolSetting;
 import dev.femboyware.setting.EnumSetting;
 import dev.femboyware.setting.NumberSetting;
@@ -42,6 +44,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.world.entity.player.PlayerModelPart;
 import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.network.protocol.game.ClientboundExplodePacket;
 import net.minecraft.sounds.SoundEvent;
@@ -73,6 +76,12 @@ public class FakePlayerModule extends Module {
 	/** Put together to guess at real usernames once Name Protect's list runs out. Mojang confirms each one before it's used. */
 	private static final String[] NAME_STARTS = {"Sleepy", "Cozy", "Happy", "Silver", "Tiny", "Minty", "Shadow", "Ice", "Pixel", "Nova", "Sky", "Luna", "Ghost", "Fire", "Blaze", "Dark", "Golden", "Lucky", "Crazy", "Super", "Red", "Blue", "Green", "Pink", "Purple", "Black", "White", "Sweet", "Wild", "Night", "Storm", "Frost", "Mad", "Big", "Little", "Epic", "Cool", "Toxic", "Angry", "Lazy"};
 	private static final String[] NAME_ENDS = {"Moon", "Bear", "Panda", "Fox", "Duck", "Cat", "Wolf", "Dragon", "King", "Ninja", "Storm", "Tiger", "Angel", "Hero", "Star", "Knight", "Gamer", "Boy", "Girl", "Bunny", "Dog", "Lion", "Hawk", "Rider", "Hunter", "Wizard", "Pirate", "Shark", "Monkey", "Queen", "Slayer", "Sniper", "Ghost", "Fire", "Rose", "Sky", "Bee", "Frog", "Owl", "Pig"};
+	/** DonutSMP's media badge, right before the name. The colour comes with the real one, once somebody with it has been seen. */
+	private static final String MEDIA_BADGE = "\uD83D\uDCF9";
+	private static final String DEFAULT_MEDIA_TAG = "&f" + MEDIA_BADGE + "{name}";
+	/** The default before 1.0.357, still saved in everyone's config. */
+	private static final String OLD_MEDIA_TAG = "&d&lMEDIA &d{name}";
+	private static final int BADGE_CHECK_TICKS = 100;
 	private static final int MIN_PING = 20;
 	private static final int MAX_PING = 90;
 	private static final EquipmentSlot[] ARMOR_SLOTS = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
@@ -83,7 +92,13 @@ public class FakePlayerModule extends Module {
 	private final StringSetting staffTag = add(new StringSetting("Staff Tag", "How staff look: & colour codes (&#rrggbb for any colour) with {name} for the name. "
 		+ CommandManager.PREFIX + "fp rank copy staff <player> copies a real player's look", "&c&lSTAFF &c{name}"));
 	private final StringSetting mediaTag = add(new StringSetting("Media Tag", "How media look: & colour codes (&#rrggbb for any colour) with {name} for the name. "
-		+ CommandManager.PREFIX + "fp rank copy media <player> copies a real player's look", "&d&lMEDIA &d{name}"));
+		+ CommandManager.PREFIX + "fp rank copy media <player> copies a real player's look", DEFAULT_MEDIA_TAG));
+	/** The media badge as last seen on a real player here, copied for {@link #mediaTag} while that is untouched. */
+	private final StringSetting seenMediaTag = add(new StringSetting("Seen Media Tag", "", "")).visibleWhen(() -> false);
+	private final BoolSetting money = add(new BoolSetting("Money", "Shows a balance under their names, like on DonutSMP", true));
+	private final StringSetting moneyAmount = add(new StringSetting("Money Amount", "Balance of the fake players without one of their own, like 950, 50k or 1.5m. Or use " + CommandManager.PREFIX + "fp money", "0")).visibleWhen(money::get);
+	/** Balances given to particular fake players, as name=amount pairs; everyone else gets {@link #moneyAmount}. */
+	private final StringSetting moneys = add(new StringSetting("Moneys", "", "")).visibleWhen(() -> false);
 	/** Ranks given to particular fake players, as name=rank pairs; everyone else gets {@link #rank}. */
 	private final StringSetting ranks = add(new StringSetting("Ranks", "", "")).visibleWhen(() -> false);
 	private final NumberSetting health = add(new NumberSetting("Health", "Health the fake player spawns with", 20, 1, 20, 1));
@@ -128,6 +143,9 @@ public class FakePlayerModule extends Module {
 		final PlayerInfo listEntry;
 		/** The rank template its tab row was last given, so it's only rebuilt when that changes. */
 		String shownTag = "";
+		/** The balance under its name, and the text it was made from. */
+		Component moneyLine;
+		String shownMoney;
 		RemotePlayer entity;
 		Vec3 spawnPos;
 		float spawnYaw;
@@ -187,6 +205,7 @@ public class FakePlayerModule extends Module {
 	private int textTicks;
 	private static final int TEXT_FILL_DELAY = 20;
 	private int nextId = FIRST_ENTITY_ID;
+	private int badgeTicks;
 	private boolean spawned;
 	private String syncedFrom = "";
 	/** The running formation: where its middle is, which way it faces, and its spots. A null middle means it hasn't started. */
@@ -237,6 +256,12 @@ public class FakePlayerModule extends Module {
 		// Not while a screen is open, so typing a name doesn't spawn every half of it
 		if (Mc.screen() == null && !names.get().equals(syncedFrom)) sync();
 		tickFormation();
+		if (badgeTicks-- <= 0) {
+			badgeTicks = BADGE_CHECK_TICKS;
+			if (mediaTag.get().equals(OLD_MEDIA_TAG)) mediaTag.set(DEFAULT_MEDIA_TAG);
+			findMediaBadge();
+		}
+		tickMoney();
 		for (Fake fake : fakes) {
 			String tag = tagFor(fake.name);
 			if (tag.equals(fake.shownTag)) continue;
@@ -778,13 +803,21 @@ public class FakePlayerModule extends Module {
 			case "list" -> ChatUtil.info(wanted.isEmpty() ? "No fake players yet. Add some with " + CommandManager.PREFIX + "fp add <names>"
 				: "Fake players (" + wanted.size() + "): " + String.join(", ", wanted));
 			case "rank" -> rankCommand(args);
+			// .fp media [names|all] and .fp media off [names|all]: short for .fp rank media and .fp rank none
+			case "media" -> {
+				boolean off = args.length > 2 && args[2].equalsIgnoreCase("off");
+				List<String> rankArgs = new ArrayList<>(List.of("fp", "rank", off ? "none" : "media"));
+				rankArgs.addAll(List.of(args).subList(Math.min(off ? 3 : 2, args.length), args.length));
+				rankCommand(rankArgs.toArray(String[]::new));
+			}
+			case "money", "bal", "balance" -> moneyCommand(args);
 			case "armor", "armour", "gear" -> {
 				String what = args.length > 2 ? args[2].toLowerCase(Locale.ROOT) : "";
 				if (what.equals("reset") || what.equals("set")) resetGear();
 				else ChatUtil.info(savedGear.get().isBlank() ? "No gear saved yet: they'll copy yours when they spawn. " + CommandManager.PREFIX + "fp armor reset copies it now"
 					: "Fake players keep their saved gear. " + CommandManager.PREFIX + "fp armor reset gives them what you're wearing now");
 			}
-			default -> ChatUtil.info("Usage: " + CommandManager.PREFIX + "fp <add|random|crowd|formation|maker|text|rank|armor|remove|list|clear> [names]");
+			default -> ChatUtil.info("Usage: " + CommandManager.PREFIX + "fp <add|random|crowd|formation|maker|text|rank|media|money|armor|remove|list|clear> [names]");
 		}
 	}
 
@@ -823,6 +856,10 @@ public class FakePlayerModule extends Module {
 				named.add(name);
 			}
 			ChatUtil.info(String.join(", ", named) + (named.size() == 1 ? " is " : " are ") + (chosen == Rank.NONE ? "unranked" : rankName(chosen)));
+			if (chosen != Rank.STAFF) {
+				named.removeIf(name -> !AntiVanishModule.onStaffList(name));
+				if (!named.isEmpty()) ChatUtil.info(String.join(", ", named) + " still shows as staff: on Anti Vanish's staff list");
+			}
 		}
 		saveRankMap(given);
 	}
@@ -896,9 +933,95 @@ public class FakePlayerModule extends Module {
 		Rank given = rankMap().getOrDefault(name.toLowerCase(Locale.ROOT), rank.get());
 		return switch (given) {
 			case STAFF -> staffTag.get();
-			case MEDIA -> mediaTag.get();
+			case MEDIA -> mediaTag.get().equals(DEFAULT_MEDIA_TAG) && !seenMediaTag.get().isEmpty() ? seenMediaTag.get() : mediaTag.get();
 			case NONE -> "";
 		};
+	}
+
+	/** Remembers how the server really shows media, from the first scoreboard team with the badge. */
+	private void findMediaBadge() {
+		if (!seenMediaTag.get().isEmpty() || mc.level == null) return;
+		for (PlayerTeam team : mc.level.getScoreboard().getPlayerTeams()) {
+			if (!team.getPlayerPrefix().getString().contains(MEDIA_BADGE)) continue;
+			seenMediaTag.set(LegacyText.write(PlayerTeam.formatNameForTeam(team, Component.literal("{name}"))));
+			return;
+		}
+	}
+
+	private Map<String, String> moneyMap() {
+		Map<String, String> map = new HashMap<>();
+		for (String pair : moneys.get().split(",")) {
+			int eq = pair.indexOf('=');
+			if (eq > 0) map.put(pair.substring(0, eq).trim().toLowerCase(Locale.ROOT), pair.substring(eq + 1).trim());
+		}
+		return map;
+	}
+
+	private void tickMoney() {
+		Map<String, String> given = money.get() ? moneyMap() : Map.of();
+		for (Fake fake : fakes) {
+			String amount = money.get() ? given.getOrDefault(fake.name.toLowerCase(Locale.ROOT), moneyAmount.get()) : null;
+			if (java.util.Objects.equals(amount, fake.shownMoney)) continue;
+			fake.shownMoney = amount;
+			String text = amount == null ? null : readMoney(amount);
+			// Half-typed in the settings: leave the old one up
+			if (amount != null && text == null) continue;
+			fake.moneyLine = text == null ? null : LegacyText.parse("&#00ff00$ &f" + text);
+		}
+	}
+
+	/** An amount like 50k or 1,500,000 the way DonutSMP shows it (50K, 1.5M), or null if it isn't one. */
+	private static String readMoney(String text) {
+		try {
+			double amount = ServerLarpModule.parseMoney(text);
+			return Double.isFinite(amount) && amount >= 0 ? ServerLarpModule.shortMoney(amount) : null;
+		} catch (NumberFormatException e) {
+			return null;
+		}
+	}
+
+	private void moneyCommand(String[] args) {
+		String what = args.length > 2 ? args[2].toLowerCase(Locale.ROOT) : "";
+		if (what.equals("on") || what.equals("off")) {
+			money.set(what.equals("on"));
+			ChatUtil.info(money.get() ? "Fake players show their money" : "Fake players don't show money");
+			return;
+		}
+		boolean random = what.equals("random");
+		String amount = random ? null : readMoney(what);
+		if (!random && amount == null) {
+			ChatUtil.info("Usage: " + CommandManager.PREFIX + "fp money <amount|random> [names|all], or " + CommandManager.PREFIX + "fp money <on|off>");
+			return;
+		}
+		money.set(true);
+		Map<String, String> given = moneyMap();
+		boolean all = args.length < 4 || args[3].equalsIgnoreCase("all");
+		List<String> named = new ArrayList<>();
+		if (all) {
+			given.clear();
+			if (random) named.addAll(wantedNames());
+			else moneyAmount.set(amount);
+		} else {
+			for (int i = 3; i < args.length; i++) {
+				String name = args[i].replace(",", "");
+				if (!name.isEmpty()) named.add(name);
+			}
+		}
+		// Random goes from about 1K to 100M, as many small balances as big ones
+		for (String name : named) given.put(name.toLowerCase(Locale.ROOT), random
+			? ServerLarpModule.shortMoney(Math.pow(10, ThreadLocalRandom.current().nextDouble(3, 8))) : amount);
+		List<String> pairs = new ArrayList<>();
+		given.forEach((name, value) -> pairs.add(name + "=" + value));
+		moneys.set(String.join(",", pairs));
+		String who = all ? "Every fake player" : String.join(", ", named);
+		ChatUtil.info(who + (all || named.size() == 1 ? " has " : " have ") + (random ? "a random balance" : "$" + amount));
+	}
+
+	/** Called from the below-name mixins: a fake player's balance, where the server shows real players' ones. */
+	public Component belowName(Entity entity, Component original) {
+		if (!isEnabled()) return original;
+		Fake fake = fakesById.get(entity.getUUID());
+		return fake == null || fake.moneyLine == null ? original : fake.moneyLine;
 	}
 
 	private static MutableComponent ranked(String template, String name) {
@@ -1177,6 +1300,7 @@ public class FakePlayerModule extends Module {
 		entity.setYHeadRot(yaw);
 		entity.setYBodyRot(yaw);
 		entity.setHealth(health.getFloat());
+		showOuterLayers(entity);
 		if (copyArmor.get()) dress(entity);
 		world.addEntity(entity);
 		fake.entity = entity;
@@ -1186,6 +1310,13 @@ public class FakePlayerModule extends Module {
 		fake.invulnerableTicks = 0;
 		fake.deadTicks = 0;
 		fake.landing = true;
+	}
+
+	/** Shows the raised parts of the skin (hat, jacket, sleeves, trouser legs). Servers do this for real players; until then they are all hidden. */
+	private static void showOuterLayers(RemotePlayer entity) {
+		int parts = 0;
+		for (PlayerModelPart part : PlayerModelPart.values()) parts |= part.getMask();
+		entity.getEntityData().set(AvatarAccessor.femboyware$modelParts(), (byte) parts);
 	}
 
 	/** Puts the saved gear on, saving yours first if there's nothing saved yet. */

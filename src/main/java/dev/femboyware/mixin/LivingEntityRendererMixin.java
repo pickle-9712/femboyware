@@ -71,6 +71,14 @@ public abstract class LivingEntityRendererMixin {
 		FemboyWare.getModules().get(TungSahurModule.class).adjustRenderState(entity, state);
 	}
 
+	/** Fake players: the server puts names on teams, and one named after staff would land on a team whose nametags are hidden. */
+	@com.llamalad7.mixinextras.injector.ModifyExpressionValue(method = "shouldShowName(Lnet/minecraft/world/entity/LivingEntity;D)Z", at = @At(value = "INVOKE",
+		target = "Lnet/minecraft/world/entity/LivingEntity;getTeam()Lnet/minecraft/world/scores/PlayerTeam;"))
+	private net.minecraft.world.scores.PlayerTeam femboyware$fakePlayerTeam(net.minecraft.world.scores.PlayerTeam team, LivingEntity entity, double distance) {
+		if (team == null || FemboyWare.getModules() == null) return team;
+		return FemboyWare.getModules().get(dev.femboyware.module.client.FakePlayerModule.class).isFake(entity.getId()) ? null : team;
+	}
+
 	/** Nametags draws its own tags, so other players' vanilla name labels are hidden while it's on. */
 	@ModifyReturnValue(method = "shouldShowName(Lnet/minecraft/world/entity/LivingEntity;D)Z", at = @At("RETURN"))
 	private boolean femboyware$hideVanillaNametags(boolean hasLabel, LivingEntity entity, double distance) {

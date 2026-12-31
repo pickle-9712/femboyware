@@ -5,6 +5,7 @@
 	"compatibilityLevel": "JAVA_${java}",
 	"client": [
 		"MouseHandlerAccessor",
+		"AvatarAccessor",
 		"MouseBindMixin",
 		"DeathScreenRecapMixin",
 		"StormSkyPassMixin",

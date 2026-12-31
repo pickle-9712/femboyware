@@ -161,6 +161,8 @@ public class CommandManager {
 		ChatUtil.info(PREFIX + "g arena [first to] [radius]  (your guards fight in two teams where you're standing; " + PREFIX + "g bet <pink|blue> <coins>, " + PREFIX + "g arena stop)");
 		ChatUtil.info(PREFIX + "np <add|remove|list|clear> [name] [fake name]  (hide other players' names)");
 		ChatUtil.info(PREFIX + "fp <add|remove|list|clear> [names]  (spawn fake players wearing those accounts' skins)");
+		ChatUtil.info(PREFIX + "fp money <amount|random> [names|all]  (the balance under fake players' names; on or off to show or hide it)");
+		ChatUtil.info(PREFIX + "fp media [off] [names|all]  (gives fake players DonutSMP's media badge)");
 		ChatUtil.info(PREFIX + "fp random [how many|all]  (fake players with real accounts' names and skins, from Name Protect's Fake Names and then checked guesses)");
 		ChatUtil.info(PREFIX + "fp crowd [on|off]  (fake players wander, jump, crouch and talk near where they spawned)");
 		ChatUtil.info(PREFIX + "fp formation <name|off|here|list>  (fake players stand in a shape, built in or one you made)");

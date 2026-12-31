@@ -276,7 +276,7 @@ public class ServerLarpModule extends Module {
 	}
 
 	/** 950, 1.5K, 5M, 2.3B, 1T: never the long form. */
-	static String shortMoney(double amount) {
+	public static String shortMoney(double amount) {
 		String[] units = {"", "K", "M", "B", "T", "Q"};
 		int unit = 0;
 		while (Math.abs(amount) >= 999.95 && unit < units.length - 1) {
@@ -290,7 +290,7 @@ public class ServerLarpModule extends Module {
 	}
 
 	/** Reads 150, 1.5k, 5m, 2b, 1t or 5,000,000. */
-	static double parseMoney(String text) {
+	public static double parseMoney(String text) {
 		String clean = text.replace(",", "").replace("$", "").trim().toLowerCase(java.util.Locale.ROOT);
 		double scale = 1;
 		if (!clean.isEmpty()) {
