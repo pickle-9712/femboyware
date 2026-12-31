@@ -126,7 +126,7 @@ public class FakePlayerModule extends Module {
 	private final StringSetting moneys = add(new StringSetting("Moneys", "", "")).visibleWhen(() -> false);
 	/** Ranks given to particular fake players, as name=rank pairs; everyone else gets {@link #rank}. */
 	private final StringSetting ranks = add(new StringSetting("Ranks", "", "")).visibleWhen(() -> false);
-	/** Whose skin fake players wear when it's not their own account's, as name=account pairs. */
+	/** Whose skin fake and real players wear when it's not their own account's, as name=account pairs. */
 	private final StringSetting skins = add(new StringSetting("Skins", "", "")).visibleWhen(() -> false);
 	private final NumberSetting health = add(new NumberSetting("Health", "Health the fake player spawns with", 20, 1, 20, 1));
 	private final BoolSetting copyArmor = add(new BoolSetting("Copy Armor", "Give them your armor and held items once, then keep that set even if you change yours. "
@@ -1363,10 +1363,7 @@ public class FakePlayerModule extends Module {
 		if (all || named.stream().anyMatch(name -> containsIgnoreCase(wanted, name))) money.set(true);
 		String who = all ? "Every fake player" : String.join(", ", named);
 		ChatUtil.info(who + (all || named.size() == 1 ? " has " : " have ") + (random ? "a random balance" : "$" + amount));
-		if (all || mc.getConnection() == null) return;
-		named.removeIf(name -> containsIgnoreCase(wanted, name)
-			|| mc.getConnection().getOnlinePlayers().stream().anyMatch(player -> player.getProfile().name().equalsIgnoreCase(name)));
-		if (!named.isEmpty()) ChatUtil.info(String.join(", ", named) + (named.size() == 1 ? " isn't" : " aren't") + " online right now, so check the spelling");
+		if (!all) warnIfNotHere(named, wanted);
 	}
 
 	private void setMoneys(Map<String, String> given) {
@@ -1399,18 +1396,18 @@ public class FakePlayerModule extends Module {
 		}
 		List<String> wanted = wantedNames();
 		boolean all = named.isEmpty() || named.getFirst().equalsIgnoreCase("all");
-		if (!all) {
-			List<String> unknown = new ArrayList<>(named);
-			unknown.removeIf(name -> containsIgnoreCase(wanted, name));
-			named.removeAll(unknown);
-			if (!unknown.isEmpty()) ChatUtil.info("No fake player called " + String.join(", ", unknown));
-		}
-		List<String> targets = all ? wanted : named;
-		if (targets.isEmpty()) {
-			if (all) ChatUtil.info("No fake players yet. Add some with " + CommandManager.PREFIX + "fp add <names>");
+		Map<String, String> given = pairs(skins);
+		if (all && reset) {
+			setPairs(skins, Map.of());
+			ChatUtil.info("Everyone has their own skin again");
 			return;
 		}
-		Map<String, String> given = pairs(skins);
+		// Everyone means every fake one; real players have to be named
+		List<String> targets = all ? wanted : named;
+		if (targets.isEmpty()) {
+			ChatUtil.info("No fake players yet. Add some with " + CommandManager.PREFIX + "fp add <names>, or name a real player");
+			return;
+		}
 		for (String name : targets) {
 			if (reset) given.remove(name.toLowerCase(Locale.ROOT));
 			else given.put(name.toLowerCase(Locale.ROOT), account);
@@ -1418,14 +1415,24 @@ public class FakePlayerModule extends Module {
 		setPairs(skins, given);
 		String who = all ? "Every fake player" : String.join(", ", targets);
 		boolean one = all || targets.size() == 1;
-		ChatUtil.info(who + (reset ? (one ? " has its" : " have their") + " own skin again" : (one ? " wears " : " wear ") + account + "'s skin"));
+		ChatUtil.info(who + (reset ? (one ? " has" : " have") + " their own skin again" : (one ? " wears " : " wear ") + account + "'s skin"));
+		if (!all && !reset) warnIfNotHere(named, wanted);
+	}
+
+	/** Points out names that are neither fake players nor online, which are probably typos. */
+	private void warnIfNotHere(List<String> named, List<String> wanted) {
+		if (mc.getConnection() == null) return;
+		List<String> missing = new ArrayList<>(named);
+		missing.removeIf(name -> containsIgnoreCase(wanted, name)
+			|| mc.getConnection().getOnlinePlayers().stream().anyMatch(player -> player.getProfile().name().equalsIgnoreCase(name)));
+		if (!missing.isEmpty()) ChatUtil.info(String.join(", ", missing) + (missing.size() == 1 ? " isn't" : " aren't") + " online right now, so check the spelling");
 	}
 
 	private static boolean isReset(String word) {
 		return word.equalsIgnoreCase("reset") || word.equalsIgnoreCase("off") || word.equalsIgnoreCase("none");
 	}
 
-	/** Whose skin this fake player was given, or null if it wears its own. */
+	/** Whose skin this fake or real player was given, or null if they wear their own. */
 	public String givenSkin(String name) {
 		if (skins.get().isEmpty()) return null;
 		if (!skins.get().equals(givenSkinsFrom)) {
@@ -1437,15 +1444,35 @@ public class FakePlayerModule extends Module {
 
 	/** The skin to put on a fake player, or null while it loads or if it should have a default one. */
 	private PlayerSkin wornSkin(Fake fake) {
-		String given = givenSkin(fake.name);
-		if (given != null) {
-			PlayerSkin account = AccountSkins.get(given);
-			if (account != null) return account;
-			// Not a real account, or not loaded yet: somebody here by that name has a skin already
-			PlayerInfo online = mc.getConnection() == null ? null : mc.getConnection().getPlayerInfo(given);
-			if (online != null) return online.getSkin();
-		}
+		PlayerSkin given = givenSkinTextures(fake.name);
+		if (given != null) return given;
 		return accountSkins.get() ? AccountSkins.get(fake.name) : null;
+	}
+
+	/** Set while looking at somebody's own skin, so two players given each other's don't go round in circles. */
+	private boolean ownSkinsOnly;
+
+	/** The skin given to a fake or real player, or null if there's none or it's still loading. */
+	private PlayerSkin givenSkinTextures(String name) {
+		String given = givenSkin(name);
+		if (given == null || ownSkinsOnly) return null;
+		PlayerSkin account = AccountSkins.get(given);
+		if (account != null) return account;
+		// Not a real account, or not loaded yet: somebody here by that name has a skin already
+		PlayerInfo online = mc.getConnection() == null ? null : mc.getConnection().getPlayerInfo(given);
+		if (online == null) return null;
+		ownSkinsOnly = true;
+		try {
+			return online.getSkin();
+		} finally {
+			ownSkinsOnly = false;
+		}
+	}
+
+	/** Called from PlayerListEntryMixin, for real players' bodies and tab list rows: the skin you gave them, whether or not Fake Player is on. */
+	public PlayerSkin withGivenSkin(String name, PlayerSkin textures) {
+		PlayerSkin given = givenSkinTextures(name);
+		return given != null ? given : textures;
 	}
 
 	/**

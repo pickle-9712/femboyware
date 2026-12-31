@@ -30,6 +30,8 @@ public class PlayerListEntryMixin {
 		PlayerInfo entry = (PlayerInfo) (Object) this;
 		if (FemboyWare.getModules().get(FakePlayerModule.class).tabSkin(entry.getProfile()) != null) return textures;
 		textures = FemboyWare.getModules().get(NameProtectModule.class).skinFor(entry.getProfile(), textures);
+		// Fake Player: a skin you gave a real player
+		textures = FemboyWare.getModules().get(FakePlayerModule.class).withGivenSkin(entry.getProfile().name(), textures);
 		// Cape: the femboyware cape on you, and on friends if you like
 		textures = FemboyWare.getModules().get(CapeModule.class).apply(textures, entry.getProfile().name());
 		// Furry: your fursona skin
