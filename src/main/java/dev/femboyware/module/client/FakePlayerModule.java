@@ -35,10 +35,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
+import dev.femboyware.module.render.NametagsModule;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.RemotePlayer;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.core.Holder;
 import net.minecraft.core.particles.ParticleTypes;
@@ -54,8 +56,11 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.damagesource.CombatRules;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.player.PlayerSkin;
@@ -82,6 +87,9 @@ public class FakePlayerModule extends Module {
 	/** The default before 1.0.357, still saved in everyone's config. */
 	private static final String OLD_MEDIA_TAG = "&d&lMEDIA &d{name}";
 	private static final int BADGE_CHECK_TICKS = 100;
+	/** Where the bottom of the lower line of a vanilla label is above a player's feet: 1.8 tall, half a block up, 9 pixels down. */
+	private static final double VANILLA_LABEL_BOTTOM = 1.8 + 0.5 - 9 * 0.025;
+	private static final double DEFAULT_TAG_LIFT = 0.09, MOST_TAG_LIFT = 1;
 	private static final int MIN_PING = 20;
 	private static final int MAX_PING = 90;
 	private static final EquipmentSlot[] ARMOR_SLOTS = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
@@ -95,6 +103,8 @@ public class FakePlayerModule extends Module {
 		+ CommandManager.PREFIX + "fp rank copy media <player> copies a real player's look", DEFAULT_MEDIA_TAG));
 	/** The media badge as last seen on a real player here, copied for {@link #mediaTag} while that is untouched. */
 	private final StringSetting seenMediaTag = add(new StringSetting("Seen Media Tag", "", "")).visibleWhen(() -> false);
+	/** How far above a vanilla label the server's own nametags sit, in blocks, from the last one seen. */
+	private final StringSetting seenTagLift = add(new StringSetting("Seen Tag Height", "", "")).visibleWhen(() -> false);
 	private final BoolSetting money = add(new BoolSetting("Money", "Shows a balance under their names, like on DonutSMP", true));
 	private final StringSetting moneyAmount = add(new StringSetting("Money Amount", "Balance of the fake players without one of their own, like 950, 50k or 1.5m. Or use " + CommandManager.PREFIX + "fp money", "0")).visibleWhen(money::get);
 	/** Balances given to particular fake players, as name=amount pairs; everyone else gets {@link #moneyAmount}. */
@@ -260,6 +270,7 @@ public class FakePlayerModule extends Module {
 			badgeTicks = BADGE_CHECK_TICKS;
 			if (mediaTag.get().equals(OLD_MEDIA_TAG)) mediaTag.set(DEFAULT_MEDIA_TAG);
 			findMediaBadge();
+			findTagHeight();
 		}
 		tickMoney();
 		for (Fake fake : fakes) {
@@ -946,6 +957,52 @@ public class FakePlayerModule extends Module {
 			seenMediaTag.set(LegacyText.write(PlayerTeam.formatNameForTeam(team, Component.literal("{name}"))));
 			return;
 		}
+	}
+
+	/** Measures how high the server hangs real players' nametags (text displays over their heads), so fake ones are level with them. */
+	private void findTagHeight() {
+		if (mc.level == null) return;
+		for (Entity entity : mc.level.entitiesForRendering()) {
+			if (!(entity instanceof Display.TextDisplay display) || display.renderState() == null || display.textRenderState() == null) continue;
+			Player owner = NametagsModule.serverNametagOwner(display);
+			if (owner == null || fakesById.containsKey(owner.getUUID()) || !owner.onGround() || owner.getPose() != Pose.STANDING || owner.getScale() != 1) continue;
+			// Something else floating over them, like a chat bubble
+			if (!display.textRenderState().text().getString().contains(owner.getGameProfile().name())) continue;
+			var transformation = display.renderState().transformation().get(1);
+			//? if >=26.1 {
+			/*float raised = transformation.translation().y();
+			*///?} else {
+			float raised = transformation.getTranslation().y();
+			//?}
+			double lift = display.getY() - owner.getY() + raised - VANILLA_LABEL_BOTTOM;
+			if (Math.abs(lift) > MOST_TAG_LIFT) continue;
+			if (Math.abs(lift - tagLift()) > 0.005) seenTagLift.set(String.format(Locale.ROOT, "%.3f", lift));
+			return;
+		}
+	}
+
+	private double tagLift() {
+		try {
+			return Double.parseDouble(seenTagLift.get());
+		} catch (NumberFormatException e) {
+			return DEFAULT_TAG_LIFT;
+		}
+	}
+
+	/** Called from EntityRendererMixin: puts a fake player's label level with real ones, with its balance on it from any distance, not just within 10 blocks. */
+	public void styleLabel(Player player, AvatarRenderState state) {
+		if (!isEnabled() || state.nameTag == null || state.nameTagAttachment == null) return;
+		Fake fake = fakesById.get(player.getUUID());
+		if (fake == null || fake.moneyLine == null) return;
+		state.scoreText = fake.moneyLine;
+		state.nameTagAttachment = state.nameTagAttachment.add(0, tagLift() * player.getScale(), 0);
+	}
+
+	/** Called from LivingEntityRendererMixin: the server's nametags stay up with the HUD hidden (Cinematic Camera), so fake ones do too. */
+	public boolean keepsLabel(LivingEntity entity, double distanceSquared) {
+		if (!isEnabled() || mc.player == null || !Mc.hudHidden()) return false;
+		Fake fake = fakesById.get(entity.getUUID());
+		return fake != null && fake.moneyLine != null && !entity.isInvisibleTo(mc.player) && !(entity.isDiscrete() && distanceSquared >= 32 * 32);
 	}
 
 	private Map<String, String> moneyMap() {
