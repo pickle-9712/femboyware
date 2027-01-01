@@ -56,6 +56,24 @@ public final class Accounts {
 		return account;
 	}
 
+	/**
+	 * Save accounts read from the Modrinth App, and return the ones that were added. One that's already
+	 * saved with its own refresh token is left as it is. Nothing is signed in here: each account brings
+	 * Modrinth's current Minecraft token, and is renewed on its own when you switch to it later.
+	 */
+	public static java.util.List<Account> addFromModrinth(java.util.List<Account> found) {
+		java.util.List<Account> added = new java.util.ArrayList<>();
+		for (Account account : found) {
+			Account saved = null;
+			for (Account a : store().all()) if (account.equals(a)) saved = a;
+			if (saved != null && saved.refreshToken != null) continue;
+			if (saved != null) account.lastUsed = saved.lastUsed;
+			store().add(account);
+			added.add(account);
+		}
+		return added;
+	}
+
 	/** Add an account from a Minecraft access token alone. It can't be refreshed, so it stops working when it expires. */
 	public static Account fromAccessToken(String mcToken) throws MsAuth.AuthException {
 		MsAuth.McLogin login = MsAuth.fromAccessToken(mcToken.trim());

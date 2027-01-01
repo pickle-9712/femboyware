@@ -162,15 +162,9 @@ public final class MsAuth {
 	/** The full chain from a Microsoft access token to a Minecraft session. */
 	public static McLogin toMinecraft(String msAccessToken) throws AuthException {
 		// Xbox Live: the Microsoft token becomes an Xbox token (RpsTicket shape differs for Azure apps)
-		JsonObject xblProps = new JsonObject();
-		xblProps.addProperty("AuthMethod", "RPS");
-		xblProps.addProperty("SiteName", "user.auth.xboxlive.com");
-		xblProps.addProperty("RpsTicket", (msAccessToken.startsWith("d=") ? "" : "d=") + msAccessToken);
-		JsonObject xblBody = new JsonObject();
-		xblBody.add("Properties", xblProps);
-		xblBody.addProperty("RelyingParty", "http://auth.xboxlive.com");
-		xblBody.addProperty("TokenType", "JWT");
-		Reply xbl = postJson("https://user.auth.xboxlive.com/user/authenticate", xblBody.toString(), null);
+		Reply xbl = xboxUser((msAccessToken.startsWith("d=") ? "" : "d=") + msAccessToken);
+		// Tokens from the Minecraft Launcher's app can need the other ticket prefix
+		if ((xbl.status == 400 || xbl.status == 401) && !msAccessToken.startsWith("d=")) xbl = xboxUser("t=" + msAccessToken);
 		if (xbl.status != 200 || xbl.json == null || !xbl.json.has("Token")) throw new AuthException("Xbox Live rejected the login (" + xbl.status + ")");
 		String xblToken = xbl.json.get("Token").getAsString();
 
@@ -202,6 +196,19 @@ public final class MsAuth {
 		if (profile.status == 404) throw new AuthException("That account doesn't own Minecraft (Java)");
 		if (profile.status != 200 || profile.json == null || !profile.json.has("id")) throw new AuthException("Couldn't load the Minecraft profile (" + profile.status + ")");
 		return new McLogin(profile.json.get("name").getAsString(), dashUuid(profile.json.get("id").getAsString()), mcToken, expires);
+	}
+
+	/** Ask Xbox Live for a user token with this RPS ticket. */
+	private static Reply xboxUser(String ticket) throws AuthException {
+		JsonObject props = new JsonObject();
+		props.addProperty("AuthMethod", "RPS");
+		props.addProperty("SiteName", "user.auth.xboxlive.com");
+		props.addProperty("RpsTicket", ticket);
+		JsonObject body = new JsonObject();
+		body.add("Properties", props);
+		body.addProperty("RelyingParty", "http://auth.xboxlive.com");
+		body.addProperty("TokenType", "JWT");
+		return postJson("https://user.auth.xboxlive.com/user/authenticate", body.toString(), null);
 	}
 
 	/** Use a Minecraft access token directly (no Microsoft login): checks it works and reads its expiry. */

@@ -2,6 +2,7 @@ package dev.femboyware.gui;
 
 import dev.femboyware.account.Account;
 import dev.femboyware.account.Accounts;
+import dev.femboyware.account.ModrinthAccounts;
 import dev.femboyware.account.MsAuth;
 import dev.femboyware.account.SessionSwitch;
 import dev.femboyware.module.render.CleanFontModule;
@@ -17,7 +18,7 @@ import org.lwjgl.glfw.GLFW;
 
 /**
  * Switch between saved Minecraft accounts without restarting the game. Add one through Microsoft's
- * sign-in page or by importing a refresh token; both are kept (encrypted) so next time is one click.
+ * sign-in page, from the Modrinth App, or by importing a refresh token; all are kept (encrypted) so next time is one click.
  * Refresh forces a new Minecraft token from the saved refresh token. Nothing is uploaded anywhere.
  */
 public class AccountSwitcherScreen extends Screen {
@@ -33,7 +34,7 @@ public class AccountSwitcherScreen extends Screen {
 	private float scroll;
 	private float scrollTarget;
 
-	private Button switchBtn, refreshBtn, removeBtn, addBtn, importBtn, logoutBtn, exportBtn;
+	private Button switchBtn, refreshBtn, removeBtn, addBtn, modrinthBtn, importBtn, logoutBtn, exportBtn;
 	private String status = "";
 	private int statusColor = INFO;
 	private boolean busy;
@@ -61,11 +62,12 @@ public class AccountSwitcherScreen extends Screen {
 		int left = left(), top = top();
 		int rightX = left + 270;
 		switchBtn = addRenderableWidget(Button.builder(Component.literal("Switch to"), b -> doSwitch()).bounds(rightX, top + 30, 120, 20).build());
-		refreshBtn = addRenderableWidget(Button.builder(Component.literal("Refresh token"), b -> doRefresh()).bounds(rightX, top + 54, 120, 20).build());
-		removeBtn = addRenderableWidget(Button.builder(Component.literal("Remove"), b -> doRemove()).bounds(rightX, top + 78, 120, 20).build());
-		addBtn = addRenderableWidget(Button.builder(Component.literal("Add (Microsoft)"), b -> startDeviceLogin()).bounds(rightX, top + 114, 120, 20).build());
-		importBtn = addRenderableWidget(Button.builder(Component.literal("Import token..."), b -> Mc.setScreen(new ImportTokenScreen(this))).bounds(rightX, top + 138, 120, 20).build());
-		logoutBtn = addRenderableWidget(Button.builder(Component.literal("Use launcher account"), b -> useLauncher()).bounds(rightX, top + 162, 120, 20).build());
+		refreshBtn = addRenderableWidget(Button.builder(Component.literal("Refresh token"), b -> doRefresh()).bounds(rightX, top + 52, 120, 20).build());
+		removeBtn = addRenderableWidget(Button.builder(Component.literal("Remove"), b -> doRemove()).bounds(rightX, top + 74, 120, 20).build());
+		addBtn = addRenderableWidget(Button.builder(Component.literal("Add (Microsoft)"), b -> startDeviceLogin()).bounds(rightX, top + 102, 120, 20).build());
+		modrinthBtn = addRenderableWidget(Button.builder(Component.literal("Import from Modrinth"), b -> importModrinth()).bounds(rightX, top + 124, 120, 20).build());
+		importBtn = addRenderableWidget(Button.builder(Component.literal("Import token..."), b -> Mc.setScreen(new ImportTokenScreen(this))).bounds(rightX, top + 146, 120, 20).build());
+		logoutBtn = addRenderableWidget(Button.builder(Component.literal("Use launcher account"), b -> useLauncher()).bounds(rightX, top + 168, 120, 20).build());
 		exportBtn = addRenderableWidget(Button.builder(Component.literal("Export accounts (TXT)"), b -> exportAccounts()).bounds(left + 10, top + 206, 200, 20).build());
 		addRenderableWidget(Button.builder(Component.literal("Back"), b -> onClose()).bounds(left + 310, top + 206, 90, 20).build());
 		updateButtons();
@@ -79,6 +81,7 @@ public class AccountSwitcherScreen extends Screen {
 		refreshBtn.active = has && !busy && a != null && !a.offline && a.refreshToken != null;
 		removeBtn.active = has && !busy;
 		addBtn.active = !busy;
+		modrinthBtn.active = !busy;
 		importBtn.active = !busy;
 		logoutBtn.active = !busy && SessionSwitch.switched();
 		exportBtn.active = !busy && !Accounts.exportable().isEmpty();
@@ -208,6 +211,25 @@ public class AccountSwitcherScreen extends Screen {
 		} catch (Exception e) {
 			setStatus("Couldn't write the export file", BAD);
 		}
+	}
+
+	/** Add every account that's signed in to the Modrinth App on this PC. */
+	private void importModrinth() {
+		busy = true;
+		setStatus("Reading the Modrinth App's accounts...", INFO);
+		updateButtons();
+		offThread(ModrinthAccounts::read, found -> {
+			List<Account> added = Accounts.addFromModrinth(found);
+			selected = -1;
+			removeArmed = -1;
+			refreshList();
+			int had = found.size() - added.size();
+			if (added.isEmpty()) {
+				done(had == 1 ? "Modrinth's account is already saved here" : "All " + had + " Modrinth accounts are already saved here", GOOD);
+			} else {
+				done("Added " + added.size() + " account" + (added.size() == 1 ? "" : "s") + " from Modrinth" + (had > 0 ? " (" + had + " already saved)" : ""), GOOD);
+			}
+		});
 	}
 
 	private void startDeviceLogin() {
