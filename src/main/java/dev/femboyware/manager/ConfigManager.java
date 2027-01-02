@@ -79,13 +79,20 @@ public class ConfigManager {
 	 * own passwords and saved larp data stay as they are, the Configs module isn't touched, and the
 	 * ClickGUI stays open.
 	 */
+	/** What a module goes by in a config, which may be from before it was renamed. */
+	private static String keyIn(JsonObject root, Module module) {
+		if (root.has(module.getName())) return module.getName();
+		if (module instanceof dev.femboyware.module.movement.AntiKnockBackModule && root.has("Anti Knock Back")) return "Anti Knock Back";
+		return module.getName().replace(" ", "");
+	}
+
 	private void apply(JsonObject root, boolean startup) {
 		migrateColors(root);
 		migrateMoved(root);
 		for (Module module : FemboyWare.getModules().getModules()) {
 			if (!startup && module instanceof dev.femboyware.module.client.ConfigsModule) continue;
 			// Older configs stored names without spaces ("AutoCrystal")
-			String key = root.has(module.getName()) ? module.getName() : module.getName().replace(" ", "");
+			String key = keyIn(root, module);
 			if (!root.has(key) || !root.get(key).isJsonObject()) {
 				// A config is the whole setup: a module it doesn't mention (newer than the config) goes back
 				// to how it starts out, instead of staying as the config you switched away from had it
@@ -237,7 +244,7 @@ public class ConfigManager {
 		// It has to be one of ours: at least one module it knows, laid out the way config.json is
 		int known = 0;
 		for (Module module : FemboyWare.getModules().getModules()) {
-			String key = root.has(module.getName()) ? module.getName() : module.getName().replace(" ", "");
+			String key = keyIn(root, module);
 			if (root.has(key) && root.get(key).isJsonObject()) known++;
 		}
 		if (known == 0) return "That isn't a femboyware config (no modules in it)";

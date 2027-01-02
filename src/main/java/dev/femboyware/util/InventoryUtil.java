@@ -113,7 +113,25 @@ public final class InventoryUtil {
 		mc.gameMode.handleInventoryMouseClick(mc.player.inventoryMenu.containerId, screenSlot, button, action, mc.player);
 	}
 
+	/** When each hotbar slot was last switched to. */
+	private static final long[] selectedAt = new long[Inventory.SELECTION_SIZE];
+
+	/**
+	 * Grim, when it refuses a place, sends back whatever the server has in your hand, for the slot it last saw you
+	 * switch to. With a switch that only lasts a moment those two don't belong together: the tool you hold turns up in
+	 * the crystals' slot, and there's nothing to place until something corrects it. Whether this is one of those.
+	 */
+	public static boolean isMixUp(int containerId, int screenSlot, ItemStack stack) {
+		int slot = screenSlot - 36;
+		if (containerId != 0 || slot < 0 || slot >= Inventory.SELECTION_SIZE || stack.isEmpty() || mc.player == null) return false;
+		Inventory inventory = mc.player.getInventory();
+		ItemStack here = inventory.getItem(slot);
+		return slot != inventory.getSelectedSlot() && !here.isEmpty() && !ItemStack.isSameItem(here, stack) && ItemStack.isSameItem(inventory.getSelectedItem(), stack)
+			&& !stack.isStackable() && System.currentTimeMillis() - selectedAt[slot] < 2000;
+	}
+
 	public static void select(int slot) {
+		if (slot >= 0 && slot < selectedAt.length) selectedAt[slot] = System.currentTimeMillis();
 		mc.player.getInventory().setSelectedSlot(slot);
 		((ClientPlayerInteractionManagerAccessor) mc.gameMode).femboyware$syncSelectedSlot();
 	}

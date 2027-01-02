@@ -9,6 +9,7 @@ import dev.femboyware.setting.ColorSetting;
 import dev.femboyware.setting.EnumSetting;
 import dev.femboyware.setting.NumberSetting;
 import dev.femboyware.util.BlockUtil;
+import dev.femboyware.util.HotbarRefill;
 import dev.femboyware.util.InventoryUtil;
 import dev.femboyware.util.InventoryUtil.SwitchMode;
 import dev.femboyware.util.RenderUtil;
@@ -50,6 +51,7 @@ public class SurroundModule extends Module {
 	private final BoolSetting instantReplace = add(new BoolSetting("Instant Replace", "Replace a block the moment it's mined instead of waiting for the next tick", true));
 	private final BoolSetting guard = add(new BoolSetting("Guard Dug Blocks", "While someone's mining one of your blocks: put it back the same tick it goes, fill the spots round it so there's nowhere to crystal you through the gap, and set off crystals put there ready", true));
 	private final BoolSetting breakCrystals = add(new BoolSetting("Break Crystals", "Attack crystals that block a surround position", true));
+	private final BoolSetting refill = add(new BoolSetting("Refill Hotbar", "Top up the obsidian in your hotbar from your inventory before it runs out", true));
 	private final BoolSetting rotate = add(new BoolSetting("Rotate", "Send a rotation packet before each placement", true));
 	private final BoolSetting strict = add(new BoolSetting("Strict", "Only click faces you can see", false));
 	private final EnumSetting<SwitchMode> switchMode = add(new EnumSetting<>("Switch", "How to switch to obsidian", SwitchMode.SILENT));
@@ -96,6 +98,7 @@ public class SurroundModule extends Module {
 
 	@Override
 	public void onTick() {
+		if (refill.get()) HotbarRefill.tick(Items.OBSIDIAN);
 		// A blast throws you up a little: that's no reason to stop keeping you safe
 		if (mc.player.hurtTime > 0) hurtAt = System.currentTimeMillis();
 		if (disableOnMove.get() && !inAir.get() && Math.abs(mc.player.getY() - startY) > 0.5 && System.currentTimeMillis() - hurtAt > 1500) {

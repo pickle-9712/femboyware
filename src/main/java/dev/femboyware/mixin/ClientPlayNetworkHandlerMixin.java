@@ -28,6 +28,12 @@ public class ClientPlayNetworkHandlerMixin {
 		if (FemboyWare.getCommands() != null && FemboyWare.getCommands().handle(message)) ci.cancel();
 	}
 
+	/** A refused place puts the wrong item in a hotbar slot: see {@link dev.femboyware.util.InventoryUtil#isMixUp}. */
+	@Inject(method = "handleContainerSetSlot", at = @At("HEAD"), cancellable = true)
+	private void femboyware$keepHotbar(net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket packet, CallbackInfo ci) {
+		if (Minecraft.getInstance().isSameThread() && dev.femboyware.util.InventoryUtil.isMixUp(packet.getContainerId(), packet.getSlot(), packet.getItem())) ci.cancel();
+	}
+
 	/** Before the change lands, so modules see the block that was there (main thread only: the first call is on netty and bounces). */
 	@Inject(method = "handleBlockUpdate", at = @At("HEAD"))
 	private void femboyware$beforeBlockUpdate(ClientboundBlockUpdatePacket packet, CallbackInfo ci) {

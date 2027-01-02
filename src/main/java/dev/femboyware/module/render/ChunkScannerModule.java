@@ -220,7 +220,8 @@ public class ChunkScannerModule extends Module {
 			queued.remove(key);
 			int cx = ChunkPos.getX(key);
 			int cz = ChunkPos.getZ(key);
-			if (!level.hasChunk(cx, cz)) continue;
+			// The client says it has every chunk; one that unloaded since it was queued comes back as null
+			if (level.getChunkSource().getChunkNow(cx, cz) == null) continue;
 			Find find = scan(level, cx, cz, config);
 			if (sawBlob) probe(key);
 			if (find != UNDECIDED) {

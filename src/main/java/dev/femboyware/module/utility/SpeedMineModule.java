@@ -7,6 +7,7 @@ import dev.femboyware.module.Module;
 import dev.femboyware.setting.BoolSetting;
 import dev.femboyware.setting.EnumSetting;
 import dev.femboyware.setting.NumberSetting;
+import dev.femboyware.util.FastBreak;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -25,7 +26,7 @@ public class SpeedMineModule extends Module {
 	private final EnumSetting<Mode> mode = add(new EnumSetting<>("Mode", "Normal multiplies speed, Haste fakes the effect, Damage finishes blocks at 70%", Mode.DAMAGE));
 	private final NumberSetting modifier = add(new NumberSetting("Modifier", "Speed multiplier, 0.2 extra is about one Haste level", 1.4, 1, 3, 0.05)).visibleWhen(() -> mode.is(Mode.NORMAL));
 	private final NumberSetting hasteAmplifier = add(new NumberSetting("Haste Level", "Haste level to give yourself, above 2 not recommended", 2, 1, 5, 1)).visibleWhen(() -> mode.is(Mode.HASTE));
-	private final BoolSetting grimBypass = add(new BoolSetting("Grim Bypass", "Abort a block above each one you finish, which gets past Grim's fast break check", false)).visibleWhen(() -> mode.is(Mode.DAMAGE));
+	private final BoolSetting fastBreak = add(new BoolSetting("Fast Break", "Get past the fast break check of 9b9t's anticheat, the way Psyop does. While the server refuses fast breaks, you mine at normal speed", true)).visibleWhen(() -> mode.is(Mode.DAMAGE));
 
 	private Mode lastMode;
 
@@ -57,7 +58,7 @@ public class SpeedMineModule extends Module {
 			if (haste == null || haste.getAmplifier() < amplifier) {
 				mc.player.addEffect(new MobEffectInstance(MobEffects.HASTE, -1, amplifier, false, false, false));
 			}
-		} else if (mode.is(Mode.DAMAGE)) {
+		} else if (mode.is(Mode.DAMAGE) && !(fastBreak.get() && FastBreak.careful())) {
 			ClientPlayerInteractionManagerAccessor manager = (ClientPlayerInteractionManagerAccessor) mc.gameMode;
 			float progress = manager.femboyware$getBreakingProgress();
 			BlockPos pos = manager.femboyware$getBreakingPos();
@@ -69,10 +70,10 @@ public class SpeedMineModule extends Module {
 
 	@Override
 	public void onPacketSend(PacketEvent event) {
-		if (!mode.is(Mode.DAMAGE) || !grimBypass.get()) return;
+		if (!mode.is(Mode.DAMAGE) || !fastBreak.get() || FastBreak.careful() || FastBreak.isSending() || !mc.isSameThread()) return;
 		// https://github.com/GrimAnticheat/Grim/issues/1296
 		if (event.getPacket() instanceof ServerboundPlayerActionPacket packet && packet.getAction() == ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK) {
-			mc.getConnection().send(new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK, packet.getPos().above(), packet.getDirection()));
+			FastBreak.forget(packet.getPos(), packet.getDirection());
 		}
 	}
 

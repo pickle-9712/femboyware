@@ -44,6 +44,8 @@ public final class BlockUtil {
 	/**
 	 * Finds a solid neighbour of {@code pos} to click so a block lands at {@code pos}.
 	 *
+	 * A face turned towards the player always beats one turned away, which anticheats refuse.
+	 *
 	 * @param strict only accept faces that are visible from the player's eyes
 	 */
 	public static BlockHitResult getPlacement(BlockPos pos, boolean strict) {
@@ -57,6 +59,7 @@ public final class BlockUtil {
 			if (strict && !isFaceExposed(neighbour, face, eyes)) continue;
 			Vec3 hitVec = faceCenter(neighbour, face);
 			double distance = eyes.distanceToSqr(hitVec);
+			if (eyes.subtract(hitVec).dot(new Vec3(face.getStepX(), face.getStepY(), face.getStepZ())) <= 0) distance += 1000;
 			if (distance < bestDistance) {
 				bestDistance = distance;
 				best = new BlockHitResult(hitVec, face, neighbour, false);

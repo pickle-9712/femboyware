@@ -8,6 +8,7 @@ import dev.femboyware.setting.BoolSetting;
 import dev.femboyware.setting.ColorSetting;
 import dev.femboyware.setting.EnumSetting;
 import dev.femboyware.setting.NumberSetting;
+import dev.femboyware.util.HotbarRefill;
 import dev.femboyware.util.InventoryUtil.SwitchMode;
 import dev.femboyware.util.PlaceUtil;
 import dev.femboyware.util.RenderUtil;
@@ -17,6 +18,7 @@ import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
 
 /** Covers your head ring and roof with obsidian, so you can't be face placed or jumped out of a hole. */
@@ -27,6 +29,7 @@ public class SelfTrapModule extends Module {
 	private final BoolSetting instantReplace = add(new BoolSetting("Instant Replace", "Put a block back the moment it's mined instead of waiting for the next tick", true));
 	private final BoolSetting guard = add(new BoolSetting("Guard Dug Blocks", "While someone's mining one of your blocks: put it back the same tick it goes, fill the spots round it so there's nowhere to crystal you through the gap, and set off crystals put there ready", true));
 	private final BoolSetting breakCrystals = add(new BoolSetting("Break Crystals", "Attack crystals standing where a block goes", true));
+	private final BoolSetting refill = add(new BoolSetting("Refill Hotbar", "Top up the obsidian in your hotbar from your inventory before it runs out", true));
 	private final BoolSetting rotate = add(new BoolSetting("Rotate", "Send a rotation packet before placing", true));
 	private final BoolSetting strict = add(new BoolSetting("Strict", "Only click faces you can see", false));
 	private final EnumSetting<SwitchMode> switchMode = add(new EnumSetting<>("Switch", "How to switch to obsidian", SwitchMode.SILENT));
@@ -54,6 +57,7 @@ public class SelfTrapModule extends Module {
 
 	@Override
 	public void onTick() {
+		if (refill.get()) HotbarRefill.tick(Items.OBSIDIAN);
 		// A blast throws you up a little: that's no reason to stop keeping you safe
 		if (mc.player.hurtTime > 0) hurtAt = System.currentTimeMillis();
 		if (disableOnMove.get() && !inAir.get() && Math.abs(mc.player.getY() - startY) > 0.5 && System.currentTimeMillis() - hurtAt > 1500) {

@@ -1,6 +1,7 @@
 package dev.femboyware.util;
 
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
+import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -48,7 +49,7 @@ public final class DamageCalculator {
 
 	/** As above, treating {@code assumedSolid} as a full block, for a block about to be placed there. */
 	public static float explosionDamage(LivingEntity target, AABB box, Vec3 center, float power, boolean destructible, boolean assumeBestArmor, BlockPos assumedSolid) {
-		return explosionDamage(target, box, center, power, destructible, assumeBestArmor, assumedSolid, null);
+		return explosionDamage(target, box, center, power, destructible, assumeBestArmor, assumedSolid, Set.of());
 	}
 
 	/**
@@ -57,6 +58,12 @@ public final class DamageCalculator {
 	 */
 	public static float explosionDamage(LivingEntity target, AABB box, Vec3 center, float power, boolean destructible, boolean assumeBestArmor,
 										BlockPos assumedSolid, BlockPos assumedAir) {
+		return explosionDamage(target, box, center, power, destructible, assumeBestArmor, assumedSolid, assumedAir == null ? Set.of() : Set.of(assumedAir));
+	}
+
+	/** As above, treating every block of {@code assumedAir} as empty. */
+	public static float explosionDamage(LivingEntity target, AABB box, Vec3 center, float power, boolean destructible, boolean assumeBestArmor,
+										BlockPos assumedSolid, Set<BlockPos> assumedAir) {
 		double radius = power * 2.0;
 		Vec3 feet = new Vec3((box.minX + box.maxX) / 2.0, box.minY, (box.minZ + box.maxZ) / 2.0);
 		double distance = Math.sqrt(feet.distanceToSqr(center)) / radius;
@@ -132,10 +139,10 @@ public final class DamageCalculator {
 
 	/** Fraction of {@code box} visible from {@code center}, sampled exactly like vanilla. */
 	public static float getExposure(Level world, Vec3 center, AABB box, boolean destructible) {
-		return getExposure(world, center, box, destructible, null, null);
+		return getExposure(world, center, box, destructible, null, Set.of());
 	}
 
-	private static float getExposure(Level world, Vec3 center, AABB box, boolean destructible, BlockPos assumedSolid, BlockPos assumedAir) {
+	private static float getExposure(Level world, Vec3 center, AABB box, boolean destructible, BlockPos assumedSolid, Set<BlockPos> assumedAir) {
 		double stepX = 1.0 / ((box.maxX - box.minX) * 2.0 + 1.0);
 		double stepY = 1.0 / ((box.maxY - box.minY) * 2.0 + 1.0);
 		double stepZ = 1.0 / ((box.maxZ - box.minZ) * 2.0 + 1.0);
@@ -160,10 +167,10 @@ public final class DamageCalculator {
 		return total == 0 ? 0f : (float) visible / total;
 	}
 
-	private static boolean isObstructed(Level world, Vec3 from, Vec3 to, boolean destructible, BlockPos assumedSolid, BlockPos assumedAir) {
+	private static boolean isObstructed(Level world, Vec3 from, Vec3 to, boolean destructible, BlockPos assumedSolid, Set<BlockPos> assumedAir) {
 		return BlockGetter.traverseBlocks(from, to, world, (BlockGetter view, BlockPos pos) -> {
 			if (pos.equals(assumedSolid)) return Shapes.block().clip(from, to, pos) != null ? Boolean.TRUE : null;
-			if (pos.equals(assumedAir)) return null;
+			if (assumedAir.contains(pos)) return null;
 			BlockState state = view.getBlockState(pos);
 			if (state.isAir()) return null;
 			if (destructible && state.getBlock().getExplosionResistance() < DESTRUCTIBLE_RESISTANCE) return null;

@@ -3,6 +3,7 @@ package dev.femboyware.util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -58,6 +59,11 @@ public final class MineSpeed {
 	/** Speed Mine's pretend Haste has no icon, and the server knows nothing of it. */
 	private static int amplifier(MobEffectInstance effect) {
 		return effect == null || !effect.showIcon() ? -1 : effect.getAmplifier();
+	}
+
+	/** Whether there's a pickaxe in the hotbar at all. */
+	public static boolean hasPickaxe() {
+		return InventoryUtil.findHotbar(stack -> stack.is(ItemTags.PICKAXES)) != -1;
 	}
 
 	/** The hotbar slot that digs {@code pos} fastest, or -1 if nothing can. */

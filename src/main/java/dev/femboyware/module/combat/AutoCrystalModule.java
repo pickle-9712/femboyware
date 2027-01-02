@@ -17,6 +17,7 @@ import dev.femboyware.setting.NumberSetting;
 import dev.femboyware.setting.StringSetting;
 import dev.femboyware.util.BlockUtil;
 import dev.femboyware.util.DamageCalculator;
+import dev.femboyware.util.HotbarRefill;
 import dev.femboyware.util.InventoryUtil;
 import dev.femboyware.util.InventoryUtil.SwitchMode;
 import dev.femboyware.util.PlaceUtil;
@@ -76,6 +77,8 @@ public class AutoCrystalModule extends Module {
 	private static final int ROTATION_PRIORITY = 100;
 	/** Min damage used once face placing kicks in. */
 	private static final float FACE_PLACE_DAMAGE = 1.5f;
+	/** How far you can click a block and hit something by hand. */
+	private static final double HAND_PLACE = 4.5, HAND_HIT = 3;
 	private static final double TARGET_RANGE = 12.0;
 	/** Milliseconds a fresh base gets to be crystalled before another one may be placed. */
 	private static final long BASE_WAIT = 2000;
@@ -123,6 +126,7 @@ public class AutoCrystalModule extends Module {
 	private final NumberSetting breakDelay = add(new NumberSetting("Break Delay", "Milliseconds between break attempts", 0, 0, 500, 5)).visibleWhen(() -> page.is(Page.BREAK));
 	private final NumberSetting breakRange = add(new NumberSetting("Break Range", "Max break distance", 5, 1, 6, 0.1)).visibleWhen(() -> page.is(Page.BREAK));
 	private final NumberSetting breakWallRange = add(new NumberSetting("Break Wall Range", "Max break distance when the crystal can't be seen", 5, 0, 6, 0.1)).visibleWhen(() -> page.is(Page.BREAK) && !rayTrace.get());
+	private final BoolSetting handRange = add(new BoolSetting("Hand Range", "Never place over 4.5 blocks away or hit over 3, whatever the ranges say. 9b9t refuses those, and each one it refuses takes the crystals out of your hand for a moment", true)).visibleWhen(() -> page.is(Page.BREAK) || page.is(Page.PLACE));
 	private final NumberSetting crystalAge = add(new NumberSetting("Crystal Age", "Ticks a crystal must exist before we hit it. Above 0 turns off instant spawn hits", 0, 0, 20, 1)).visibleWhen(() -> page.is(Page.BREAK));
 	private final BoolSetting fastBreak = add(new BoolSetting("Fast Break", "Hit crystals we placed straight from the network thread, before the client even processes the spawn", true)).visibleWhen(() -> page.is(Page.BREAK));
 	private final BoolSetting inhibit = add(new BoolSetting("Inhibit", "Crystals we already hit don't block placing and aren't re-hit every tick", true)).visibleWhen(() -> page.is(Page.BREAK));
@@ -137,6 +141,7 @@ public class AutoCrystalModule extends Module {
 	// Damages
 	private final BoolSetting assumeBestArmor = add(new BoolSetting("Assume Best Armor", "Treat enemy armor as Blast Protection IV", false)).visibleWhen(() -> page.is(Page.DAMAGES));
 	private final NumberSetting minDamage = add(new NumberSetting("Min Damage", "Ignore positions dealing less than this", 6, 0, 20, 0.5)).visibleWhen(() -> page.is(Page.DAMAGES));
+	private final NumberSetting chipDamage = add(new NumberSetting("Chip Damage", "When nowhere does Min Damage (they're phased into a corner, or boxed in), take anything that does at least this, so they never get a rest. 0 waits for Min Damage instead", 2, 0, 10, 0.5)).visibleWhen(() -> page.is(Page.DAMAGES));
 	private final NumberSetting maxSelfDamage = add(new NumberSetting("Max Self Damage", "Ignore positions hurting you more than this", 8, 0, 20, 0.5)).visibleWhen(() -> page.is(Page.DAMAGES));
 	private final NumberSetting minDamageFactor = add(new NumberSetting("Min Damage Factor", "Minimum enemy damage / self damage ratio", 1.5, 0, 10, 0.1)).visibleWhen(() -> page.is(Page.DAMAGES));
 	private final BoolSetting overrideSelfDamage = add(new BoolSetting("Override Self Damage", "Exceed Max Self Damage when the hit is lethal", true)).visibleWhen(() -> page.is(Page.DAMAGES));
@@ -147,6 +152,7 @@ public class AutoCrystalModule extends Module {
 
 	// Swap
 	private final BoolSetting gappleSwitch = add(new BoolSetting("Gapple Switch", "Hold right click while main-handing crystals to swap to a gapple", true)).visibleWhen(() -> page.is(Page.SWAP));
+	private final BoolSetting refill = add(new BoolSetting("Refill Hotbar", "Top up the crystals and obsidian in your hotbar from your inventory before they run out", true)).visibleWhen(() -> page.is(Page.SWAP));
 	private final EnumSetting<SwitchMode> switchMode = add(new EnumSetting<>("Switch", "How to switch to crystals", SwitchMode.SILENT)).visibleWhen(() -> page.is(Page.SWAP));
 	private final EnumSetting<SwitchMode> antiWeakness = add(new EnumSetting<>("Anti Weakness", "Switch to a weapon to break crystals while weakened", SwitchMode.SILENT)).visibleWhen(() -> page.is(Page.SWAP));
 
@@ -194,6 +200,8 @@ public class AutoCrystalModule extends Module {
 	private Player target;
 	/** The block Auto Mine can take out at will: it's gone by the time any crystal goes off, so the blast goes through it. */
 	private BlockPos openBlock;
+	/** More blocks to count as gone, while working out what opening one would do. */
+	private Set<BlockPos> alsoOpen = Set.of();
 	/** When the last search ended, and whether it found anything to place or hit. */
 	private long planTime;
 	private boolean hasPlan;
@@ -322,11 +330,17 @@ public class AutoCrystalModule extends Module {
 	 * any other; 0 if there'd be nowhere worth it. For Auto Mine to pick which block to dig.
 	 */
 	public float damageWithout(Player player, BlockPos open) {
+		return damageWithout(player, open, Set.of());
+	}
+
+	/** {@link #damageWithout(Player, BlockPos)} with the blocks in {@code also} gone too. */
+	public float damageWithout(Player player, BlockPos open, Set<BlockPos> also) {
 		List<Player> targets = List.of(player);
 		predictedBoxes.put(player, player.getBoundingBox());
 		facePlaceable.put(player, shouldFacePlace(player));
 		BlockPos before = openBlock;
 		openBlock = open;
+		alsoOpen = also;
 		try {
 			Vec3 eyes = mc.player.getEyePosition();
 			double reach = dev.femboyware.module.utility.ReachModule.block(placeRange.get());
@@ -337,7 +351,7 @@ public class AutoCrystalModule extends Module {
 				if (!state.is(Blocks.OBSIDIAN) && !state.is(Blocks.BEDROCK)) continue;
 				BlockPos up = spot.above();
 				if (up.equals(open) ? !gapCounts : !mc.level.isEmptyBlock(up)) continue;
-				if ( eyes.distanceTo(Vec3.atBottomCenterOf(up)) > reach) continue;
+				if (eyes.distanceTo(Vec3.atBottomCenterOf(up)) > reach || !byHand(spot)) continue;
 				if (oldHitbox.get() && !mc.level.isEmptyBlock(up.above())) continue;
 				AABB space = new AABB(up.getX(), up.getY(), up.getZ(), up.getX() + 1, up.getY() + 2, up.getZ() + 1);
 				if (player.getBoundingBox().intersects(space) || mc.player.getBoundingBox().intersects(space)) continue;
@@ -357,7 +371,25 @@ public class AutoCrystalModule extends Module {
 			return best;
 		} finally {
 			openBlock = before;
+			alsoOpen = Set.of();
 		}
+	}
+
+	/**
+	 * About how much a crystal could do to {@code player} with {@code open} gone, if it could be placed anywhere
+	 * with room for it and didn't matter to you. Only for putting blocks in order when {@link #damageWithout} is 0 for all.
+	 */
+	public float roughDamage(Player player, BlockPos open) {
+		float best = 0;
+		for (Direction direction : Direction.values()) {
+			for (BlockPos up : new BlockPos[]{open, open.relative(direction)}) {
+				if (!up.equals(open) && !mc.level.getBlockState(up).canBeReplaced()) continue;
+				if (player.getBoundingBox().intersects(new AABB(up))) continue;
+				best = Math.max(best, DamageCalculator.explosionDamage(player, player.getBoundingBox(), Vec3.atBottomCenterOf(up), DamageCalculator.CRYSTAL_POWER,
+					destructibleTerrain.get(), assumeBestArmor.get(), null, open));
+			}
+		}
+		return best;
 	}
 
 	/** The player currently being crystalled, or null. */
@@ -396,6 +428,7 @@ public class AutoCrystalModule extends Module {
 		attacked.values().removeIf(time -> now - time > 1000);
 		placed.values().removeIf(time -> now - time > 1000);
 		handleGappleSwitch();
+		if (refill.get()) HotbarRefill.tick(Items.END_CRYSTAL, Items.OBSIDIAN);
 	}
 
 	/**
@@ -540,8 +573,8 @@ public class AutoCrystalModule extends Module {
 			BlockHitResult hit = baseHit(base, targets);
 			if (hit == null) continue;
 			Evaluation evaluation = evaluate(targets, Vec3.atBottomCenterOf(base.above()), base);
-			// A base has to beat face placing to be worth the obsidian
-			if (evaluation == null || evaluation.facePlace) continue;
+			// A base has to beat face placing to be worth the obsidian, unless there's nowhere to do even that
+			if (evaluation == null || evaluation.facePlace && pendingPlace != null) continue;
 			if (best == null || evaluation.damage > best.damage || (evaluation.damage == best.damage && evaluation.self < bestSelf)) {
 				best = new BasePlan(base, hit, Rotation.between(mc.player.getEyePosition(), hit.getLocation()), evaluation.damage);
 				bestSelf = evaluation.self;
@@ -560,6 +593,7 @@ public class AutoCrystalModule extends Module {
 			if (predictedBoxes.getOrDefault(player, player.getBoundingBox()).intersects(new AABB(base))) return null;
 		}
 		BlockPos ground = base.below();
+		if (!byHand(base) || !clickableByHand(ground)) return null;
 		if (!mc.level.getBlockState(ground).isFaceSturdy(mc.level, ground, Direction.UP)) return null;
 
 		BlockPos up = base.above();
@@ -672,7 +706,7 @@ public class AutoCrystalModule extends Module {
 		if (time == null || System.currentTimeMillis() - time > 1000) return false;
 		Vec3 eyes = cachedEyes;
 		AABB box = crystalBox(pos);
-		if (eyes.distanceTo(BlockUtil.closestPoint(box, eyes)) > dev.femboyware.module.utility.ReachModule.entity(breakRange.get())) return false;
+		if (eyes.distanceTo(BlockUtil.closestPoint(box, eyes)) > hitReach(breakRange.get())) return false;
 
 		Rotation look = null;
 		if (rotate.is(RotateMode.PACKET)) {
@@ -754,7 +788,11 @@ public class AutoCrystalModule extends Module {
 	 */
 	private void replaceAfterBreak(Vec3 crystalPos, List<Player> targets) {
 		if (!hasCrystals()) return;
-		PlacePlan plan = planAt(BlockPos.containing(crystalPos).below(), targets, null);
+		BlockPos same = BlockPos.containing(crystalPos).below();
+		PlacePlan plan = planAt(same, targets, null);
+		// Crystals are two blocks wide, so one that keeps going back in the same spot keeps a better one next to it taken
+		PlacePlan better = pendingPlace == null || pendingPlace.base.equals(same) ? null : planAt(pendingPlace.base, targets, null);
+		if (better != null && (plan == null || better.damage > plan.damage * 1.2f)) plan = better;
 		if (plan == null) {
 			placeNow();
 			return;
@@ -775,9 +813,9 @@ public class AutoCrystalModule extends Module {
 	/** Within Break Range, or Break Wall Range when the crystal is behind a wall. */
 	private boolean inBreakRange(Vec3 eyes, AABB box) {
 		double distance = eyes.distanceTo(BlockUtil.closestPoint(box, eyes));
-		if (distance > dev.femboyware.module.utility.ReachModule.entity(breakRange.get())) return false;
+		if (distance > hitReach(breakRange.get())) return false;
 		// Only pay for the raycast when it can change the answer
-		if (!rayTrace.get() && distance <= dev.femboyware.module.utility.ReachModule.entity(breakWallRange.get())) return true;
+		if (!rayTrace.get() && distance <= hitReach(breakWallRange.get())) return true;
 		return BlockUtil.canSee(eyes, box.getCenter());
 	}
 
@@ -809,7 +847,14 @@ public class AutoCrystalModule extends Module {
 
 	private float targetDamage(Player player, Vec3 crystal, BlockPos assumedSolid) {
 		AABB box = predictedBoxes.getOrDefault(player, player.getBoundingBox());
-		return DamageCalculator.explosionDamage(player, box, crystal, DamageCalculator.CRYSTAL_POWER, destructibleTerrain.get(), assumeBestArmor.get(), assumedSolid, openBlock);
+		return DamageCalculator.explosionDamage(player, box, crystal, DamageCalculator.CRYSTAL_POWER, destructibleTerrain.get(), assumeBestArmor.get(), assumedSolid, openBlocks());
+	}
+
+	private Set<BlockPos> openBlocks() {
+		if (alsoOpen.isEmpty()) return openBlock == null ? Set.of() : Set.of(openBlock);
+		Set<BlockPos> all = new HashSet<>(alsoOpen);
+		if (openBlock != null) all.add(openBlock);
+		return all;
 	}
 
 	private static boolean holdsTotem(Player player) {
@@ -915,7 +960,7 @@ public class AutoCrystalModule extends Module {
 	/** {@code assumedSolid} counts as a block in the blast, for an obsidian base not placed yet. */
 	private Evaluation evaluate(List<Player> targets, Vec3 crystal, BlockPos assumedSolid) {
 		float self = DamageCalculator.explosionDamage(mc.player, mc.player.getBoundingBox(), crystal, DamageCalculator.CRYSTAL_POWER,
-			destructibleTerrain.get(), false, assumedSolid, openBlock);
+			destructibleTerrain.get(), false, assumedSolid, openBlocks());
 		float selfHealth = mc.player.getHealth() + mc.player.getAbsorptionAmount();
 		boolean selfLethal = self >= selfHealth - 0.5f;
 		if (selfLethal && !(sacrificeTotem.get() && holdsTotem(mc.player))) return null;
@@ -933,7 +978,7 @@ public class AutoCrystalModule extends Module {
 
 			boolean facePlace = false;
 			if (damage < minDamage.get() && !lethal) {
-				if (!shouldFacePlace(player) || damage < FACE_PLACE_DAMAGE) continue;
+				if (damage < leastDamage(shouldFacePlace(player))) continue;
 				facePlace = true;
 			}
 			if (best == null || damage > best.damage) best = new Evaluation(damage, self, facePlace);
@@ -952,10 +997,16 @@ public class AutoCrystalModule extends Module {
 			AABB box = predictedBoxes.getOrDefault(player, player.getBoundingBox());
 			float max = DamageCalculator.maxExplosionDamage(player, box, crystal, DamageCalculator.CRYSTAL_POWER, assumeBestArmor.get());
 			boolean couldKill = max >= player.getHealth() + player.getAbsorptionAmount();
-			if (max < minDamage.get() && !couldKill && (max < FACE_PLACE_DAMAGE || !facePlaceable.getOrDefault(player, Boolean.TRUE))) continue;
+			if (max < minDamage.get() && !couldKill && max < leastDamage(facePlaceable.getOrDefault(player, Boolean.TRUE))) continue;
 			best = Math.max(best, max);
 		}
 		return best;
+	}
+
+	/** The least worth doing to someone when nowhere does Min Damage. */
+	private float leastDamage(boolean facePlace) {
+		float chip = chipDamage.get() > 0 ? chipDamage.getFloat() : Float.MAX_VALUE;
+		return facePlace ? Math.min(FACE_PLACE_DAMAGE, chip) : chip;
 	}
 
 	private boolean shouldFacePlace(Player player) {
@@ -982,7 +1033,25 @@ public class AutoCrystalModule extends Module {
 		return best;
 	}
 
+	private double hitReach(double range) {
+		double reach = dev.femboyware.module.utility.ReachModule.entity(range);
+		return handRange.get() ? Math.min(reach, HAND_HIT) : reach;
+	}
+
+	/** Whether {@code base} could be clicked by hand, and the crystal on it hit. */
+	private boolean byHand(BlockPos base) {
+		if (!handRange.get()) return true;
+		Vec3 eyes = mc.player.getEyePosition();
+		return clickableByHand(base) && eyes.distanceTo(BlockUtil.closestPoint(crystalBox(Vec3.atBottomCenterOf(base.above())), eyes)) <= HAND_HIT;
+	}
+
+	private boolean clickableByHand(BlockPos pos) {
+		Vec3 eyes = mc.player.getEyePosition();
+		return !handRange.get() || eyes.distanceTo(BlockUtil.closestPoint(new AABB(pos), eyes)) <= HAND_PLACE;
+	}
+
 	private boolean canPlaceCrystal(BlockPos base, BreakPlan breaking) {
+		if (!byHand(base)) return false;
 		BlockState state = mc.level.getBlockState(base);
 		if (!state.is(Blocks.OBSIDIAN) && !state.is(Blocks.BEDROCK)) return false;
 		BlockPos up = base.above();
@@ -1008,7 +1077,8 @@ public class AutoCrystalModule extends Module {
 	private BlockHitResult getPlaceHit(BlockPos base) {
 		Vec3 eyes = mc.player.getEyePosition();
 		BlockHitResult hit = switch (interact.get()) {
-			case VANILLA -> new BlockHitResult(Vec3.atCenterOf(base).add(0, 0.5, 0), Direction.UP, base, false);
+			// The top can't be seen from below it; a crystal goes on top whichever side you click
+			case VANILLA -> eyes.y > base.getY() + 1 ? new BlockHitResult(Vec3.atCenterOf(base).add(0, 0.5, 0), Direction.UP, base, false) : aimedHit(base, eyes);
 			case DEFAULT -> rotate.is(RotateMode.OFF) ? closestFace(base, eyes, false) : aimedHit(base, eyes);
 			case STRICT -> closestFace(base, eyes, true);
 		};
@@ -1067,7 +1137,9 @@ public class AutoCrystalModule extends Module {
 	/** Exact hitbox, no padding: a look that only grazes a padded box gets the hit rejected server side. */
 	private boolean isAimedAt(AABB box) {
 		Vec3 eyes = mc.player.getEyePosition();
-		if (box.contains(eyes)) return true;
+		// Right on its edge counts as inside too: from the middle of a block that's where your eyes are for a crystal
+		// diagonally next to you, and a look from there never enters it from outside
+		if (box.inflate(0.001).contains(eyes)) return true;
 		Vec3 look = FemboyWare.getRotations().getServerRotation().toVector().scale(dev.femboyware.module.utility.ReachModule.block(8));
 		return box.clip(eyes, eyes.add(look)).isPresent();
 	}

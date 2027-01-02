@@ -99,7 +99,7 @@ public class AntiKnockBackModule extends Module {
 	private final NumberSetting reduceV = add(new NumberSetting("Reduce Vertical", "Vertical motion kept per hit back", 1, 0, 1, 0.01)).visibleWhen(() -> mode.is(Mode.REDUCE));
 	private final NumberSetting reduceRange = add(new NumberSetting("Reduce Range", "How close the one you hit back has to be", 3, 1, 6, 0.1)).visibleWhen(() -> mode.is(Mode.REDUCE));
 	// All
-	private final NumberSetting pauseOnFlag = add(new NumberSetting("Pause On Flag", "Ticks to leave knockback alone after a setback", 0, 0, 20, 1)).visibleWhen(() -> !mode.is(Mode.MODIFY));
+	private final NumberSetting pauseOnFlag = add(new NumberSetting("Pause On Flag", "Ticks to take knockback as normal after the server puts you back. For when it keeps doing that; pearls count too", 0, 0, 20, 1));
 
 	private volatile boolean velocityArrived;
 	private volatile boolean damaged;
@@ -120,7 +120,7 @@ public class AntiKnockBackModule extends Module {
 	private final ConcurrentLinkedQueue<Packet<?>> held = new ConcurrentLinkedQueue<>();
 
 	public AntiKnockBackModule() {
-		super("Anti Knock Back", "Stops knockback from moving you; at 0% you don't budge at all", Category.BASIC);
+		super("Velocity", "Anti knockback: hits and crystals don't move you. At 0% you don't budge at all", Category.BASIC);
 	}
 
 	@Override
@@ -147,7 +147,7 @@ public class AntiKnockBackModule extends Module {
 	 * moving exactly as we were (standing still stays standing still) instead of being stopped dead.
 	 */
 	public Vec3 modifyVelocity(Vec3 velocity) {
-		if (!isEnabled() || !mode.is(Mode.MODIFY) || !hits.get()) return velocity;
+		if (!isEnabled() || !mode.is(Mode.MODIFY) || !hits.get() || pause > 0) return velocity;
 		Vec3 current = mc.player.getDeltaMovement();
 		double h = horizontal.get() / 100.0;
 		double v = vertical.get() / 100.0;
@@ -156,7 +156,7 @@ public class AntiKnockBackModule extends Module {
 
 	/** Velocity added to us by an explosion. */
 	public Vec3 modifyExplosion(Vec3 knockback) {
-		if (!isEnabled() || !mode.is(Mode.MODIFY) || !explosions.get()) return knockback;
+		if (!isEnabled() || !mode.is(Mode.MODIFY) || !explosions.get() || pause > 0) return knockback;
 		double h = horizontal.get() / 100.0;
 		double v = vertical.get() / 100.0;
 		return new Vec3(knockback.x * h, knockback.y * v, knockback.z * h);
