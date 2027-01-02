@@ -500,6 +500,7 @@ public class ModuleManager {
 		register(new dev.femboyware.module.movement.AutoMlgModule());
 		register(new dev.femboyware.module.utility.AutoDrainModule());
 		register(new dev.femboyware.module.utility.AutoFarmModule());
+		register(new dev.femboyware.module.utility.EChestFarmerModule());
 		register(new dev.femboyware.module.movement.AutoElytraSwapModule());
 		register(new dev.femboyware.module.movement.AutoPearlCatchModule());
 		register(new dev.femboyware.module.movement.GrimSpeedModule());

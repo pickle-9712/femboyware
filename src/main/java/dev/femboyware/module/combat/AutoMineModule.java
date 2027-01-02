@@ -258,6 +258,11 @@ public class AutoMineModule extends Module {
 		return true;
 	}
 
+	/** Whether it has somebody's block to dig, and the server's attention with it. */
+	public boolean isDigging() {
+		return isEnabled() && target != null && (primary != null || secondary != null);
+	}
+
 	/** Whether a block you click is this module's to dig. */
 	public boolean takes(BlockPos pos) {
 		return isEnabled() && target != null && !mc.player.isCreative() && target.getBoundingBox().inflate(2).intersects(new AABB(pos)) && isMineable(pos);
