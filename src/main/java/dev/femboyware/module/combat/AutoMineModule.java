@@ -59,7 +59,7 @@ public class AutoMineModule extends Module {
 	private static final double SETTLE_TICKS = 2;
 	private static final long SECOND = 1_000_000_000L;
 
-	private final NumberSetting range = add(new NumberSetting("Range", "Max mining distance, to the nearest point of the block", 5, 1, 6, 0.1));
+	private final NumberSetting range = add(new NumberSetting("Range", "Max mining distance, to the middle of the block. 5 is as far as you could mine by hand", 5, 1, 6, 0.1));
 	private final NumberSetting targetRange = add(new NumberSetting("Target Range", "Max distance to an enemy", 8, 2, 12, 0.5));
 	private final BoolSetting burrow = add(new BoolSetting("Burrow", "Mine a block the enemy is standing inside first", true));
 	private final BoolSetting city = add(new BoolSetting("City", "Mine the blocks around the enemy's feet", true));
@@ -513,8 +513,7 @@ public class AutoMineModule extends Module {
 	}
 
 	private boolean inRange(BlockPos pos) {
-		Vec3 eyes = mc.player.getEyePosition();
-		return eyes.distanceTo(BlockUtil.closestPoint(new AABB(pos), eyes)) <= ReachModule.block(range.get());
+		return mc.player.getEyePosition().distanceTo(Vec3.atCenterOf(pos)) <= ReachModule.block(range.get());
 	}
 
 	private Direction closestFace(BlockPos pos) {

@@ -43,6 +43,8 @@ public final class ShellGuard {
 	private static final long ALERT = 6000;
 	/** A server tick, a little short so none is missed. */
 	private static final long TICK = 45;
+	/** How far you can hit by hand. */
+	private static final double REACH = 3;
 	/** What a crystal may do to you when it's set off early. */
 	private static final float SAFE_DAMAGE = 5;
 	/** What it would have to do with the block gone to be worth setting off. */
@@ -117,8 +119,10 @@ public final class ShellGuard {
 		BlockPos open = null;
 		for (BlockPos pos : shell) if (underAttack(pos)) open = pos;
 		if (open == null) return;
+		Vec3 eyes = mc.player.getEyePosition();
 		for (Entity entity : mc.level.getEntities(null, mc.player.getBoundingBox().inflate(3.5))) {
 			if (!(entity instanceof EndCrystal crystal) || !crystal.isAlive() || hit.containsKey(crystal.getId())) continue;
+			if (eyes.distanceTo(BlockUtil.closestPoint(crystal.getBoundingBox(), eyes)) > REACH) continue;
 			if (FemboyWare.getModules().get(AutoCrystalModule.class).placedAt(crystal.blockPosition())) continue;
 			if (damage(crystal.position(), null) > SAFE_DAMAGE || damage(crystal.position(), open) < DANGER) continue;
 			attack(crystal);
