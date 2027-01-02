@@ -281,6 +281,7 @@ public class ModuleManager {
 		register(new dev.femboyware.module.combat.TotemHitModule());
 		register(new dev.femboyware.module.combat.LungeSwapModule());
 		register(new dev.femboyware.module.combat.SpearMaceBotModule());
+		register(new dev.femboyware.module.combat.SpearFlyerModule());
 		register(new dev.femboyware.module.combat.AutoCartModule());
 		register(new dev.femboyware.module.combat.WTapModule());
 		register(new dev.femboyware.module.combat.AntiTrapModule());
@@ -871,8 +872,9 @@ public class ModuleManager {
 
 	private void dispatch(Consumer<Module> action) {
 		if (Module.nullCheck()) return;
+		dev.femboyware.module.combat.SpearFlyerModule flyer = get(dev.femboyware.module.combat.SpearFlyerModule.class);
 		for (Module module : modules) {
-			if (!module.isEnabled()) continue;
+			if (!module.isEnabled() || flyer != null && flyer.silences(module)) continue;
 			// Dispatches nest (a module's click fires the packet events), so put back whoever was running
 			Module outer = dev.femboyware.util.Grim.running(module);
 			long start = profiling ? System.nanoTime() : 0;

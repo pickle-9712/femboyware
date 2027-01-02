@@ -1,5 +1,6 @@
 package dev.femboyware.module.tung;
 
+import dev.femboyware.event.PacketEvent;
 import dev.femboyware.event.Render3DEvent;
 import dev.femboyware.module.Category;
 import dev.femboyware.module.Module;
@@ -7,9 +8,12 @@ import dev.femboyware.module.render.TungSahurModule;
 import dev.femboyware.setting.BoolSetting;
 import dev.femboyware.setting.NumberSetting;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -23,7 +27,12 @@ public class SahurJumpscareModule extends Module {
 	private final NumberSetting cooldown = add(new NumberSetting("Cooldown", "Seconds before he can show up again", 10, 0, 60, 1));
 	private final BoolSetting flash = add(new BoolSetting("Flash", "The screen flashes as he lunges", true));
 
-	private float lastHealth = -1;
+	private float lastHealth = -1, lastGolden;
+	/** When something last hurt you, and when your golden hearts last ran out by themselves. */
+	private volatile long hurt;
+	private long ranOut;
+	/** Ticks the golden hearts had left, or -1 with none. */
+	private int goldenLeft = -1;
 	private long start = -1;
 
 	public SahurJumpscareModule() {
@@ -41,10 +50,22 @@ public class SahurJumpscareModule extends Module {
 	@Override
 	public void onTick() {
 		if (mc.player == null) return;
-		float health = mc.player.getHealth() + mc.player.getAbsorptionAmount();
+		float health = mc.player.getHealth(), golden = mc.player.getAbsorptionAmount();
 		long now = System.currentTimeMillis();
-		if (lastHealth >= 0 && lastHealth - health >= damage.get() * 2 && (start < 0 || now - start > cooldown.get() * 1000)) scare();
+		MobEffectInstance absorption = mc.player.getEffect(MobEffects.ABSORPTION);
+		// A golden apple wearing off takes the golden hearts with it, maybe a moment later, but nothing hit you
+		if (absorption == null && goldenLeft >= 0 && goldenLeft <= 20) ranOut = now;
+		goldenLeft = absorption == null ? -1 : absorption.isInfiniteDuration() ? Integer.MAX_VALUE : absorption.getDuration();
+		boolean knockedOff = now - hurt < 1000 && now - ranOut > 1500;
+		float lost = lastHealth - health + (knockedOff ? Math.max(0, lastGolden - golden) : 0);
+		if (lastHealth >= 0 && lost >= damage.get() * 2 && (start < 0 || now - start > cooldown.get() * 1000)) scare();
 		lastHealth = mc.player.isDeadOrDying() ? -1 : health;
+		lastGolden = golden;
+	}
+
+	@Override
+	public void onPacketReceive(PacketEvent event) {
+		if (event.getPacket() instanceof ClientboundDamageEventPacket packet && mc.player != null && packet.entityId() == mc.player.getId()) hurt = System.currentTimeMillis();
 	}
 
 	@Override

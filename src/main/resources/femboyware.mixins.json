@@ -81,6 +81,7 @@
 		"EntityRendererLightMixin",
 		"EnvironmentAttributeInterpolatorMixin",
 		"FireworkRocketEntityMixin",
+		"FireworkRocketEntityAccessor",
 		"FishingBobberEntityAccessor",
 		"GameRendererAccessor",
 		"GlyphBakerMixin",

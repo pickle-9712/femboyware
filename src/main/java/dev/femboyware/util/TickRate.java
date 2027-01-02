@@ -43,6 +43,7 @@ public final class TickRate {
 	/** How many times faster than normal the client should tick. */
 	public static float getTimerMultiplier() {
 		if (FemboyWare.getModules() == null) return 1f;
+		if (FemboyWare.getModules().get(dev.femboyware.module.combat.SpearFlyerModule.class).holdsTimer()) return 1f;
 		TimerModule timer = FemboyWare.getModules().get(TimerModule.class);
 		if (timer.isEnabled()) return timer.getMultiplier();
 		float scaffold = FemboyWare.getModules().get(dev.femboyware.module.movement.ScaffoldModule.class).timerSpeed();
