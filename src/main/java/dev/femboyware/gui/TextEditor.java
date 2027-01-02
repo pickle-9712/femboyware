@@ -55,6 +55,11 @@ final class TextEditor {
 		lastActivity = System.currentTimeMillis();
 	}
 
+	void selectAll() {
+		end();
+		anchor = 0;
+	}
+
 	/** Whether the caret shows this frame: solid while typing or moving, blinking once idle. */
 	boolean caretOn() {
 		long now = System.currentTimeMillis();

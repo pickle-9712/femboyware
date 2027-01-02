@@ -104,7 +104,9 @@ public class ClickGuiScreen extends Screen {
 	private boolean bindingAdd;
 	private StringSetting typing;
 	/** A typed number setting being edited, and the text typed so far. */
-	private NumberSetting typingNumber;
+	private Setting<?> typingNumber;
+	/** Which channel it is when that's a colour. */
+	private int typingShift;
 	private String numberText = "";
 	private final Map<StringSetting, TextEditor> editors = new HashMap<>();
 	private int typingRowX;
@@ -526,7 +528,7 @@ public class ClickGuiScreen extends Screen {
 
 	/** Whether a text box or key bind is taking your keys, so they shouldn't also walk you around. */
 	public boolean takesKeys() {
-		return searching || typing != null || binding != null || bindingKey != null || hudEditing;
+		return searching || typing != null || typingNumber != null || binding != null || bindingKey != null || hudEditing;
 	}
 
 	public boolean isHudEditing() {
@@ -1656,7 +1658,8 @@ public class ClickGuiScreen extends Screen {
 				y += ROW_HEIGHT;
 				for (int i = 0; i < 4; i++) {
 					int value = color.getChannel(CHANNEL_SHIFTS[i]);
-					drawSlider(context, x, y, w, CHANNEL_NAMES[i], String.valueOf(value), value / 255.0, accent, 4, new Key("slider", color, CHANNEL_SHIFTS[i]), mouseX, mouseY);
+					drawSlider(context, x, y, w, CHANNEL_NAMES[i], "", value / 255.0, accent, 4, new Key("slider", color, CHANNEL_SHIFTS[i]), mouseX, mouseY);
+					drawValueBox(context, color, CHANNEL_SHIFTS[i], x, y, w, accent, mouseX, mouseY);
 					rows.add(new Row(RowType.COLOR, x, y, w, ROW_HEIGHT, null, m, color, CHANNEL_SHIFTS[i], null));
 					y += ROW_HEIGHT;
 				}
@@ -1673,14 +1676,8 @@ public class ClickGuiScreen extends Screen {
 				}
 				case NumberSetting number -> {
 					double fraction = (number.get() - number.getMin()) / (number.getMax() - number.getMin());
-					boolean typingThis = typingNumber == number;
-					String value = typingThis ? numberText + ((System.currentTimeMillis() / 500) % 2 == 0 ? "_" : " ") : numberValue(number);
 					drawSlider(context, x, y, w, number.getName(), "", fraction, accent, 0, new Key("slider", setting, 0), mouseX, mouseY);
-					// The box to type a number in, at the right of the name line
-					int boxRight = x + w - 6, boxLeft = boxRight - valueBoxWidth(number);
-					boolean overBox = mouseX >= boxLeft && mouseX < boxRight && mouseY >= y && mouseY < y + 10;
-					Glass.rounded(context, boxLeft, y, boxRight, y + 10, 3, typingThis ? ColorUtil.withAlpha(accent, 0x50) : overBox ? Theme.surfaceHover() : Theme.surface());
-					context.drawString(font, value, boxRight - 3 - font.width(value), y + 1, typingThis ? Theme.text() : Theme.muted());
+					drawValueBox(context, number, 0, x, y, w, accent, mouseX, mouseY);
 					yield new Row(RowType.NUMBER, x, y, w, ROW_HEIGHT, null, m, setting, 0, null);
 				}
 				case ButtonSetting button -> {
@@ -1886,7 +1883,7 @@ public class ClickGuiScreen extends Screen {
 		int button = click.button();
 		StringSetting wasTyping = typing;
 		boolean wasSearching = searching;
-		NumberSetting wasTypingNumber = typingNumber;
+		Setting<?> wasTypingNumber = typingNumber;
 		commitNumber();
 		typing = null;
 		searching = false;
@@ -2068,10 +2065,11 @@ public class ClickGuiScreen extends Screen {
 				}
 				case NUMBER, COLOR -> {
 					if (right) row.setting.reset();
-					else if (left && row.setting instanceof NumberSetting number && overValueBox(row, number, mouseX, mouseY)) {
+					else if (left && row.shift != -1 && overValueBox(row, mouseX, mouseY)) {
 						// Clicking its value box types a number in; clicking it again while typing just closes it
-						if (wasTypingNumber != number) {
-							typingNumber = number;
+						if (wasTypingNumber != row.setting || typingShift != row.shift) {
+							typingNumber = row.setting;
+							typingShift = row.shift;
 							numberText = "";
 						}
 					}
@@ -2329,7 +2327,7 @@ public class ClickGuiScreen extends Screen {
 		}
 		if (typingNumber != null) {
 			String c = input.codepointAsString();
-			if (c.matches("[0-9.-]") && numberText.length() < 12) numberText += c;
+			if (c.matches("[0-9.,-]") && numberText.length() < 12) numberText += c;
 			return true;
 		}
 		if (typing != null && input.isAllowedChatCharacter()) {
@@ -2351,14 +2349,20 @@ public class ClickGuiScreen extends Screen {
 		return super.charTyped(input);
 	}
 
-	/** Applies the typed number (clamped to the setting's range); empty or invalid text leaves it as it was. */
+	/** Applies the typed number, exactly, within the setting's range; empty or invalid text leaves it as it was. */
 	private void commitNumber() {
-		NumberSetting number = typingNumber;
+		Setting<?> setting = typingNumber;
 		typingNumber = null;
-		if (number == null || numberText.isEmpty()) return;
-		try {
-			number.set(Double.parseDouble(numberText));
-		} catch (NumberFormatException ignored) {
+		if (setting == null || numberText.isEmpty()) return;
+		Double value = NumberSetting.parse(numberText);
+		if (value == null) {
+			flash("\"" + numberText + "\" isn't a number");
+		} else if (setting instanceof NumberSetting number) {
+			number.setExact(value);
+			if (value < number.getMin() || value > number.getMax()) flash(number.getName() + " can be " + number.displayRange());
+		} else if (setting instanceof ColorSetting color) {
+			color.setChannel(typingShift, (int) Math.round(Math.max(0, Math.min(255, value))));
+			if (value < 0 || value > 255) flash("Colors can be 0 to 255");
 		}
 	}
 
@@ -2389,23 +2393,29 @@ public class ClickGuiScreen extends Screen {
 		return dev.femboyware.util.KeyUtil.keyName(key);
 	}
 
-	private String numberValue(NumberSetting number) {
-		return number.isInteger() ? String.valueOf(number.getInt()) : trim(number.get());
+	/** What a slider's box shows: its value, or what's typed in it so far. */
+	private String boxValue(Setting<?> setting, int shift) {
+		if (typingNumber == setting && typingShift == shift) return numberText + ((System.currentTimeMillis() / 500) % 2 == 0 ? "_" : " ");
+		return setting instanceof ColorSetting color ? String.valueOf(color.getChannel(shift)) : ((NumberSetting) setting).display();
 	}
 
 	/** Width of a slider's type-a-number box: fits the value, never too small to click. */
-	private int valueBoxWidth(NumberSetting number) {
-		return Math.max(26, font.width(numberValue(number)) + 8);
+	private int valueBoxWidth(Setting<?> setting, int shift) {
+		return Math.max(26, font.width(boxValue(setting, shift).replace(' ', '_')) + 8);
 	}
 
-	private boolean overValueBox(Row row, NumberSetting number, double mouseX, double mouseY) {
+	/** The box to type a number in, at the right of a slider's name line. */
+	private void drawValueBox(GuiGraphics context, Setting<?> setting, int shift, int x, int y, int w, int accent, int mouseX, int mouseY) {
+		boolean typingThis = typingNumber == setting && typingShift == shift;
+		String value = boxValue(setting, shift);
+		int boxRight = x + w - 6, boxLeft = boxRight - valueBoxWidth(setting, shift);
+		boolean overBox = mouseX >= boxLeft && mouseX < boxRight && mouseY >= y && mouseY < y + 10;
+		Glass.rounded(context, boxLeft, y, boxRight, y + 10, 3, typingThis ? ColorUtil.withAlpha(accent, 0x50) : overBox ? Theme.surfaceHover() : Theme.surface());
+		context.drawString(font, value, boxRight - 3 - font.width(value), y + 1, typingThis ? Theme.text() : Theme.muted());
+	}
+
+	private boolean overValueBox(Row row, double mouseX, double mouseY) {
 		int boxRight = row.x + row.width - 6;
-		return mouseX >= boxRight - valueBoxWidth(number) && mouseX < boxRight && mouseY >= row.y && mouseY < row.y + 10;
-	}
-
-	private static String trim(double value) {
-		String text = String.format("%.2f", value);
-		if (text.contains(".")) text = text.replaceAll("0+$", "").replaceAll("\\.$", "");
-		return text;
+		return mouseX >= boxRight - valueBoxWidth(row.setting, row.shift) && mouseX < boxRight && mouseY >= row.y && mouseY < row.y + 10;
 	}
 }

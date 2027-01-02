@@ -2,12 +2,12 @@ package dev.femboyware.setting;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonPrimitive;
+import java.util.Locale;
 
 public class NumberSetting extends Setting<Double> {
 	private final double min;
 	private final double max;
 	private final double step;
-	private boolean typed;
 
 	public NumberSetting(String name, String description, double defaultValue, double min, double max, double step) {
 		super(name, description, defaultValue);
@@ -24,14 +24,33 @@ public class NumberSetting extends Setting<Double> {
 		super.set(Math.round(Math.min(max, snapped) * 1e6) / 1e6);
 	}
 
-	/** Clicking this setting in the menu opens a box to type the value in, instead of dragging a slider. */
-	public NumberSetting typed() {
-		typed = true;
-		return this;
+	/** Takes a value as it is, between the slider's steps too, as long as it's in range. Whole-number settings stay whole. */
+	public void setExact(double value) {
+		if (!Double.isFinite(value)) return;
+		double whole = isInteger() ? Math.round(value) : value;
+		super.set(Math.round(Math.max(min, Math.min(max, whole)) * 1e6) / 1e6);
 	}
 
-	public boolean isTyped() {
-		return typed;
+	/** A number somebody typed, with a dot or a comma for the decimals, or null if it isn't one. */
+	public static Double parse(String text) {
+		String number = text.trim().replace(',', '.');
+		return number.matches("[-+]?(\\d+\\.?\\d*|\\.\\d+)") ? Double.valueOf(number) : null;
+	}
+
+	/** The value as the menus show it. */
+	public String display() {
+		return display(get());
+	}
+
+	/** "0.1 to 1000", for when something outside it was typed. */
+	public String displayRange() {
+		return display(min) + " to " + display(max);
+	}
+
+	private String display(double value) {
+		if (isInteger()) return String.valueOf(Math.round(value));
+		String text = String.format(Locale.ROOT, "%.4f", value).replaceAll("\\.?0+$", "");
+		return text.equals("-0") ? "0" : text;
 	}
 
 	public double getMin() {
@@ -65,6 +84,7 @@ public class NumberSetting extends Setting<Double> {
 
 	@Override
 	public void fromJson(JsonElement element) {
-		set(element.getAsDouble());
+		// Not snapped to the slider: it may have been typed in
+		setExact(element.getAsDouble());
 	}
 }

@@ -121,6 +121,12 @@ public class StarGuiScreen extends Screen {
 	private boolean clickDoubled, clickShift;
 	private Module bindingModule;
 	private KeySetting bindingKey;
+	/** What the number box being typed in is for, and what's in it so far. */
+	private NumberTarget typingNumber;
+	private final StringBuilder numberField = new StringBuilder();
+	/** The same as they were before the click being handled, so clicking in the open box carries on in it. */
+	private NumberTarget clickNumber;
+	private String clickNumberText = "";
 	private NumberSetting dragNumber;
 	private ColorSetting dragColor;
 	private int dragShift;
@@ -529,13 +535,6 @@ public class StarGuiScreen extends Screen {
 		return dev.femboyware.util.KeyUtil.keyName(key);
 	}
 
-	private static String number(NumberSetting n) {
-		if (n.isInteger()) return String.valueOf(n.getInt());
-		String s = String.format(Locale.ROOT, "%.2f", n.get());
-		while (s.contains(".") && (s.endsWith("0") || s.endsWith("."))) s = s.substring(0, s.length() - 1);
-		return s;
-	}
-
 	private void showToast(String text, String load) {
 		toast = text;
 		toastLoad = load;
@@ -665,6 +664,60 @@ public class StarGuiScreen extends Screen {
 		StringBuilder field = fieldBuffer();
 		if (field != null) return bufferEditor(field);
 		return searchFocused ? searchEditor() : null;
+	}
+
+	/** {@link #focusedField} while a slider's number is being typed in. */
+	private static final int NUMBER_FIELD = 20;
+
+	/** A slider: a number setting, or one channel of a colour. */
+	private record NumberTarget(Setting<?> setting, int shift) {}
+
+	private boolean typingNumber(NumberTarget target) {
+		return focusedField == NUMBER_FIELD && target.equals(typingNumber);
+	}
+
+	/** The value next to a slider, which you click to type another one in. */
+	private void numberBox(GuiGraphics context, NumberTarget target, String value, float x1, float y1, float x2, float y2, float size) {
+		boolean focused = typingNumber(target);
+		float ty = (y1 + y2) / 2 - size * 4;
+		StarDraw.rect(context, x1, y1, x2, y2, 4, focused ? 0x22FFFFFF : over(x1, y1, x2, y2) ? CONTROL_HOVER : CONTROL);
+		if (focused) {
+			StarDraw.outline(context, x1, y1, x2, y2, 4, fade(accent(), 0.8f), 1);
+			boxText(context, bufferEditor(numberField), numberField.toString(), "", x1 + 4, x2 - 3, y1, y2, ty, size, true);
+		} else {
+			textCenter(context, value, (x1 + x2) / 2, ty, size, TEXT, true);
+		}
+		hit(x1, y1, x2, y2, () -> {
+			boolean already = target.equals(clickNumber);
+			numberField.setLength(0);
+			numberField.append(already ? clickNumberText : value);
+			typingNumber = target;
+			focusedField = NUMBER_FIELD;
+			TextEditor editor = bufferEditor(numberField);
+			// All of it selected, so typing replaces it
+			if (already) textClick(editor, x1 + 4, size);
+			else editor.selectAll();
+		}, target.setting()::reset, null);
+	}
+
+	/** Stops typing in a slider's number box, and puts what was typed in the setting. */
+	private void commitNumber() {
+		if (focusedField != NUMBER_FIELD) return;
+		focusedField = -1;
+		String text = numberField.toString();
+		if (text.isBlank()) return;
+		Double value = NumberSetting.parse(text);
+		if (value == null) {
+			showToast("\"" + text + "\" isn't a number", null);
+		} else if (typingNumber.setting() instanceof NumberSetting n) {
+			// Left as it was: nothing typed, and the box may show fewer decimals than it has
+			if (text.equals(n.display())) return;
+			n.setExact(value);
+			if (value < n.getMin() || value > n.getMax()) showToast(n.getName() + " can be " + n.displayRange(), null);
+		} else if (typingNumber.setting() instanceof ColorSetting c) {
+			c.setChannel(typingNumber.shift(), (int) Math.round(Math.max(0, Math.min(255, value))));
+			if (value < 0 || value > 255) showToast("Colors can be 0 to 255", null);
+		}
 	}
 
 	/** A click in a box whose text starts at {@code textX}: puts the cursor there (Shift selects to it, a double-click takes the word) and starts drag-selecting. */
@@ -957,7 +1010,7 @@ public class StarGuiScreen extends Screen {
 			topBar(context);
 			pageContent(context);
 			footer(context);
-			toast(context);
+			if (modal == Modal.NONE) toast(context);
 			if (module.window()) windowFrame(context);
 			if (modal != Modal.NONE) {
 				// Only the dialog can be clicked while it's open; a click outside closes it
@@ -979,6 +1032,8 @@ public class StarGuiScreen extends Screen {
 			}
 			if (openChoice != null) choicePopup(context);
 			StarDraw.alpha = global;
+			// In front of a dialog, or its dimming would hide it
+			if (modal != Modal.NONE) toast(context);
 			appear.values().removeIf(p -> p[3] != frame);
 		} finally {
 			StarDraw.alpha = 1;
@@ -1974,9 +2029,9 @@ public class StarGuiScreen extends Screen {
 			toggle(context, x2 - 23, y + 9, 23, 12.5f, t);
 			hit(x1, y, x2, y + ROW, b::toggle, b::reset, null);
 		} else if (s instanceof NumberSetting n) {
-			String value = number(n);
-			float valueW = 26, trackW = 92;
-			float tx2 = x2 - valueW - 6, tx1 = tx2 - trackW;
+			String value = n.display();
+			float valueW = Math.max(34, tw(value, 0.68f, true) + 10), trackW = 86;
+			float tx2 = x2 - valueW - 8, tx1 = tx2 - trackW;
 			rowText(context, s.getName(), s.getDescription(), x1, y, tx1 - x1 - 10);
 			float frac = (float) ((n.get() - n.getMin()) / Math.max(1e-9, n.getMax() - n.getMin()));
 			float ty = y + ROW / 2;
@@ -1985,7 +2040,6 @@ public class StarGuiScreen extends Screen {
 			boolean hover = over(tx1 - 4, y, tx2 + 4, y + ROW) || dragNumber == n;
 			float kr = hover ? 4.6f : 4f;
 			StarDraw.circle(context, tx1 + trackW * frac, ty, kr, 0xFFFFFFFF);
-			textRight(context, value, x2, ty - 3, 0.72f, TEXT, true);
 			float fx1 = tx1, fx2 = tx2;
 			hit(tx1 - 5, y, tx2 + 5, y + ROW, () -> {
 				dragNumber = n;
@@ -1993,6 +2047,7 @@ public class StarGuiScreen extends Screen {
 				dragX2 = fx2;
 				updateDrag();
 			}, n::reset, null);
+			numberBox(context, new NumberTarget(n, 0), value, x2 - valueW, ty - 7.5f, x2, ty + 7.5f, 0.68f);
 		} else if (s instanceof Choice c) {
 			List<String> options = c.optionNames();
 			float segW = 0;
@@ -2102,13 +2157,12 @@ public class StarGuiScreen extends Screen {
 	private float channelSliders(GuiGraphics context, ColorSetting c, float x1, float x2, float y) {
 		for (int i = 0; i < 4; i++) {
 			int value = c.getChannel(SHIFTS[i]);
-			float ty = y + 8, tx1 = x1 + 40, tx2 = x2 - 30;
+			float ty = y + 8, tx1 = x1 + 40, tx2 = x2 - 34;
 			text(context, CHANNELS[i], x1 + 8, ty - 2.6f, 0.62f, MUTED, false);
 			StarDraw.rect(context, tx1, ty - 1.5f, tx2, ty + 1.5f, 1.5f, 0x22FFFFFF);
 			int full = SHIFTS[i] == 24 ? 0xFFFFFFFF : 0xFF000000 | (0xFF << SHIFTS[i]);
 			StarDraw.gradient(context, tx1, ty - 1.5f, tx1 + Math.max(3, (tx2 - tx1) * value / 255f), ty + 1.5f, 1.5f, 0xFF303030, full);
 			StarDraw.circle(context, tx1 + (tx2 - tx1) * value / 255f, ty, 3.6f, 0xFFFFFFFF);
-			textRight(context, String.valueOf(value), x2, ty - 2.6f, 0.64f, TEXT, true);
 			int shift = SHIFTS[i];
 			float fx1 = tx1, fx2 = tx2;
 			hit(tx1 - 5, y, tx2 + 5, y + 16, () -> {
@@ -2118,6 +2172,7 @@ public class StarGuiScreen extends Screen {
 				dragX2 = fx2;
 				updateDrag();
 			});
+			numberBox(context, new NumberTarget(c, shift), String.valueOf(value), x2 - 26, ty - 6.5f, x2, ty + 6.5f, 0.64f);
 			y += 16;
 		}
 		return y + 4;
@@ -2382,6 +2437,9 @@ public class StarGuiScreen extends Screen {
 		clickPrev = activeEditor();
 		clickDoubled = doubled;
 		clickShift = click.hasShiftDown();
+		clickNumber = focusedField == NUMBER_FIELD ? typingNumber : null;
+		clickNumberText = numberField.toString();
+		commitNumber();
 		if (bindingModule != null || bindingKey != null) {
 			// Middle and side mouse buttons bind; left and right click cancel
 			int code = button == GLFW.GLFW_MOUSE_BUTTON_LEFT || button == GLFW.GLFW_MOUSE_BUTTON_RIGHT ? -2 : dev.femboyware.util.KeyUtil.mouseCode(button);
@@ -2498,6 +2556,12 @@ public class StarGuiScreen extends Screen {
 		if (typing()) {
 			if (key == GLFW.GLFW_KEY_ESCAPE || key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
 				boolean enter = key != GLFW.GLFW_KEY_ESCAPE;
+				if (focusedField == NUMBER_FIELD) {
+					// Escape leaves the setting as it was
+					if (enter) commitNumber();
+					focusedField = -1;
+					return true;
+				}
 				if (enter && modal == Modal.NAME) saveNamed();
 				else if (enter && modal == Modal.PUBLISH && focusedField == 1) publish();
 				else if (enter && modal == Modal.PUBLISH) focusedField = 1;
@@ -2547,6 +2611,7 @@ public class StarGuiScreen extends Screen {
 			case 0 -> nameField;
 			case 1 -> descField;
 			case 10 -> discoverSearch;
+			case NUMBER_FIELD -> numberField;
 			default -> null;
 		};
 	}
@@ -2558,6 +2623,7 @@ public class StarGuiScreen extends Screen {
 		if (!input.isAllowedChatCharacter()) return true;
 		String c = input.codepointAsString();
 		if (typing()) {
+			if (focusedField == NUMBER_FIELD && !c.matches("[0-9.,+-]")) return true;
 			TextEditor editor = activeEditor();
 			if (editor != null) editor.type(c);
 			return true;
