@@ -551,6 +551,7 @@ public class ModuleManager {
 		register(new FtHelperModule());
 		register(new NoRenderModule());
 		register(new dev.femboyware.module.utility.ItemDataModule());
+		register(new dev.femboyware.module.utility.ModuleReplicatorModule());
 		register(new NukerModule());
 		register(new PacketMineModule());
 		register(new PearlChaserModule());

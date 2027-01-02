@@ -83,6 +83,7 @@ public class CommandManager {
 			case "emote", "emotes" -> FemboyWare.getModules().get(dev.femboyware.module.render.EmotesModule.class).command(args);
 			case "perf", "lag", "fps" -> FemboyWare.getModules().startProfile(args.length > 1 ? args[1] : null);
 			case "seed", "seeds" -> FemboyWare.getModules().get(dev.femboyware.module.utility.SeedCrackerModule.class).command(args);
+			case "replicate", "replicator", "rep" -> FemboyWare.getModules().get(dev.femboyware.module.utility.ModuleReplicatorModule.class).command(args);
 			case "find", "findplayer" -> FemboyWare.getModules().get(dev.femboyware.module.donut.PlayerFinderModule.class).command(args);
 			case "activity" -> FemboyWare.getModules().get(dev.femboyware.module.render.ActivityFinderModule.class).command();
 			case "media" -> FemboyWare.getModules().get(dev.femboyware.module.utility.MediaBaseFinderModule.class).command(args);
@@ -154,6 +155,7 @@ public class CommandManager {
 		ChatUtil.info(PREFIX + "friend <add|remove|list|clear> [name]  (or middle click a player)");
 		ChatUtil.info(PREFIX + "waypoint <add|remove|list|clear> [name]  (" + PREFIX + "wp for short; " + PREFIX + "wp add base 1000 -2000 overworld saves typed coordinates, without them it's where you stand)");
 		ChatUtil.info(PREFIX + "media debug  (saves what the server says about who is on this goliath to a file, for fixing Media Base Finder)");
+		ChatUtil.info(PREFIX + "replicate <name|everyone|stop|report|folder>  (records everything a player does and works out what their modules are up to; " + PREFIX + "rep for short)");
 		ChatUtil.info(PREFIX + "find <name> [hop]  (is a player on this DonutSMP goliath; hop also looks on the others with /rtp; " + PREFIX + "find stop)");
 		ChatUtil.info(PREFIX + "activity  (what Activity Finder has marked around you, and which of its ways work on this server)");
 		ChatUtil.info(PREFIX + "seed [list|forget|name]  (seeds Seed Cracker found; name is a server or goliath, like eu west 3)");
