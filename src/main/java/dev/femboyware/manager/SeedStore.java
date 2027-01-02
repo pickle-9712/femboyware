@@ -78,6 +78,16 @@ public class SeedStore {
 		return null;
 	}
 
+	/**
+	 * The newest seed cracked on a server that makes its hashes up, which may be another one every time
+	 * you join. Null where the hash was real: a different one there means a different seed.
+	 */
+	public World lastHidden(String server) {
+		if (server.equals("unknown")) return null;
+		return cracked().stream().filter(world -> world.server.equals(server)).findFirst()
+			.filter(world -> SeedSolver.hash(world.seed) != world.hash).orElse(null);
+	}
+
 	/** Everything cracked, newest first. */
 	public List<World> cracked() {
 		return worlds.stream().filter(world -> world.seed != null)

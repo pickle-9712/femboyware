@@ -34,7 +34,7 @@ import net.minecraft.world.phys.Vec3;
 /**
  * While this is on, every base finder, block ESP and Loot Drop leave out what the world made itself:
  * all of the game's structures, and dungeons, worked out from the seed typed in here (see
- * {@link NaturalStructures}). It can also show them.
+ * {@link NaturalStructures}) or filled in from Seed Cracker. It can also show them.
  */
 public class ExcludeNaturalStructuresModule extends Module {
 	/** Closer than this, a structure is drawn room by room. */
@@ -43,6 +43,11 @@ public class ExcludeNaturalStructuresModule extends Module {
 	public enum Show { NOTHING, CHAMBERS_AND_DUNGEONS, EVERYTHING }
 
 	private final StringSetting seed = add(new StringSetting("Seed", "The world's seed. " + CommandManager.PREFIX + "seed copies the ones Seed Cracker has found", "2110256472561097525"));
+	private final BoolSetting autoSeed = add(new BoolSetting("Auto Seed", "Fill in the seed Seed Cracker has for the server you're on, and any new one it finds. Where it has none, your own goes back in", true));
+	/** What you typed in yourself, for where Seed Cracker has nothing. */
+	private final StringSetting ownSeed = add(new StringSetting("Own Seed", "", seed.getDefault())).visibleWhen(() -> false);
+	/** What Auto Seed last put in the box; anything else in there was typed. */
+	private final StringSetting filledSeed = add(new StringSetting("Filled Seed", "", "")).visibleWhen(() -> false);
 	private final EnumSetting<Show> show = add(new EnumSetting<>("Show", "Box what's being left out: nothing, only trial chambers and dungeons, or every structure. Dungeons show once their spawner loads", Show.NOTHING));
 	private final NumberSetting range = add(new NumberSetting("Range", "How many blocks away to show them", 500, 100, 2000, 50)).visibleWhen(() -> !show.is(Show.NOTHING));
 	private final BoolSetting tracers = add(new BoolSetting("Tracers", "Lines to each one", false)).visibleWhen(() -> !show.is(Show.NOTHING));
@@ -55,12 +60,35 @@ public class ExcludeNaturalStructuresModule extends Module {
 	private String warnedSeed;
 
 	public ExcludeNaturalStructuresModule() {
-		super("Exclude Natural Structures", "Every base finder, Block Esp and Loot Drop skip what the world made itself: natural spawners, trial chambers, ancient cities and all other structures. Put the world's seed in it", Category.ESP);
+		super("Exclude Natural Structures", "Every base finder, Block Esp and Loot Drop skip what the world made itself: natural spawners, trial chambers, ancient cities and all other structures. Takes the world's seed from Seed Cracker, or put it in yourself", Category.ESP);
 	}
 
 	/** The seed to leave structures out by, or empty when this is off or has none in it. */
 	public OptionalLong activeSeed() {
+		// Here rather than only on a tick, so nothing is judged by the last server's seed after joining
+		if (isEnabled() && autoSeed.get()) fillSeed();
 		return isEnabled() ? WorldOptions.parseSeed(seed.get()) : OptionalLong.empty();
+	}
+
+	/** Put this world's seed in the box if Seed Cracker has it, or your own back in if not. */
+	private void fillSeed() {
+		if (mc.player == null || mc.level == null) return;
+		String box = seed.get();
+		if (!box.equals(filledSeed.get())) ownSeed.set(box);
+		SeedCrackerModule.Seed here = FemboyWare.getModules().get(SeedCrackerModule.class).seedHere();
+		OptionalLong own = WorldOptions.parseSeed(ownSeed.get());
+		// Half a seed puts structures in the right places but not by the right biomes: a whole one that matches it is better
+		boolean useOwn = here == null || own.isPresent() && (own.getAsLong() == here.value() || !here.full() && sameStructures(own.getAsLong(), here.value()));
+		String wanted = useOwn ? ownSeed.get() : Long.toString(here.value());
+		filledSeed.set(useOwn ? "" : wanted);
+		if (wanted.equals(box)) return;
+		seed.set(wanted);
+		ChatUtil.info("Exclude Natural Structures: " + (here == null ? "no seed saved for this world, back to your own" : "now using this world's seed, " + wanted));
+	}
+
+	/** Only the lower 48 bits decide where structures go, and sometimes they're all Seed Cracker knows. */
+	private static boolean sameStructures(long a, long b) {
+		return (a ^ b) << 16 == 0;
 	}
 
 	@Override
@@ -102,16 +130,15 @@ public class ExcludeNaturalStructuresModule extends Module {
 		if (pos.closerThan(mc.player.blockPosition(), range.get()) && NaturalStructures.isDungeonSpot(pos)) dungeons.add(pos.immutable());
 	}
 
-	/** With another world's seed it would leave out the wrong places, so say so once. */
+	/** With another world's seed (Auto Seed off) it would leave out the wrong places, so say so once. */
 	private void checkSeed() {
 		if (mc.level == warnedIn && seed.get().equals(warnedSeed)) return;
 		OptionalLong typed = activeSeed();
-		Long here = FemboyWare.getModules().get(SeedCrackerModule.class).seedHere();
+		SeedCrackerModule.Seed here = FemboyWare.getModules().get(SeedCrackerModule.class).seedHere();
 		if (typed.isEmpty() || here == null) return;
 		warnedIn = mc.level;
 		warnedSeed = seed.get();
-		// Only the lower 48 bits decide where structures go, and sometimes they're all Seed Cracker knows
-		if ((here ^ typed.getAsLong()) << 16 != 0) ChatUtil.chat("Exclude Natural Structures has another world's seed in it. Seed Cracker says this one's is " + here);
+		if (!sameStructures(here.value(), typed.getAsLong())) ChatUtil.chat("Exclude Natural Structures has another world's seed in it. Seed Cracker says this one's is " + here.value());
 	}
 
 	@Override

@@ -242,14 +242,22 @@ public class SeedCrackerModule extends Module {
 		return mc.player == null ? null : store.find(server(), place(), hash());
 	}
 
-	/** The seed of where you are, if anything knows it; works with this turned off too. Maybe only its lower 48 bits. */
-	public Long seedHere() {
+	/** A world's seed. Not full when only its lower 48 bits are known. */
+	public record Seed(long value, boolean full) {}
+
+	/** The seed of where you are, or null if nothing knows it; works with this turned off too. */
+	public Seed seedHere() {
 		SeedStore.World here = here();
-		if (here != null && here.seed != null) return here.seed;
+		if (here != null && here.seed != null) return new Seed(here.seed, here.full);
 		Long known = store.known(hash());
 		if (known == null) known = KnownSeeds.byHash(hash());
-		// Every goliath checked so far had the same one
-		return known == null && DonutStaff.onDonut() ? KnownSeeds.DONUT.getFirst() : known;
+		if (known != null) return new Seed(known, true);
+		if (DonutStaff.onDonut()) {
+			// Every goliath checked so far had the same one, but the End's is another
+			return mc.level.getMinY() == -64 ? new Seed(KnownSeeds.DONUT.getFirst(), true) : null;
+		}
+		SeedStore.World before = store.lastHidden(server());
+		return before == null ? null : new Seed(before.seed, before.full);
 	}
 
 	private SeedStore.World world() {
