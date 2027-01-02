@@ -64,6 +64,8 @@ public class PacketMineModule extends Module {
 	@Override
 	public boolean onStartBreaking(BlockPos pos, Direction side) {
 		BlockState state = mc.level.getBlockState(pos);
+		// A block round Auto Mine's target is its to dig: two diggers would throw each other's progress away
+		if (FemboyWare.getModules().get(dev.femboyware.module.combat.AutoMineModule.class).takes(pos)) return false;
 		if (mc.player.isCreative() || state.isAir() || state.getDestroySpeed(mc.level, pos) < 0) return false;
 		swapped = false;
 		if (blocks.stream().noneMatch(block -> block.pos.equals(pos))) blocks.add(new MineBlock(pos.immutable(), side, state));

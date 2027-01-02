@@ -192,6 +192,11 @@ public class AutoCrystalModule extends Module {
 	private final ArrayDeque<Long> placeTimes = new ArrayDeque<>();
 
 	private Player target;
+	/** The block Auto Mine can take out at will: it's gone by the time any crystal goes off, so the blast goes through it. */
+	private BlockPos openBlock;
+	/** When the last search ended, and whether it found anything to place or hit. */
+	private long planTime;
+	private boolean hasPlan;
 	private PlacePlan pendingPlace;
 	/** This tick's targets, for placing a base after the movement packet. */
 	private List<Player> baseTargets;
@@ -225,6 +230,134 @@ public class AutoCrystalModule extends Module {
 				onCrystalSpawned(entity.getId(), entity.position());
 			}
 		});
+	}
+
+	private static AutoMineModule autoMine() {
+		return FemboyWare.getModules().get(AutoMineModule.class);
+	}
+
+	/** Someone this never goes for: friends, and your team with Team Check. */
+	public boolean spares(Player player) {
+		return player == mc.player || !player.isAlive() || player.isSpectator() || player.isCreative() || FriendsModule.protects(player)
+			|| teamCheck.get() && Teams.isTeammate(player);
+	}
+
+	/** Whether a crystal is ready or on its way for what Auto Mine is about to open; null until it's been looked for since {@code since}. */
+	public Boolean strikesAfter(long since) {
+		if (!isEnabled() || nullCheck() || shouldPause()) return false;
+		return planTime <= since ? null : hasPlan;
+	}
+
+	// ---------------------------------------------------------------- items in the way
+
+	/** Where a crystal went to clear items off a better spot, and when. */
+	private BlockPos sweepAt;
+	private long sweepTime;
+
+	private boolean isSweep(int id) {
+		Entity entity = mc.level.getEntity(id);
+		return entity != null && isSweep(entity.position());
+	}
+
+	private boolean isSweep(Vec3 crystal) {
+		return sweepAt != null && System.currentTimeMillis() - sweepTime < 1500 && BlockPos.containing(crystal).equals(sweepAt);
+	}
+
+	/**
+	 * With Auto Mine holding a block open, a mined block lying on the only good spot stops every crystal there.
+	 * A blast anywhere near it destroys it, so one crystal goes on the nearest spot that reaches it.
+	 */
+	private PlacePlan findSweep(List<Player> targets) {
+		if (openBlock == null || sweepAt != null && System.currentTimeMillis() - sweepTime < 400) return null;
+		Vec3 eyes = mc.player.getEyePosition();
+		double reach = dev.femboyware.module.utility.ReachModule.block(placeRange.get());
+		for (Entity item : mc.level.getEntities(null, new AABB(openBlock).inflate(3))) {
+			if (!(item instanceof net.minecraft.world.entity.item.ItemEntity)) continue;
+			for (BlockPos spot : BlockPos.betweenClosed(BlockPos.containing(item.position()).offset(-1, -2, -1), BlockPos.containing(item.position()).offset(1, 0, 1))) {
+				BlockPos up = spot.above();
+				AABB space = new AABB(up.getX(), up.getY(), up.getZ(), up.getX() + 1, up.getY() + 2, up.getZ() + 1);
+				BlockState state = mc.level.getBlockState(spot);
+				if (!state.is(Blocks.OBSIDIAN) && !state.is(Blocks.BEDROCK) || !mc.level.isEmptyBlock(up) || !space.intersects(item.getBoundingBox())) continue;
+				if (eyes.distanceTo(Vec3.atBottomCenterOf(up)) > reach || evaluate(targets, Vec3.atBottomCenterOf(up)) == null) continue;
+				// A good spot, but for what's lying on it
+				PlacePlan best = null;
+				double nearest = 25;
+				for (BlockPos base : BlockPos.betweenClosed(up.offset(-4, -4, -4), up.offset(4, 2, 4))) {
+					Vec3 crystal = Vec3.atBottomCenterOf(base.above());
+					double distance = crystal.distanceToSqr(item.position());
+					if (distance >= nearest || !canPlaceCrystal(base, null)) continue;
+					if (DamageCalculator.getExposure(mc.level, crystal, item.getBoundingBox(), false) <= 0) continue;
+					BlockHitResult hit = getPlaceHit(base);
+					if (hit == null || eyes.distanceTo(hit.getLocation()) > reach) continue;
+					float self = DamageCalculator.crystalDamage(mc.player, crystal, destructibleTerrain.get(), false);
+					if (self > maxSelfDamage.get() || self >= mc.player.getHealth() + mc.player.getAbsorptionAmount() - 0.5f) continue;
+					nearest = distance;
+					best = new PlacePlan(base.immutable(), Rotation.between(eyes, hit.getLocation()), 0, self, false);
+				}
+				return best;
+			}
+		}
+		return null;
+	}
+
+	/** Whether the only thing opening {@code open} would give is the gap itself, so it has to be opened ahead of the crystal. */
+	public boolean onlyInGap(Player player, BlockPos open) {
+		gapCounts = false;
+		try {
+			return damageWithout(player, open) <= 0;
+		} finally {
+			gapCounts = true;
+		}
+	}
+
+	private boolean gapCounts = true;
+
+	/** Whether a crystal standing at {@code pos} is one this placed. */
+	public boolean placedAt(BlockPos pos) {
+		return placed.containsKey(pos);
+	}
+
+	/**
+	 * The most a crystal could do to {@code player} with {@code open} out of the way, by the same rules as
+	 * any other; 0 if there'd be nowhere worth it. For Auto Mine to pick which block to dig.
+	 */
+	public float damageWithout(Player player, BlockPos open) {
+		List<Player> targets = List.of(player);
+		predictedBoxes.put(player, player.getBoundingBox());
+		facePlaceable.put(player, shouldFacePlace(player));
+		BlockPos before = openBlock;
+		openBlock = open;
+		try {
+			Vec3 eyes = mc.player.getEyePosition();
+			double reach = dev.femboyware.module.utility.ReachModule.block(placeRange.get());
+			List<Candidate> candidates = new ArrayList<>();
+			BlockPos feet = BlockPos.containing(player.getX(), player.getY() + 0.2, player.getZ());
+			for (BlockPos spot : BlockPos.betweenClosed(feet.offset(-3, -2, -3), feet.offset(3, 2, 3))) {
+				BlockState state = mc.level.getBlockState(spot);
+				if (!state.is(Blocks.OBSIDIAN) && !state.is(Blocks.BEDROCK)) continue;
+				BlockPos up = spot.above();
+				if (up.equals(open) ? !gapCounts : !mc.level.isEmptyBlock(up)) continue;
+				if ( eyes.distanceTo(Vec3.atBottomCenterOf(up)) > reach) continue;
+				if (oldHitbox.get() && !mc.level.isEmptyBlock(up.above())) continue;
+				AABB space = new AABB(up.getX(), up.getY(), up.getZ(), up.getX() + 1, up.getY() + 2, up.getZ() + 1);
+				if (player.getBoundingBox().intersects(space) || mc.player.getBoundingBox().intersects(space)) continue;
+				float bound = bound(targets, Vec3.atBottomCenterOf(up));
+				if (bound > 0) candidates.add(new Candidate(spot.immutable(), bound));
+			}
+			candidates.sort(Comparator.comparingDouble(c -> -c.bound));
+			float best = 0;
+			for (Candidate candidate : candidates) {
+				if (candidate.bound < best) break;
+				Evaluation evaluation = evaluate(targets, Vec3.atBottomCenterOf(candidate.base.above()));
+				if (evaluation == null) continue;
+				// The block drops as an item right where it stood, and nothing can be placed there till that's gone
+				float worth = candidate.base.above().equals(open) ? evaluation.damage * 0.5f : evaluation.damage;
+				best = Math.max(best, worth);
+			}
+			return best;
+		} finally {
+			openBlock = before;
+		}
 	}
 
 	/** The player currently being crystalled, or null. */
@@ -278,7 +411,9 @@ public class AutoCrystalModule extends Module {
 		cachedServerYaw = FemboyWare.getRotations().getServerYaw();
 		// A weakness swap or a tick rotation has to go through the main thread
 		fastBreakReady = fastBreak.get() && !rotate.is(RotateMode.TICK) && !onCrystalSpawn.is(SpawnAction.NO_REACTION)
-			&& crystalAge.getInt() == 0 && !shouldPause() && !isWeakened();
+			&& crystalAge.getInt() == 0 && !shouldPause() && !isWeakened()
+			// Opening Auto Mine's block first takes a tool switch, which has to go through the main thread too
+			&& autoMine().opens() == null;
 	}
 
 	/**
@@ -303,6 +438,8 @@ public class AutoCrystalModule extends Module {
 		List<Player> targets = findTargets();
 		if (targets.isEmpty()) {
 			target = null;
+			hasPlan = false;
+			planTime = System.nanoTime();
 			return;
 		}
 
@@ -313,6 +450,16 @@ public class AutoCrystalModule extends Module {
 		// No spot at all, or only a face place left: a proper base may do much better
 		boolean wantBase = pendingBreak == null && (pendingPlace == null || (pendingPlace.facePlace && baseOverFacePlace.get()));
 		if (wantBase && canBasePlace()) pendingBase = findBase(targets);
+		if (pendingBreak == null && pendingPlace == null && pendingBase == null && hasCrystals()) {
+			pendingPlace = findSweep(targets);
+			if (pendingPlace != null) {
+				sweepAt = pendingPlace.base.above();
+				sweepTime = System.currentTimeMillis();
+			}
+		}
+		// A crystal already hit and waiting to go counts too
+		hasPlan = pendingBreak != null || pendingPlace != null || pendingBase != null;
+		planTime = System.nanoTime();
 
 		// Packet mode turns per action, but facing the plan already often saves the extra packet
 		if (rotate.is(RotateMode.OFF)) return;
@@ -589,8 +736,7 @@ public class AutoCrystalModule extends Module {
 		Vec3 eyes = mc.player.getEyePosition();
 		AABB box = crystalBox(pos);
 		if (!inBreakRange(eyes, box)) return;
-		Evaluation evaluation = evaluate(targets, pos);
-		if (evaluation == null) return;
+		if (evaluate(targets, pos) == null && !isSweep(pos)) return;
 
 		// Tick mode can't turn mid-tick, so it only reacts instantly when already facing it
 		if (!canHit(box, box.getCenter())) return;
@@ -663,7 +809,7 @@ public class AutoCrystalModule extends Module {
 
 	private float targetDamage(Player player, Vec3 crystal, BlockPos assumedSolid) {
 		AABB box = predictedBoxes.getOrDefault(player, player.getBoundingBox());
-		return DamageCalculator.explosionDamage(player, box, crystal, DamageCalculator.CRYSTAL_POWER, destructibleTerrain.get(), assumeBestArmor.get(), assumedSolid);
+		return DamageCalculator.explosionDamage(player, box, crystal, DamageCalculator.CRYSTAL_POWER, destructibleTerrain.get(), assumeBestArmor.get(), assumedSolid, openBlock);
 	}
 
 	private static boolean holdsTotem(Player player) {
@@ -673,7 +819,7 @@ public class AutoCrystalModule extends Module {
 	private List<Player> findTargets() {
 		List<Player> targets = new ArrayList<>();
 		for (Player player : mc.level.players()) {
-			if (player == mc.player || !player.isAlive() || player.isSpectator() || player.isCreative() || FriendsModule.protects(player) || teamCheck.get() && Teams.isTeammate(player)) continue;
+			if (spares(player)) continue;
 			if (player.distanceToSqr(mc.player) > TARGET_RANGE * TARGET_RANGE) continue;
 			targets.add(player);
 		}
@@ -685,6 +831,7 @@ public class AutoCrystalModule extends Module {
 		if (!targetSort.is(TargetSort.DAMAGE) && targets.size() > 1) targets = targets.subList(0, 1);
 		predictedBoxes.clear();
 		facePlaceable.clear();
+		openBlock = autoMine().opens();
 		for (Player player : targets) {
 			predictedBoxes.put(player, predictBox(player));
 			facePlaceable.put(player, shouldFacePlace(player));
@@ -701,6 +848,10 @@ public class AutoCrystalModule extends Module {
 			if (crystal.tickCount < crystalAge.getInt()) continue;
 			AABB box = crystal.getBoundingBox();
 			if (!inBreakRange(eyes, box)) continue;
+			if (isSweep(crystal.position())) {
+				if (best == null) best = new BreakPlan(crystal, Rotation.between(eyes, box.getCenter()), 0, 0);
+				continue;
+			}
 			float bound = bound(targets, crystal.position());
 			if (bound < 0 || best != null && bound < best.damage) continue;
 			Evaluation evaluation = evaluate(targets, crystal.position());
@@ -764,7 +915,7 @@ public class AutoCrystalModule extends Module {
 	/** {@code assumedSolid} counts as a block in the blast, for an obsidian base not placed yet. */
 	private Evaluation evaluate(List<Player> targets, Vec3 crystal, BlockPos assumedSolid) {
 		float self = DamageCalculator.explosionDamage(mc.player, mc.player.getBoundingBox(), crystal, DamageCalculator.CRYSTAL_POWER,
-			destructibleTerrain.get(), false, assumedSolid);
+			destructibleTerrain.get(), false, assumedSolid, openBlock);
 		float selfHealth = mc.player.getHealth() + mc.player.getAbsorptionAmount();
 		boolean selfLethal = self >= selfHealth - 0.5f;
 		if (selfLethal && !(sacrificeTotem.get() && holdsTotem(mc.player))) return null;
@@ -946,7 +1097,16 @@ public class AutoCrystalModule extends Module {
 		mc.player.swing(hand);
 	}
 
+	/**
+	 * Auto Mine's block goes right before the blast. Only for a crystal's first hit: hitting one that's already
+	 * gone again would just break the block for nothing, and the item it drops gets in the next crystal's way.
+	 */
+	private void openFor(int id) {
+		if (!wasAttacked(id, 300) && !isSweep(id)) autoMine().openNow();
+	}
+
 	private void breakCrystal(EndCrystal crystal) {
+		openFor(crystal.getId());
 		boolean hit = withWeakness(() -> {
 			mc.gameMode.attack(mc.player, crystal);
 			mc.player.swing(InteractionHand.MAIN_HAND);
@@ -956,6 +1116,7 @@ public class AutoCrystalModule extends Module {
 
 	/** Attacks an entity id directly, which works even before the client has added the entity. */
 	private boolean attackById(int id, Vec3 pos) {
+		openFor(id);
 		boolean hit = withWeakness(() -> {
 			mc.getConnection().send(attackPacket(id, mc.player.isShiftKeyDown()));
 			mc.player.swing(InteractionHand.MAIN_HAND);
